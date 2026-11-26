@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using WtExplorer.Interop;
 
@@ -29,17 +28,38 @@ public partial class MainWindow
         }
     }
 
-    private void OnCrumbOverflowClick(object sender, RoutedEventArgs e)
-    {
-        var menu = new ContextMenu { PlacementTarget = (UIElement)sender, Placement = PlacementMode.Bottom };
-        foreach (var crumb in CrumbList.Items.OfType<ShellLocation>().Take(CrumbPanel.GetHiddenCount(CrumbList)).Reverse())
-        {
-            var item = new MenuItem { Header = MenuText(crumb.Name) };
-            item.Click += (_, _) => Travel(host => host.Navigate(crumb));
-            menu.Items.Add(item);
-        }
+    private IEnumerable<ShellLocation> HiddenCrumbs => CrumbList.Items.OfType<ShellLocation>().Take(CrumbPanel.GetHiddenCount(CrumbList));
 
+    private void OnCrumbOverflowClick(object sender, RoutedEventArgs e) => OpenLocationMenu(sender, [.. HiddenCrumbs.Reverse()]);
+
+    private void OnCrumbArrowClick(object sender, RoutedEventArgs e)
+    {
+        var parent = ((FrameworkElement)sender).DataContext switch
+        {
+            ShellLocation crumb => crumb.IdList,
+
+            // 접힌 단계를 여는 항목 뒤의 화살표는 접힌 마지막 단계의 것이다.
+            // 접힌 단계가 없으면 이 화살표는 가려져 있지만 UI 자동화로는 눌린다. 그때 첫 단계의 앞은 뿌리다.
+            CrumbOverflow => HiddenCrumbs.LastOrDefault()?.IdList ?? ShellPath.Root,
+            _ => ShellPath.Root,
+        };
+        OpenLocationMenu(sender, ShellPath.Children(parent));
+    }
+
+    private void OpenLocationMenu(object button, IReadOnlyList<ShellLocation> locations)
+    {
+        var menu = (ContextMenu)FindResource("LocationMenu");
+        menu.PlacementTarget = (UIElement)button;
+        menu.ItemsSource = locations.Count > 0 ? locations : (object[])[new MenuItem { Header = "하위 폴더 없음", IsEnabled = false }];
         menu.IsOpen = true;
+    }
+
+    private void OnLocationMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource is MenuItem { Header: ShellLocation location })
+        {
+            Travel(host => host.Navigate(location));
+        }
     }
 
     private void OnCrumbLayerMouseDown(object sender, MouseButtonEventArgs e) => PathBox.Focus();

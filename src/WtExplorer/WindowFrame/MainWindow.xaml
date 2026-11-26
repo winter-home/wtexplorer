@@ -6,7 +6,34 @@
         Title="wtexplorer" Width="1100" Height="720" MinWidth="480" Background="Transparent">
     <!-- 최소 너비보다 좁아지면 캡션 버튼·추가 버튼·스크롤 버튼을 뺀 그룹 줄에 그룹이 설 자리가 없다. -->
     <Window.Resources>
-        <ResourceDictionary Source="ChromeStyles.xaml" />
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="ChromeStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <!--
+                하위 폴더가 수만 개인 폴더도 있다. Fluent 테마의 메뉴 틀은 항목을 모두 만들어 그런 폴더에서 창이 멈추므로,
+                모양은 그대로 두고 보이는 항목만 만드는 틀로 바꾼다. 높이를 묶지 않으면 이 틀에서도 항목을 모두 만든다.
+            -->
+            <ContextMenu x:Key="LocationMenu" x:Shared="False" Placement="Bottom" MaxHeight="480" ItemTemplate="{StaticResource Chrome.LocationItem}"
+                         MenuItem.Click="OnLocationMenuClick">
+                <ContextMenu.Template>
+                    <ControlTemplate TargetType="ContextMenu">
+                        <Border Padding="0,3" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8">
+                            <ScrollViewer CanContentScroll="True" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                                <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
+                            </ScrollViewer>
+                        </Border>
+                    </ControlTemplate>
+                </ContextMenu.Template>
+                <ContextMenu.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <VirtualizingStackPanel />
+                    </ItemsPanelTemplate>
+                </ContextMenu.ItemsPanel>
+            </ContextMenu>
+        </ResourceDictionary>
     </Window.Resources>
     <DockPanel x:Name="FrameRoot">
         <StackPanel x:Name="ChromeRows" DockPanel.Dock="Top" TextElement.FontSize="12">
@@ -69,6 +96,9 @@
                         <DockPanel x:Name="CrumbLayer" Background="Transparent" MouseLeftButtonDown="OnCrumbLayerMouseDown">
                             <Image x:Name="AddressIcon" DockPanel.Dock="Left" Width="{StaticResource Chrome.IconSize}" Height="{StaticResource Chrome.IconSize}"
                                    Margin="{StaticResource Chrome.ItemPadding}" VerticalAlignment="Center" />
+                            <!-- 뿌리의 화살표는 단계 목록 밖에 둔다. 목록에 넣으면 접는 계산이 이 자리까지 따져야 한다. -->
+                            <Button DockPanel.Dock="Left" Style="{StaticResource Chrome.CrumbArrow}" Click="OnCrumbArrowClick"
+                                    AutomationProperties.Name="뿌리의 하위 폴더" />
                             <TextBlock x:Name="PlainPath" DockPanel.Dock="Left" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                             <ItemsControl x:Name="CrumbList" Focusable="False" HorizontalAlignment="Left" VerticalAlignment="Center">
                                 <ItemsControl.ItemsPanel>
@@ -79,7 +109,8 @@
                                 <ItemsControl.Resources>
                                     <DataTemplate DataType="{x:Type interop:ShellLocation}">
                                         <DockPanel>
-                                            <TextBlock DockPanel.Dock="Right" Style="{StaticResource Chrome.CrumbSeparator}" />
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource Chrome.CrumbArrow}" Click="OnCrumbArrowClick"
+                                                    AutomationProperties.Name="{Binding Name, Mode=OneTime, StringFormat={}{0}의 하위 폴더}" />
                                             <!-- 단계는 값이 바뀌지 않는 객체다. 한 번만 읽어, 변경 알림이 없는 객체에 WPF가 거는 값 감시를 피한다. -->
                                             <Button Style="{StaticResource Chrome.CrumbButton}" Click="OnCrumbClick" AutomationProperties.Name="{Binding Name, Mode=OneTime}">
                                                 <TextBlock Text="{Binding Name, Mode=OneTime}" TextTrimming="CharacterEllipsis" />
@@ -88,9 +119,12 @@
                                     </DataTemplate>
                                     <DataTemplate DataType="{x:Type local:CrumbOverflow}">
                                         <DockPanel>
-                                            <TextBlock DockPanel.Dock="Right" Style="{StaticResource Chrome.CrumbSeparator}" />
-                                            <Button Style="{StaticResource Chrome.CrumbButton}" FontFamily="Segoe Fluent Icons" Content="&#xE712;"
-                                                    Click="OnCrumbOverflowClick" AutomationProperties.Name="접힌 경로 단계" ToolTip="접힌 경로 단계" />
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource Chrome.CrumbArrow}" Click="OnCrumbArrowClick"
+                                                    AutomationProperties.Name="접힌 마지막 단계의 하위 폴더" />
+                                            <Button Style="{StaticResource Chrome.CrumbButton}" Click="OnCrumbOverflowClick"
+                                                    AutomationProperties.Name="접힌 경로 단계" ToolTip="접힌 경로 단계">
+                                                <TextBlock Text="&#xE712;" FontFamily="Segoe Fluent Icons" />
+                                            </Button>
                                         </DockPanel>
                                     </DataTemplate>
                                 </ItemsControl.Resources>

@@ -65,6 +65,25 @@ internal interface IShellView
     [PreserveSig] int Refresh();
 }
 
+[ComImport, Guid("000214f2-0000-0000-c000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IEnumIDList
+{
+    [PreserveSig] int Next(uint count, out IntPtr pidl, out uint fetched);
+}
+
+// 쓰지 않는 메서드는 vtable의 자리만 둔다. 부르면 안 된다. 실패는 결과로 받는다. 읽을 수 없는 폴더는 예외로 다룰 일이 아니다.
+[ComImport, Guid("000214e6-0000-0000-c000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IShellFolder
+{
+    void ParseDisplayName();
+    [PreserveSig] int EnumObjects(IntPtr hwnd, uint flags, out IEnumIDList? items);
+    [PreserveSig] int BindToObject([MarshalAs(UnmanagedType.LPArray)] byte[] pidl, IntPtr bindCtx, ref Guid riid, out IShellFolder? folder);
+    void BindToStorage();
+    [PreserveSig] int CompareIDs(IntPtr lParam, [MarshalAs(UnmanagedType.LPArray)] byte[] pidl1, [MarshalAs(UnmanagedType.LPArray)] byte[] pidl2);
+    void CreateViewObject();
+    [PreserveSig] int GetAttributesOf(uint count, ref IntPtr pidl, ref uint attributes);
+}
+
 [ComImport, Guid("68284faa-6a48-11d0-8c78-00c04fd918b4"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IInputObject
 {
@@ -83,6 +102,11 @@ internal static class Native
 
     public const uint SBSP_ABSOLUTE = 0x0000;
     public const uint SBSP_PARENT = 0x2000;
+
+    public const uint SHCONTF_FOLDERS = 0x20;
+    private const uint SHCONTF_INCLUDEHIDDEN = 0x80;
+    private const uint SHCONTF_INCLUDESUPERHIDDEN = 0x10000;
+    public const uint SFGAO_STREAM = 0x00400000;
 
     public const uint SIGDN_NORMALDISPLAY = 0x00000000;
     public const uint SIGDN_DESKTOPABSOLUTEPARSING = 0x80028000;
@@ -132,6 +156,30 @@ internal static class Native
 
     [DllImport("shell32.dll")]
     public static extern uint ILGetSize(IntPtr pidl);
+
+    [DllImport("shell32.dll")]
+    public static extern int SHGetDesktopFolder(out IShellFolder folder);
+
+    [DllImport("shell32.dll")]
+    private static extern void SHGetSetSettings([In, Out] byte[] state, uint mask, [MarshalAs(UnmanagedType.Bool)] bool set);
+
+    private const uint SSF_SHOWALLOBJECTS = 0x1;
+    private const uint SSF_SHOWSUPERHIDDEN = 0x40000;
+
+    // 탐색기의 보기 설정(「숨긴 항목」, 「보호된 운영 체제 파일 숨기기」)대로 숨긴 항목을 열거에 넣는 플래그다.
+    public static uint HiddenItemFlags
+    {
+        get
+        {
+            // 상태(SHELLSTATE)의 첫 4바이트가 한 비트씩의 플래그 묶음이다. 숨긴 항목 표시가 첫 비트, 보호된 파일 표시가 열여섯째 비트다.
+            var state = new byte[64];
+            SHGetSetSettings(state, SSF_SHOWALLOBJECTS | SSF_SHOWSUPERHIDDEN, false);
+            var bits = BitConverter.ToUInt32(state, 0);
+
+            // 보호된 파일은 숨긴 항목을 보일 때만 보인다.
+            return (bits & 1) == 0 ? 0 : SHCONTF_INCLUDEHIDDEN | ((bits & 0x8000) == 0 ? 0 : SHCONTF_INCLUDESUPERHIDDEN);
+        }
+    }
 
     [DllImport("shell32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -311,7 +359,7 @@ internal static class Native
     }
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    public static extern IntPtr SHGetFileInfo(IntPtr pidl, uint attributes, ref SHFILEINFO info, uint size, uint flags);
+    public static extern IntPtr SHGetFileInfo(byte[] pidl, uint attributes, ref SHFILEINFO info, uint size, uint flags);
 
     [DllImport("user32.dll")]
     public static extern bool DestroyIcon(IntPtr icon);

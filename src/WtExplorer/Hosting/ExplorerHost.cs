@@ -69,7 +69,18 @@ internal sealed class ExplorerHost : HwndHost
         }
     }
 
-    public void Navigate(ShellLocation location) => Browse(location.IdList);
+    public void Navigate(ShellLocation location)
+    {
+        // 가리키는 폴더는 열 때 찾는다. 목록을 만들 때 찾으면 끊긴 네트워크 폴더를 가리키는 항목 하나가 목록 전체를 붙잡는다.
+        if (location.PointsElsewhere && Native.NameOf(location.IdList, Native.SIGDN_DESKTOPABSOLUTEPARSING) is { } path)
+        {
+            Navigate(path);
+        }
+        else
+        {
+            Browse(location.IdList);
+        }
+    }
 
     // 뷰의 목록이 키를 받는 중인지. 뷰 안의 이름 편집 칸에 포커스가 있으면 아니다.
     public bool HasListFocus => HasFocusWithinCore() && Native.ClassNameOf(Native.GetFocus()) != "Edit";
@@ -265,7 +276,7 @@ internal sealed class ExplorerHost : HwndHost
             ImageSource? icon = null;
             try
             {
-                icon = ShellIcons.Of(pidlFolder);
+                icon = ShellIcons.Of(location);
             }
             finally
             {
