@@ -144,6 +144,8 @@ internal static class Native
 
     public const int WM_NCCALCSIZE = 0x0083;
     public const int WM_NCHITTEST = 0x0084;
+    public const int WM_KEYDOWN = 0x0100;
+    public const int VK_ESCAPE = 0x1B;
 
     public const int HTCLIENT = 1;
     public const int HTCAPTION = 2;

@@ -82,6 +82,9 @@
                                       HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
                             <ItemsPresenter Margin="{TemplateBinding Padding}" />
                         </ScrollViewer>
+                        <!-- 컨트롤이 스크롤 영역의 왼쪽 끝에서 잰 거리만큼 옮긴다. 왼쪽 맞춤이 아니면 자리가 어긋난다. -->
+                        <Border x:Name="PART_DropMark" Grid.Column="1" Width="2" Margin="0,8" CornerRadius="1" HorizontalAlignment="Left"
+                                Background="{DynamicResource {x:Static SystemColors.AccentColorBrushKey}}" IsHitTestVisible="False" Visibility="Collapsed" />
                         <Border Grid.Column="2" Background="Transparent" WindowChrome.IsHitTestVisibleInChrome="True">
                             <RepeatButton x:Name="PART_Forward" Style="{StaticResource Chrome.ScrollButton}" Content="&#xE76C;"
                                           AutomationProperties.Name="오른쪽으로 스크롤" />
@@ -145,6 +148,10 @@
                         <DataTrigger Binding="{Binding IsPinned}" Value="True">
                             <Setter TargetName="Pin" Property="Visibility" Value="Visible" />
                         </DataTrigger>
+                        <!-- 끄는 동안에는 포인터를 잡고 있어 항목이 포인터가 올라온 것을 알지 못한다. -->
+                        <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
+                            <Setter TargetName="Back" Property="Background" Value="{DynamicResource Fill.Hover}" />
+                        </DataTrigger>
                         <DataTrigger Binding="{Binding IsRenaming}" Value="True">
                             <Setter TargetName="Label" Property="Visibility" Value="Collapsed" />
                             <Setter TargetName="NameBox" Property="Visibility" Value="Visible" />
@@ -153,6 +160,36 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+    </Style>
+
+    <Style x:Key="Chrome.DragGhost" TargetType="ContentControl">
+        <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContentControl">
+                    <Border Height="{StaticResource Chrome.ButtonSize}" MaxWidth="{StaticResource Chrome.TabMaxWidth}" Padding="{StaticResource Chrome.ItemPadding}"
+                            Background="{DynamicResource Surface.Body}" BorderBrush="{DynamicResource Border.Subtle}" BorderThickness="1"
+                            CornerRadius="{StaticResource Chrome.ItemCornerRadius}">
+                        <ContentPresenter VerticalAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Resources>
+            <DataTemplate DataType="{x:Type local:GroupEntry}">
+                <DockPanel>
+                    <Ellipse Style="{StaticResource Chrome.GroupDot}" local:GroupFill.Color="{Binding Color}" />
+                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                </DockPanel>
+            </DataTemplate>
+            <DataTemplate DataType="{x:Type local:TabEntry}">
+                <DockPanel>
+                    <Image Source="{x:Static interop:StockIcons.Folder}" Width="{StaticResource Chrome.IconSize}" Height="{StaticResource Chrome.IconSize}"
+                           Margin="{StaticResource Chrome.LeadingSpacing}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                </DockPanel>
+            </DataTemplate>
+        </Style.Resources>
     </Style>
 
     <Style x:Key="Chrome.TabItem" TargetType="ListBoxItem">

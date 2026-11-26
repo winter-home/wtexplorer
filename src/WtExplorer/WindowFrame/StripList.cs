@@ -1,41 +1,68 @@
+using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
+using WtExplorer.Interop;
 
 namespace WtExplorer.WindowFrame;
 
 [TemplatePart(Name = ScrollPart, Type = typeof(ScrollViewer))]
 [TemplatePart(Name = BackPart, Type = typeof(RepeatButton))]
 [TemplatePart(Name = ForwardPart, Type = typeof(RepeatButton))]
+[TemplatePart(Name = DropMarkPart, Type = typeof(FrameworkElement))]
 internal sealed class StripList : ListBox
 {
     private const string ScrollPart = "PART_Scroll";
     private const string BackPart = "PART_Back";
     private const string ForwardPart = "PART_Forward";
+    private const string DropMarkPart = "PART_DropMark";
 
     // 배치가 내는 위치와 폭은 소수라 끝에 닿아도 딱 맞아떨어지지 않는다.
     private const double Tolerance = 0.5;
 
+    // 끄는 포인터가 줄 끝에서 이 거리 안에 들어오면 그쪽으로 스크롤한다.
+    private const double EdgeZone = 24;
+
+    private readonly TranslateTransform _dropMarkShift = new();
     private ScrollViewer? _scroll;
+    private FrameworkElement? _dropMark;
+    private Drag? _drag;
 
     // 스크롤 요청은 다음 배치에서 반영된다. 그 전에 이어 온 입력은 아직 반영되지 않은 이 위치에 더해야 사라지지 않는다.
     private double? _pendingOffset;
+
+    public StripList()
+    {
+        // 누른 항목이 누름을 처리한 뒤에 받는다. 그때 목록이 포인터를 잡았는지로 항목을 누른 것인지 가린다.
+        AddHandler(MouseLeftButtonDownEvent, new MouseButtonEventHandler(OnPressed), handledEventsToo: true);
+    }
+
+    // 항목을 끌기 시작할 때와 끄는 포인터가 움직일 때 끄는 항목을 알린다.
+    public event Action<object>? DragMoved;
+
+    // 끌기가 끝나면 끌던 항목과, 놓았는지(취소가 아닌지)를 알린다.
+    public event Action<object, bool>? DragEnded;
 
     public override void OnApplyTemplate()
     {
         base.OnApplyTemplate();
         if (GetTemplateChild(ScrollPart) is not ScrollViewer scroll
             || GetTemplateChild(BackPart) is not RepeatButton back
-            || GetTemplateChild(ForwardPart) is not RepeatButton forward)
+            || GetTemplateChild(ForwardPart) is not RepeatButton forward
+            || GetTemplateChild(DropMarkPart) is not FrameworkElement dropMark)
         {
-            Debug.Fail("StripList의 템플릿에는 스크롤 영역과 스크롤 버튼 두 개가 있어야 한다.");
+            Debug.Fail("StripList의 템플릿에는 스크롤 영역과 스크롤 버튼 두 개, 놓을 자리의 표시가 있어야 한다.");
             return;
         }
 
         _scroll = scroll;
+        _dropMark = dropMark;
+        dropMark.RenderTransform = _dropMarkShift;
         scroll.ScrollChanged += (_, e) =>
         {
             // 항목 안의 입력 칸도 스크롤 영역을 갖고 있고 그 알림이 여기까지 올라온다.
@@ -77,6 +104,187 @@ internal sealed class StripList : ListBox
         });
     }
 
+    // 포인터 자리에 놓으면 항목이 갈 자리를 돌려주고 거기에 표시를 둔다. 포인터가 이 줄의 높이를 벗어났거나 자리가 그대로면 null을 돌려주고 표시를 지운다.
+    public int? ShowDropIndex(object item)
+    {
+        var index = FindDropIndex(item, out var edge);
+        if (_scroll is not null && _dropMark is not null)
+        {
+            _dropMark.Visibility = index is null ? Visibility.Collapsed : Visibility.Visible;
+
+            // 놓을 자리가 스크롤되어 보이는 범위 밖이면 표시는 그쪽 끝에 둔다.
+            _dropMarkShift.X = Math.Clamp(edge - _dropMark.Width / 2, 0, Math.Max(0, _scroll.ActualWidth - _dropMark.Width));
+        }
+
+        return index;
+    }
+
+    public void HideDropMark() => _dropMark?.Visibility = Visibility.Collapsed;
+
+    // 다른 줄에서 끌어 온 포인터 밑의 항목을 찾는다. 포인터를 잡고 있는 동안에는 포인터 밑의 요소를 입력 시스템에 물을 수 없어 자리로 찾는다.
+    public object? ItemUnderPointer()
+    {
+        if (PointerInRow() is not { } pointer || pointer.X < 0 || pointer.X >= _scroll!.ActualWidth)
+        {
+            return null;
+        }
+
+        // 이웃한 항목이 만나는 경계는 뒤 항목의 것으로 친다. 양쪽에 다 넣으면 보이는 범위의 첫 자리에서 스크롤되어 가려진 앞 항목이 잡힌다.
+        var at = ItemBounds().FindIndex(bounds =>
+            pointer.X >= bounds.Left && pointer.X < bounds.Right && pointer.Y >= bounds.Top && pointer.Y < bounds.Bottom);
+        return at < 0 ? null : Items[at];
+    }
+
+    // 끄는 동안 주기적으로 부른다. 포인터가 이 줄의 끝 가까이나 그 바깥에 있으면 그쪽으로 스크롤한다.
+    public void ScrollAtEdge(double step)
+    {
+        if (PointerInRow() is not { } pointer)
+        {
+            return;
+        }
+
+        if (pointer.X < EdgeZone)
+        {
+            ScrollBy(-step);
+        }
+        else if (pointer.X >= _scroll!.ActualWidth - EdgeZone)
+        {
+            ScrollBy(step);
+        }
+
+        // 스크롤 요청은 다음 배치에서 반영된다. 지금 반영해야 이어서 찾는 놓을 자리가 스크롤된 뒤의 항목 위치로 정해진다.
+        _scroll!.UpdateLayout();
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (_drag is not { } drag)
+        {
+            return;
+        }
+
+        if (!drag.Started)
+        {
+            // 누른 항목이 아니라 줄을 기준으로 잰다. 일부만 보이던 항목은 누르면 선택을 따라 스크롤되어 포인터 밑에서 움직인다.
+            var moved = e.GetPosition(this) - drag.Origin;
+            if (Math.Abs(moved.X) < SystemParameters.MinimumHorizontalDragDistance
+                && Math.Abs(moved.Y) < SystemParameters.MinimumVerticalDragDistance)
+            {
+                return;
+            }
+
+            _drag = drag with { Started = true };
+            ComponentDispatcher.ThreadPreprocessMessage += OnThreadMessage;
+        }
+
+        DragMoved?.Invoke(drag.Item);
+    }
+
+    protected override void OnPreviewMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        base.OnPreviewMouseLeftButtonUp(e);
+        EndDrag(dropped: true);
+    }
+
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        if (e.OriginalSource == _scroll)
+        {
+            EndDrag(dropped: false);
+        }
+    }
+
+    protected override void OnItemsChanged(NotifyCollectionChangedEventArgs e)
+    {
+        base.OnItemsChanged(e);
+
+        // 끄는 동안에도 모델은 바뀐다. 끌던 항목이 줄에서 빠지면 놓을 것이 없다.
+        if (_drag is { } drag && !Items.Contains(drag.Item))
+        {
+            EndDrag(dropped: false);
+        }
+    }
+
+    private void OnPressed(object sender, MouseButtonEventArgs e)
+    {
+        // 닫기 버튼과 이름을 고치는 칸은 누름을 스스로 쓰고, 그때는 목록이 포인터를 잡지 않는다.
+        if (_scroll is null || Mouse.Captured != this
+            || e.OriginalSource is not DependencyObject source || ContainerFromElement(source) is not ListBoxItem container)
+        {
+            return;
+        }
+
+        // 포인터를 목록 대신 스크롤 영역이 잡게 한다. 목록이 잡고 있으면 누른 채 지나가는 항목마다 선택된다.
+        // 누를 때부터 잡아 두어야 줄 밖으로 빠르게 나간 끌기를 놓치지 않는다.
+        if (_scroll.CaptureMouse())
+        {
+            _drag = new Drag(container.Content, e.GetPosition(this), Started: false);
+        }
+    }
+
+    // 끄는 동안의 Esc는 키 입력이 가는 곳과 상관없이 받는다. 끄는 중에도 포커스는 Tab으로 줄 밖에 나가거나 내장 뷰로 넘어갈 수 있다.
+    private void OnThreadMessage(ref MSG message, ref bool handled)
+    {
+        if (message.message == Native.WM_KEYDOWN && message.wParam == Native.VK_ESCAPE)
+        {
+            EndDrag(dropped: false);
+            handled = true;
+        }
+    }
+
+    private void EndDrag(bool dropped)
+    {
+        if (_drag is not { } drag)
+        {
+            return;
+        }
+
+        // 포인터를 놓아 주면 그 알림으로 여기에 다시 들어온다. 먼저 비워 한 번만 끝낸다.
+        _drag = null;
+        _scroll?.ReleaseMouseCapture();
+        if (drag.Started)
+        {
+            ComponentDispatcher.ThreadPreprocessMessage -= OnThreadMessage;
+            DragEnded?.Invoke(drag.Item, dropped);
+        }
+    }
+
+    private int? FindDropIndex(object item, out double edge)
+    {
+        edge = 0;
+        var from = Items.IndexOf(item);
+        if (from < 0 || PointerInRow() is not { } pointer)
+        {
+            return null;
+        }
+
+        // 포인터가 줄의 좌우 밖에 있으면 보이는 범위의 그쪽 끝에 있는 것으로 본다.
+        var x = Math.Clamp(pointer.X, 0, _scroll!.ActualWidth);
+        var bounds = ItemBounds();
+        var gap = bounds.TakeWhile(each => x >= each.Left + each.Width / 2).Count();
+        edge = gap < bounds.Count ? bounds[gap].Left : bounds[^1].Right;
+
+        // 항목 사이의 틈을 항목을 빼낸 뒤의 자리로 바꾼다. 자기 앞뒤의 틈은 옮겨도 제자리다.
+        var index = gap > from ? gap - 1 : gap;
+        return index == from ? null : index;
+    }
+
+    // 끌어 놓기는 포인터가 이 줄의 높이 안에 있을 때만 받는다. 좌우로는 줄 밖이어도 받는다. 위치는 스크롤 영역 기준이다.
+    private Point? PointerInRow() =>
+        _scroll is { } scroll && Mouse.GetPosition(scroll) is var pointer && pointer.Y >= 0 && pointer.Y < scroll.ActualHeight
+            ? pointer
+            : null;
+
+    private List<Rect> ItemBounds() =>
+    [
+        .. Enumerable.Range(0, Items.Count).Select(index =>
+            ItemContainerGenerator.ContainerFromIndex(index) is FrameworkElement container
+                ? new Rect(container.TranslatePoint(default, _scroll), container.RenderSize)
+                : Rect.Empty),
+    ];
+
     private void ScrollBy(double delta)
     {
         if (_scroll is null)
@@ -98,4 +306,6 @@ internal sealed class StripList : ListBox
         back.IsEnabled = scroll.HorizontalOffset > Tolerance;
         forward.IsEnabled = scroll.HorizontalOffset < scroll.ScrollableWidth - Tolerance;
     }
+
+    private readonly record struct Drag(object Item, Point Origin, bool Started);
 }

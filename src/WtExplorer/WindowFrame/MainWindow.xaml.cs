@@ -33,6 +33,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         GroupList.ItemsSource = _groupEntries;
         TabList.ItemsSource = _tabEntries;
+        AttachDrag();
 
         _workspace.Changed += OnWorkspaceChanged;
         Refresh();

@@ -36,6 +36,8 @@ internal sealed class GroupEntry(TabGroup group) : StripEntry
     // 고치는 중인 이름이다. 편집을 끝낼 때만 모델에 적용한다.
     public string EditName { get; set => Set(ref field, value); } = "";
 
+    public bool IsDropTarget { get; set => Set(ref field, value); }
+
     public void Update()
     {
         Name = Group.Name;

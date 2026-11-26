@@ -42,6 +42,11 @@
                 <Button Grid.Column="1" Style="{StaticResource Chrome.IconButton}" Content="&#xE710;"
                         AutomationProperties.Name="새 탭" ToolTip="새 탭" Click="OnAddTab" />
             </Grid>
+            <!-- 내장 뷰 위에서도 보여야 하므로 별도 창인 팝업으로 띄운다. -->
+            <Popup x:Name="DragGhost" AllowsTransparency="True" IsHitTestVisible="False"
+                   Placement="Relative" PlacementTarget="{Binding ElementName=FrameRoot}">
+                <ContentControl Style="{StaticResource Chrome.DragGhost}" Content="{Binding}" />
+            </Popup>
         </StackPanel>
         <Border Background="{DynamicResource Surface.Body}">
             <DockPanel>
