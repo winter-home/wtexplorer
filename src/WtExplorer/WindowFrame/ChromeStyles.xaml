@@ -8,8 +8,6 @@
 
         모델 객체는 변경 알림을 내지 않는다. OneTime이 아닌 바인딩은 WPF가 값 변경 감시를 걸어 닫힌 탭·그룹을 붙잡는다.
     -->
-    <local:GroupBrushConverter x:Key="GroupBrush" />
-
     <Style x:Key="Chrome.Strip" TargetType="ListBox">
         <Setter Property="ItemsPanel">
             <Setter.Value>
@@ -76,7 +74,7 @@
                     <Border x:Name="Back" Background="Transparent" CornerRadius="{StaticResource Chrome.ItemCornerRadius}" Padding="{StaticResource Chrome.ItemPadding}">
                         <StackPanel Orientation="Horizontal">
                             <Ellipse Width="10" Height="10" Margin="{StaticResource Chrome.LeadingSpacing}" VerticalAlignment="Center"
-                                     Fill="{Binding Color, Mode=OneTime, Converter={StaticResource GroupBrush}}" />
+                                     local:GroupFill.Color="{Binding Color, Mode=OneTime}" />
                             <TextBlock Text="{Binding Name, Mode=OneTime}" VerticalAlignment="Center" />
                             <TextBlock x:Name="Pin" Style="{StaticResource Chrome.PinMark}" />
                         </StackPanel>

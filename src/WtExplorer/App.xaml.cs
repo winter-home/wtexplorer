@@ -10,21 +10,25 @@ namespace WtExplorer;
 public partial class App : Application
 {
     private SessionAutoSave? _autoSave;
+    private MainWindow? _window;
+    private ResourceDictionary? _colors;
+    private bool _dark;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
-        var dark = e.Args.Contains("--dark") || (!e.Args.Contains("--light") && SystemUsesDarkApps());
+        // 실행 인자로 모드를 정했으면 시스템을 따라가지 않는다.
+        var dark = e.Args.Contains("--dark");
+        if (!dark && !e.Args.Contains("--light"))
+        {
+            // 값을 읽기 전에 구독해야 시작하는 사이에 바뀐 모드를 놓치지 않는다.
+            SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+            dark = SystemUsesDarkApps();
+        }
 
         // 뷰 창이 만들어지기 전에 정해야 내장 뷰가 같은 모드로 생성된다.
-        Native.SetPreferredAppMode(dark ? Native.APPMODE_FORCEDARK : Native.APPMODE_FORCELIGHT);
-        Native.FlushMenuThemes();
-        ThemeMode = dark ? ThemeMode.Dark : ThemeMode.Light;
-        Resources.MergedDictionaries.Add(new ResourceDictionary
-        {
-            Source = new Uri($"/WtExplorer;component/Theme/{(dark ? "Dark" : "Light")}.xaml", UriKind.Relative),
-        });
+        ApplyMode(dark);
 
         // 프로필 폴더를 찾지 못하면 빈 문자열이 온다. 기본 탭 경로가 비면 작업 공간을 만들 수 없으므로 항상 있는 내 PC로 대신한다.
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -39,11 +43,53 @@ public partial class App : Application
             _autoSave = new SessionAutoSave(workspace, store);
         }
 
-        new MainWindow(dark, workspace).Show();
+        _window = new MainWindow(_dark, workspace);
+        // 창이 닫힌 뒤에도 종료 처리 전에 대기하던 모드 알림이 처리될 수 있다. 닫힌 창에는 적용하지 않는다.
+        _window.Closed += (_, _) => _window = null;
+        _window.Show();
+    }
+
+    private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+    {
+        // 설정 변경을 알린 쪽이 응답을 기다리는 동안 불리므로 전환은 뒤로 미룬다.
+        Dispatcher.BeginInvoke(() =>
+        {
+            var dark = SystemUsesDarkApps();
+            if (dark != _dark)
+            {
+                ApplyMode(dark);
+            }
+        });
+    }
+
+    private void ApplyMode(bool dark)
+    {
+        _dark = dark;
+        Native.SetPreferredAppMode(dark ? Native.APPMODE_FORCEDARK : Native.APPMODE_FORCELIGHT);
+        Native.FlushMenuThemes();
+        ThemeMode = dark ? ThemeMode.Dark : ThemeMode.Light;
+
+        // 색 사전만 바꿔 끼운다. 앱 리소스에는 치수 사전과 Fluent 테마가 넣은 사전이 함께 있다.
+        // 새 사전을 넣은 뒤에 이전 사전을 뺀다. 먼저 빼면 색 키가 비는 사이에 화면이 기본색으로 한 번 그려진다.
+        var colors = new ResourceDictionary
+        {
+            Source = new Uri($"/WtExplorer;component/Theme/{(dark ? "Dark" : "Light")}.xaml", UriKind.Relative),
+        };
+        Resources.MergedDictionaries.Add(colors);
+        if (_colors is not null)
+        {
+            Resources.MergedDictionaries.Remove(_colors);
+        }
+
+        _colors = colors;
+
+        // 창은 프로세스의 모드를 바꾼 뒤에 맞춘다. 내장 뷰는 다시 그릴 때 프로세스의 모드를 읽는다.
+        _window?.ApplyMode(dark);
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         _autoSave?.Save();
         base.OnExit(e);
     }

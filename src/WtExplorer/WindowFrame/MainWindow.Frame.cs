@@ -35,11 +35,20 @@ public partial class MainWindow
         Native.SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
             Native.SWP_FRAMECHANGED | Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
 
-        var darkFlag = _dark ? 1 : 0;
-        Native.DwmSetWindowAttribute(hwnd, Native.DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkFlag, sizeof(int));
         var backdrop = Native.DWMSBT_MAINWINDOW;
         Native.DwmSetWindowAttribute(hwnd, Native.DWMWA_SYSTEMBACKDROP_TYPE, ref backdrop, sizeof(int));
+        ApplyFrameMode();
         FitFrame();
+    }
+
+    private void ApplyFrameMode()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero)
+        {
+            var darkFlag = _dark ? 1 : 0;
+            Native.DwmSetWindowAttribute(hwnd, Native.DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkFlag, sizeof(int));
+        }
     }
 
     protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)

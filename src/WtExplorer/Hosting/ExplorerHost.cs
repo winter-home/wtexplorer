@@ -9,8 +9,8 @@ namespace WtExplorer.Hosting;
 internal sealed class ExplorerHost : HwndHost
 {
     private readonly string _initialPath;
-    private readonly bool _dark;
     private readonly Sink _sink;
+    private bool _dark;
     private IntPtr _hwnd;
     private IExplorerBrowser? _browser;
     private uint _cookie;
@@ -24,6 +24,16 @@ internal sealed class ExplorerHost : HwndHost
     }
 
     public event Action<string, string>? Navigated;
+
+    public void SetDark(bool dark)
+    {
+        _dark = dark;
+        if (_hwnd != IntPtr.Zero)
+        {
+            Native.AllowDarkModeForWindow(_hwnd, dark);
+            ApplyTheme();
+        }
+    }
 
     public void Navigate(string path)
     {

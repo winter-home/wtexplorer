@@ -13,12 +13,12 @@ public partial class MainWindow : Window
     // 탭 줄의 닫기 버튼만 내는 명령이다. 범용 닫기 명령을 쓰면 메뉴·단축키의 닫기가 포커스 위치에 따라 탭 줄의 규칙으로 처리된다.
     public static readonly RoutedCommand CloseTabInStrip = new();
 
-    private readonly bool _dark;
     private readonly Workspace _workspace;
     private readonly Dictionary<FolderTab, ExplorerHost> _hosts = [];
     private bool _isRefreshing;
     private FolderTab? _shownTab;
     private FolderTab? _middlePressedTab;
+    private bool _dark;
 
     public MainWindow(bool dark, Workspace workspace)
     {
@@ -50,6 +50,16 @@ public partial class MainWindow : Window
     }
 
     private void OnWorkspaceChanged(object? sender, EventArgs e) => Refresh();
+
+    public void ApplyMode(bool dark)
+    {
+        _dark = dark;
+        ApplyFrameMode();
+        foreach (var host in _hosts.Values)
+        {
+            host.SetDark(dark);
+        }
+    }
 
     // 모델은 속성·목록 단위 알림을 내지 않으므로 변경 알림마다 화면 전체를 모델에 맞춘다.
     private void Refresh()
