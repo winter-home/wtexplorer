@@ -46,25 +46,13 @@ internal sealed class ExplorerHost : HwndHost
         {
             _browser.BrowseToIDList(pidl, Native.SBSP_ABSOLUTE);
         }
-        catch (COMException)
-        {
-        }
         finally
         {
             Marshal.FreeCoTaskMem(pidl);
         }
     }
 
-    public void Go(uint sbsp)
-    {
-        try
-        {
-            _browser?.BrowseToIDList(IntPtr.Zero, sbsp);
-        }
-        catch (COMException)
-        {
-        }
-    }
+    public void Go(uint sbsp) => _browser?.BrowseToIDList(IntPtr.Zero, sbsp);
 
     protected override HandleRef BuildWindowCore(HandleRef hwndParent)
     {

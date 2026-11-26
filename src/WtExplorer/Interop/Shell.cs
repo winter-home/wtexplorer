@@ -30,7 +30,10 @@ internal interface IExplorerBrowser
     void Unadvise(uint dwCookie);
     void SetOptions(uint dwFlag);
     void GetOptions(out uint pdwFlag);
-    void BrowseToIDList(IntPtr pidl, uint uFlags);
+
+    // 탐색 실패는 결과로 받는다. 예외로 받으면 실패 코드에 따라 종류가 달라져(접근 거부 등) 호출부가 일부만 처리하게 된다.
+    [PreserveSig] int BrowseToIDList(IntPtr pidl, uint uFlags);
+
     void BrowseToObject([MarshalAs(UnmanagedType.IUnknown)] object punk, uint uFlags);
     void FillFromObject([MarshalAs(UnmanagedType.IUnknown)] object punk, uint dwFlags);
     void RemoveAll();
