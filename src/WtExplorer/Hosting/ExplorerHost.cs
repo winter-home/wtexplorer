@@ -54,6 +54,16 @@ internal sealed class ExplorerHost : HwndHost
 
     public void Go(uint sbsp) => _browser?.BrowseToIDList(IntPtr.Zero, sbsp);
 
+    // 키 입력이 이 탭의 뷰로 가게 한다. 포커스는 이 창이 받아 뷰로 넘긴다.
+    // 뷰가 아직 없으면(첫 탐색이 끝나기 전이거나 탐색에 실패한 탭) 이 창에 맡겨 두고, 뷰가 생길 때 넘긴다.
+    public void FocusView()
+    {
+        if (_hwnd != IntPtr.Zero)
+        {
+            Native.SetFocus(_hwnd);
+        }
+    }
+
     protected override HandleRef BuildWindowCore(HandleRef hwndParent)
     {
         _hwnd = Native.CreateWindowEx(0, "static", "",
@@ -72,6 +82,18 @@ internal sealed class ExplorerHost : HwndHost
         Dispatcher.BeginInvoke(() => Navigate(_initialPath));
 
         return new HandleRef(this, _hwnd);
+    }
+
+    protected override IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        // 이 창이 포커스를 받으면 뷰로 넘긴다. FocusView가 그렇게 주고, WPF도 확인 창을 닫고 돌아올 때 뷰가 아니라 이 창에 되돌린다.
+        // 가려진 탭이면 넘기지 않는다. MainWindow가 보이는 탭으로 다시 옮긴다.
+        if (msg == Native.WM_SETFOCUS && IsVisible)
+        {
+            ActivateView();
+        }
+
+        return base.WndProc(hwnd, msg, wParam, lParam, ref handled);
     }
 
     protected override void DestroyWindowCore(HandleRef hwnd)
@@ -121,6 +143,12 @@ internal sealed class ExplorerHost : HwndHost
         return _browser is IInputObject input && input.TranslateAcceleratorIO(ref msg) == 0;
     }
 
+    private void ActivateView()
+    {
+        var none = default(MSG);
+        (_browser as IInputObject)?.UIActivateIO(true, ref none);
+    }
+
     private void ApplyTheme()
     {
         Native.EnumChildWindows(_hwnd, (child, _) =>
@@ -145,6 +173,11 @@ internal sealed class ExplorerHost : HwndHost
         {
             owner.ApplyTheme();
             owner.FitFirstView();
+            if (owner.IsVisible && Native.GetFocus() == owner._hwnd)
+            {
+                owner.ActivateView();
+            }
+
             var path = Native.NameOf(pidlFolder, Native.SIGDN_DESKTOPABSOLUTEPARSING);
             if (!string.IsNullOrWhiteSpace(path))
             {

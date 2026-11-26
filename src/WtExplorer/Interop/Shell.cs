@@ -93,6 +93,12 @@ internal static class Native
     [DllImport("user32.dll")]
     public static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
 
+    [DllImport("user32.dll")]
+    public static extern IntPtr SetFocus(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetFocus();
+
     public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
 
     [DllImport("user32.dll")]
@@ -144,7 +150,9 @@ internal static class Native
 
     public const int WM_NCCALCSIZE = 0x0083;
     public const int WM_NCHITTEST = 0x0084;
+    public const int WM_SETFOCUS = 0x0007;
     public const int WM_KEYDOWN = 0x0100;
+    public const long KF_PREVIOUSLY_DOWN = 1L << 30;
     public const int VK_ESCAPE = 0x1B;
 
     public const int HTCLIENT = 1;

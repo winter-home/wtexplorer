@@ -21,6 +21,7 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<TabEntry> _tabEntries = [];
     private readonly Dictionary<FolderTab, ExplorerHost> _hosts = [];
     private bool _isRefreshing;
+    private bool _isStripSelection;
     private FolderTab? _shownTab;
     private FolderTab? _middlePressedTab;
     private bool _dark;
@@ -47,6 +48,7 @@ public partial class MainWindow : Window
 
         var hwnd = new WindowInteropHelper(this).Handle;
         AttachFrame(hwnd);
+        HwndSource.FromHwnd(hwnd)!.AddHook(FocusProc);
         RestorePlacement(hwnd);
     }
 
@@ -138,6 +140,13 @@ public partial class MainWindow : Window
         {
             _shownTab = active;
             PathBox.Text = active.Path;
+
+            // 줄에서 고른 것이면 포커스를 줄에 둔다. 화살표 키로 줄 안을 옮겨 다닐 수 있어야 하고, 포인터로 고른 항목의 포커스는 버튼을 놓을 때 옮긴다.
+            // 줄 밖에서 바꾼 것(단축키·메뉴)은 포커스가 줄에 있었더라도 옮긴다. 그대로 두면 포커스가 선택되지 않은 항목에 남는다.
+            if (!(_isStripSelection && IsStripItem(Keyboard.FocusedElement)))
+            {
+                FocusViewLater();
+            }
         }
 
         Status.Text = $"그룹 {_workspace.Groups.Count} · 탭 {open.Count} · 생성된 뷰 {_hosts.Count}";
@@ -176,7 +185,7 @@ public partial class MainWindow : Window
 
         if (GroupList.SelectedItem is GroupEntry entry)
         {
-            _workspace.ActivateGroup(entry.Group);
+            SelectFromStrip(() => _workspace.ActivateGroup(entry.Group));
         }
         else
         {
@@ -194,11 +203,24 @@ public partial class MainWindow : Window
 
         if (TabList.SelectedItem is TabEntry entry)
         {
-            _workspace.ActivateTab(entry.Tab);
+            SelectFromStrip(() => _workspace.ActivateTab(entry.Tab));
         }
         else
         {
             Refresh();
+        }
+    }
+
+    private void SelectFromStrip(Action activate)
+    {
+        _isStripSelection = true;
+        try
+        {
+            activate();
+        }
+        finally
+        {
+            _isStripSelection = false;
         }
     }
 

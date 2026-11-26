@@ -1,4 +1,3 @@
-using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using WtExplorer.Core;
@@ -35,9 +34,10 @@ public partial class MainWindow
         _renaming = null;
 
         // 칸이 포커스를 가진 채 숨으면 포커스가 그 그룹 항목으로 넘어가고, 키보드로 넘어간 포커스를 목록이 선택으로 받아 활성 그룹이 바뀐다.
+        // 숨기기 전에 포커스를 뷰로 옮긴다. 편집을 마친 뒤의 키 입력은 뷰로 간다.
         if (IsNameBox(Keyboard.FocusedElement))
         {
-            (GroupList.ItemContainerGenerator.ContainerFromItem(GroupList.SelectedItem) as UIElement)?.Focus();
+            ActiveHost?.FocusView();
         }
 
         entry.IsRenaming = false;

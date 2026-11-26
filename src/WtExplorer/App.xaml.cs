@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Interop;
 using Microsoft.Win32;
 using WtExplorer.Core;
 using WtExplorer.Interop;
@@ -17,6 +18,10 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        // 키 포커스는 대개 내장 뷰(다른 창)에 있다. 기본값에서는 그때 연 메뉴가 키를 받지 못한다.
+        // 창을 만들기 전에 정해야 한다. 메뉴의 창도 이 값을 따른다.
+        HwndSource.DefaultAcquireHwndFocusInMenuMode = false;
 
         // 실행 인자로 모드를 정했으면 시스템을 따라가지 않는다.
         var dark = e.Args.Contains("--dark");

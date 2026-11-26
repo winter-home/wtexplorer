@@ -19,7 +19,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <local:StripList x:Name="GroupList" ItemContainerStyle="{StaticResource Chrome.GroupItem}"
-                             SelectionChanged="OnGroupChanged"
+                             SelectionChanged="OnGroupChanged" MouseLeftButtonUp="OnStripMouseLeftButtonUp"
                              PreviewMouseRightButtonDown="OnStripRightButtonDown" ContextMenuOpening="OnGroupMenuOpening"
                              PreviewKeyDown="OnGroupListKeyDown" LostKeyboardFocus="OnGroupListLostFocus" />
                     <!-- 그룹 이름을 고치다 이 버튼을 누르면 편집이 끝나면서 줄의 배치가 달라져 버튼이 포인터 밑에서 밀려난다. 뗄 때 동작하면 그 클릭이 사라지므로 누를 때 동작한다. -->
@@ -34,6 +34,7 @@
                 </Grid.ColumnDefinitions>
                 <local:StripList x:Name="TabList" ItemContainerStyle="{StaticResource Chrome.TabItem}"
                          SelectionChanged="OnTabChanged" MouseDown="OnTabMouseDown" MouseUp="OnTabMouseUp" MouseLeave="OnTabMouseLeave"
+                         MouseLeftButtonUp="OnStripMouseLeftButtonUp"
                          PreviewMouseRightButtonDown="OnStripRightButtonDown" ContextMenuOpening="OnTabMenuOpening">
                     <ListBox.CommandBindings>
                         <CommandBinding Command="{x:Static local:MainWindow.CloseTabInStrip}" Executed="OnTabCloseCommand" />

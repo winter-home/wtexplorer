@@ -79,6 +79,12 @@ public partial class MainWindow
         _dropGroup?.IsDropTarget = false;
         _dropGroup = null;
 
+        // 줄 밖에서 취소한 끌기는 버튼을 놓는 알림이 줄로 오지 않는다. 누를 때 항목이 받은 포커스를 여기서 뷰로 돌려준다.
+        if (IsStripItem(Keyboard.FocusedElement))
+        {
+            FocusViewLater();
+        }
+
         switch (item)
         {
             case TabEntry moved when group is not null:
