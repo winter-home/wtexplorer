@@ -18,21 +18,10 @@
                     </Grid.ColumnDefinitions>
                     <ListBox x:Name="GroupList" Style="{StaticResource Chrome.Strip}" ItemContainerStyle="{StaticResource Chrome.GroupItem}"
                              SelectionChanged="OnGroupChanged"
-                             PreviewMouseRightButtonDown="OnStripRightButtonDown" ContextMenuOpening="OnGroupMenuOpening" />
-                    <!--
-                        이름을 고치는 칸은 항목이 아니라 줄 위에 겹쳐 둔다. 줄의 항목은 모델이 바뀌면 다시 만들어져 그 안에 두면 입력 중에 사라진다.
-                        입력 칸의 배경은 반투명이라 불투명한 바탕을 깔아야 아래의 그룹 항목이 비치지 않는다.
-                        너비를 제한하지 않으면 긴 이름을 입력할 때 칸이 옆 그룹들을 모두 덮어 누를 수 없게 된다.
-                    -->
-                    <Border x:Name="GroupNameEditor" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Center"
-                            Background="{DynamicResource Surface.Body}" CornerRadius="{StaticResource Chrome.ItemCornerRadius}">
-                        <TextBox x:Name="GroupNameBox" HorizontalAlignment="Left" Height="{StaticResource Chrome.ButtonSize}" MinHeight="0" MaxWidth="{StaticResource Chrome.TabMaxWidth}"
-                                 Padding="4,0" VerticalContentAlignment="Center"
-                                 FontSize="{Binding (TextElement.FontSize), ElementName=ChromeRows}"
-                                 WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="그룹 이름"
-                                 PreviewKeyDown="OnGroupNameKeyDown" LostKeyboardFocus="OnGroupNameLostFocus" />
-                    </Border>
-                    <Button Grid.Column="1" Style="{StaticResource Chrome.IconButton}" Content="&#xE710;"
+                             PreviewMouseRightButtonDown="OnStripRightButtonDown" ContextMenuOpening="OnGroupMenuOpening"
+                             PreviewKeyDown="OnGroupListKeyDown" LostKeyboardFocus="OnGroupListLostFocus" />
+                    <!-- 그룹 이름을 고치다 이 버튼을 누르면 편집이 끝나면서 줄의 배치가 달라져 버튼이 포인터 밑에서 밀려난다. 뗄 때 동작하면 그 클릭이 사라지므로 누를 때 동작한다. -->
+                    <Button Grid.Column="1" Style="{StaticResource Chrome.IconButton}" Content="&#xE710;" ClickMode="Press"
                             AutomationProperties.Name="새 그룹" ToolTip="새 그룹" Click="OnAddGroup" />
                 </Grid>
             </DockPanel>
@@ -45,7 +34,7 @@
                          SelectionChanged="OnTabChanged" MouseDown="OnTabMouseDown" MouseUp="OnTabMouseUp" MouseLeave="OnTabMouseLeave"
                          PreviewMouseRightButtonDown="OnStripRightButtonDown" ContextMenuOpening="OnTabMenuOpening">
                     <ListBox.CommandBindings>
-                        <CommandBinding Command="{x:Static local:MainWindow.CloseTabInStrip}" CanExecute="OnTabCloseCanExecute" Executed="OnTabCloseCommand" />
+                        <CommandBinding Command="{x:Static local:MainWindow.CloseTabInStrip}" Executed="OnTabCloseCommand" />
                     </ListBox.CommandBindings>
                 </ListBox>
                 <Button Grid.Column="1" Style="{StaticResource Chrome.IconButton}" Content="&#xE710;"

@@ -3,6 +3,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Shapes;
 using WtExplorer.Core;
 using WtExplorer.Dialogs;
@@ -12,7 +13,22 @@ namespace WtExplorer.WindowFrame;
 public partial class MainWindow
 {
     // 우클릭은 메뉴만 띄운다. 그대로 두면 목록이 눌린 항목을 선택해 탭이 바뀐다.
-    private void OnStripRightButtonDown(object sender, MouseButtonEventArgs e) => e.Handled = true;
+    private void OnStripRightButtonDown(object sender, MouseButtonEventArgs e) =>
+        e.Handled = !HasOwnMenu(e.OriginalSource, (FrameworkElement)sender);
+
+    // 줄 안의 요소가 자기 메뉴를 갖고 있으면(이름을 고치는 칸의 편집 메뉴) 그 메뉴가 뜨게 줄의 메뉴는 물러난다.
+    private static bool HasOwnMenu(object source, FrameworkElement strip)
+    {
+        for (var element = source as DependencyObject; element is not null && element != strip; element = VisualTreeHelper.GetParent(element))
+        {
+            if (element is FrameworkElement { ContextMenu: not null })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private void OnTabMenuOpening(object sender, ContextMenuEventArgs e)
     {
@@ -58,8 +74,13 @@ public partial class MainWindow
 
     private void OnGroupMenuOpening(object sender, ContextMenuEventArgs e)
     {
+        if (HasOwnMenu(e.OriginalSource, GroupList))
+        {
+            return;
+        }
+
         e.Handled = true;
-        if (ItemAt<TabGroup>(GroupList, e.OriginalSource) is not { } group)
+        if (ItemAt<GroupEntry>(GroupList, e.OriginalSource)?.Group is not { } group)
         {
             return;
         }
@@ -67,7 +88,7 @@ public partial class MainWindow
         var colors = new MenuItem { Header = "색" };
         foreach (var color in Enum.GetValues<GroupColor>())
         {
-            var dot = new Ellipse { Style = (Style)FindResource("Chrome.GroupDot"), Margin = (Thickness)FindResource("Chrome.LeadingSpacing") };
+            var dot = new Ellipse { Style = (Style)FindResource("Chrome.GroupDot") };
             GroupFill.SetColor(dot, color);
             var name = GroupFill.NameOf(color);
             var item = GroupMenuItem(
@@ -135,7 +156,7 @@ public partial class MainWindow
 
     private static void Show(ContextMenu menu, FrameworkElement strip, ContextMenuEventArgs e)
     {
-        // 줄의 항목은 모델이 바뀌면 다시 만들어지므로 메뉴는 항목이 아니라 줄에 붙인다.
+        // 메뉴가 떠 있는 동안 항목이 없어질 수 있으므로 메뉴는 항목이 아니라 줄에 붙인다.
         menu.PlacementTarget = strip;
 
         // 키보드로 연 메뉴는 포인터 위치가 없으므로 항목 아래에 둔다.

@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
@@ -16,6 +17,8 @@ public partial class MainWindow : Window
     public static readonly RoutedCommand CloseTabInStrip = new();
 
     private readonly Workspace _workspace;
+    private readonly ObservableCollection<GroupEntry> _groupEntries = [];
+    private readonly ObservableCollection<TabEntry> _tabEntries = [];
     private readonly Dictionary<FolderTab, ExplorerHost> _hosts = [];
     private bool _isRefreshing;
     private FolderTab? _shownTab;
@@ -28,6 +31,8 @@ public partial class MainWindow : Window
         _placement = placement;
         _workspace = workspace;
         InitializeComponent();
+        GroupList.ItemsSource = _groupEntries;
+        TabList.ItemsSource = _tabEntries;
 
         _workspace.Changed += OnWorkspaceChanged;
         Refresh();
@@ -48,7 +53,7 @@ public partial class MainWindow : Window
     {
         base.OnClosing(e);
 
-        // 포커스를 잃어 적용되는 이름은 메시지 처리로 미뤄져 닫힌 뒤에는 실행되지 않을 수 있다. 종료할 때 저장되도록 여기서 적용한다.
+        // 고치던 이름이 종료할 때 저장되도록 여기서 적용한다. 닫히면서 칸이 포커스를 잃는 때에 기대지 않는다.
         EndRename(apply: true);
         CapturePlacement();
     }
@@ -76,14 +81,30 @@ public partial class MainWindow : Window
     // 모델은 속성·목록 단위 알림을 내지 않으므로 변경 알림마다 화면 전체를 모델에 맞춘다.
     private void Refresh()
     {
-        // 목록을 다시 채우는 동안의 선택 변경은 사용자의 선택이 아니다.
+        // 목록을 맞추는 동안의 선택 변경은 사용자의 선택이 아니다.
         _isRefreshing = true;
         try
         {
-            GroupList.ItemsSource = _workspace.Groups.ToList();
-            GroupList.SelectedItem = _workspace.ActiveGroup;
-            TabList.ItemsSource = _workspace.ActiveGroup.Tabs.ToList();
-            TabList.SelectedItem = _workspace.ActiveGroup.ActiveTab;
+            // 줄에서 빠진 칸이 포커스를 잃는 일은 그룹 줄까지 오지 않는다. 고치던 그룹이 없어졌으면 빠지기 전에 편집을 끝낸다.
+            if (_renaming is { } renaming && !_workspace.Contains(renaming.Group))
+            {
+                EndRename(apply: false);
+            }
+
+            Sync(_groupEntries, _workspace.Groups, entry => entry.Group, group => new GroupEntry(group));
+            Sync(_tabEntries, _workspace.ActiveGroup.Tabs, entry => entry.Tab, tab => new TabEntry(tab));
+            foreach (var entry in _groupEntries)
+            {
+                entry.Update();
+            }
+
+            foreach (var entry in _tabEntries)
+            {
+                entry.Update(_workspace.CanCloseTab(entry.Tab));
+            }
+
+            GroupList.SelectedItem = _groupEntries.First(entry => entry.Group == _workspace.ActiveGroup);
+            TabList.SelectedItem = _tabEntries.First(entry => entry.Tab == _workspace.ActiveGroup.ActiveTab);
         }
         finally
         {
@@ -121,6 +142,39 @@ public partial class MainWindow : Window
         Status.Text = $"그룹 {_workspace.Groups.Count} · 탭 {open.Count} · 생성된 뷰 {_hosts.Count}";
     }
 
+    // 목록을 통째로 바꾸지 않고 모델의 순서에 맞게 빼고 넣고 옮긴다. 남는 항목은 그대로 있어 항목의 화면 상태가 유지된다.
+    private static void Sync<TModel, TEntry>(
+        ObservableCollection<TEntry> entries, IReadOnlyList<TModel> models, Func<TEntry, TModel> modelOf, Func<TModel, TEntry> create)
+        where TModel : class
+    {
+        var live = models.ToHashSet();
+        for (var i = entries.Count - 1; i >= 0; i--)
+        {
+            if (!live.Contains(modelOf(entries[i])))
+            {
+                entries.RemoveAt(i);
+            }
+        }
+
+        for (var i = 0; i < models.Count; i++)
+        {
+            var at = i;
+            while (at < entries.Count && modelOf(entries[at]) != models[i])
+            {
+                at++;
+            }
+
+            if (at == entries.Count)
+            {
+                entries.Insert(i, create(models[i]));
+            }
+            else if (at != i)
+            {
+                entries.Move(at, i);
+            }
+        }
+    }
+
     private ExplorerHost CreateHost(FolderTab tab)
     {
         var host = new ExplorerHost(tab.Path, _dark);
@@ -152,9 +206,9 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (GroupList.SelectedItem is TabGroup group)
+        if (GroupList.SelectedItem is GroupEntry entry)
         {
-            _workspace.ActivateGroup(group);
+            _workspace.ActivateGroup(entry.Group);
         }
         else
         {
@@ -170,9 +224,9 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (TabList.SelectedItem is FolderTab tab)
+        if (TabList.SelectedItem is TabEntry entry)
         {
-            _workspace.ActivateTab(tab);
+            _workspace.ActivateTab(entry.Tab);
         }
         else
         {
@@ -183,9 +237,6 @@ public partial class MainWindow : Window
     private void OnAddGroup(object sender, RoutedEventArgs e) => _workspace.AddGroup();
 
     private void OnAddTab(object sender, RoutedEventArgs e) => _workspace.AddTab(_workspace.ActiveGroup);
-
-    private void OnTabCloseCanExecute(object sender, CanExecuteRoutedEventArgs e) =>
-        e.CanExecute = TabAt(e.OriginalSource) is { } tab && _workspace.CanCloseTab(tab);
 
     private void OnTabCloseCommand(object sender, ExecutedRoutedEventArgs e)
     {
@@ -219,7 +270,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private FolderTab? TabAt(object source) => ItemAt<FolderTab>(TabList, source);
+    private FolderTab? TabAt(object source) => ItemAt<TabEntry>(TabList, source)?.Tab;
 
     // 요소의 데이터 컨텍스트로 찾으면 안 된다. 닫기 버튼의 글리프처럼 자기 내용을 데이터 컨텍스트로 갖는 요소가 있다.
     private static T? ItemAt<T>(ListBox strip, object source)
