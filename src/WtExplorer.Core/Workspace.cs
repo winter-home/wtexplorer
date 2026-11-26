@@ -199,8 +199,10 @@ public sealed class Workspace
     public void RenameGroup(TabGroup group, string name)
     {
         Require(group);
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (group.Name == name)
+        ArgumentNullException.ThrowIfNull(name);
+
+        // 공백뿐인 이름은 받지 않는다. 이름을 고치다 비운 채 끝내면 원래 이름이 남는다.
+        if (string.IsNullOrWhiteSpace(name) || group.Name == name)
         {
             return;
         }

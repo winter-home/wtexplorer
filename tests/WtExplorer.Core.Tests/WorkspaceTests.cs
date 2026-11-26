@@ -198,6 +198,7 @@ public class WorkspaceTests
         var group = workspace.Groups[0];
 
         workspace.RenameGroup(group, "작업");
+        workspace.RenameGroup(group, " ");
         workspace.SetGroupColor(group, GroupColor.Red);
         workspace.UpdateTabLocation(group.Tabs[0], "b", "비");
 

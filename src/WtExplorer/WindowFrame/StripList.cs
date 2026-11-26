@@ -25,7 +25,6 @@ internal sealed class StripList : ListBox
     // 배치가 내는 위치와 폭은 소수라 끝에 닿아도 딱 맞아떨어지지 않는다.
     private const double Tolerance = 0.5;
 
-    // 끄는 포인터가 줄 끝에서 이 거리 안에 들어오면 그쪽으로 스크롤한다.
     private const double EdgeZone = 24;
 
     private readonly TranslateTransform _dropMarkShift = new();
@@ -135,7 +134,7 @@ internal sealed class StripList : ListBox
         return at < 0 ? null : Items[at];
     }
 
-    // 끄는 동안 주기적으로 부른다. 포인터가 이 줄의 끝 가까이나 그 바깥에 있으면 그쪽으로 스크롤한다.
+    // 한 번 부르면 한 걸음만 간다. 끄는 동안 주기적으로 불러야 스크롤이 이어진다.
     public void ScrollAtEdge(double step)
     {
         if (PointerInRow() is not { } pointer)

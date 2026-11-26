@@ -91,13 +91,25 @@ public partial class MainWindow
             var dot = new Ellipse { Style = (Style)FindResource("Chrome.GroupDot") };
             GroupFill.SetColor(dot, color);
             var name = GroupFill.NameOf(color);
+
+            // 지금 색의 표시는 머리글 안에 직접 그린다. 체크할 수 있는 항목으로 만들면 UI 자동화가 토글로 내보내, 토글로 고르면 체크만 바뀌고 색은 바뀌지 않는다.
+            var mark = new TextBlock
+            {
+                Style = (Style)FindResource("Chrome.CheckMark"),
+                Visibility = group.Color == color ? Visibility.Visible : Visibility.Hidden,
+            };
             var item = GroupMenuItem(
-                new StackPanel { Orientation = Orientation.Horizontal, Children = { dot, new TextBlock { Text = name } } },
+                new StackPanel { Orientation = Orientation.Horizontal, Children = { mark, dot, new TextBlock { Text = name } } },
                 group,
                 () => _workspace.SetGroupColor(group, color));
-            item.IsCheckable = true;
-            item.IsChecked = group.Color == color;
             AutomationProperties.SetName(item, name);
+
+            // 머리글 안의 표시는 화면에만 보인다. 화면을 읽어 주는 도구에는 상태로 알린다.
+            if (group.Color == color)
+            {
+                AutomationProperties.SetItemStatus(item, "현재 색");
+            }
+
             colors.Items.Add(item);
         }
 

@@ -42,7 +42,7 @@ public partial class MainWindow
 
         entry.IsRenaming = false;
 
-        if (apply && !string.IsNullOrWhiteSpace(entry.EditName) && _workspace.Contains(entry.Group))
+        if (apply && _workspace.Contains(entry.Group))
         {
             _workspace.RenameGroup(entry.Group, entry.EditName);
         }

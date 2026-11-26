@@ -103,6 +103,13 @@
         <Setter Property="Visibility" Value="Collapsed" />
     </Style>
 
+    <Style x:Key="Chrome.CheckMark" TargetType="TextBlock">
+        <Setter Property="Text" Value="&#xE73E;" />
+        <Setter Property="FontFamily" Value="Segoe Fluent Icons" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Margin" Value="{StaticResource Chrome.LeadingSpacing}" />
+    </Style>
+
     <Style x:Key="Chrome.GroupDot" TargetType="Ellipse">
         <Setter Property="Width" Value="10" />
         <Setter Property="Height" Value="10" />
@@ -122,12 +129,13 @@
                     <Border x:Name="Back" Background="Transparent" CornerRadius="{StaticResource Chrome.ItemCornerRadius}" Padding="{StaticResource Chrome.ItemPadding}">
                         <StackPanel Orientation="Horizontal">
                             <Ellipse Style="{StaticResource Chrome.GroupDot}" local:GroupFill.Color="{Binding Color}" />
-                            <TextBlock x:Name="Label" Text="{Binding Name}" VerticalAlignment="Center" />
+                            <TextBlock x:Name="Label" Text="{Binding Name}" VerticalAlignment="Center"
+                                       MaxWidth="{StaticResource Chrome.TabMaxWidth}" TextTrimming="CharacterEllipsis" />
                             <!--
                                 이름을 고치는 칸이다. 기본 입력 칸은 줄보다 크므로 항목의 높이와 글자 크기에 맞추고, 글자가 이름 자리에 오게 테두리와 안쪽 여백, 입력 칸이 글자 앞에 두는 틈만큼 왼쪽으로 당긴다.
                                 너비 한도가 없으면 긴 이름을 입력할 때 줄을 다 차지한다.
                                 스타일은 Fluent 테마의 지우기 버튼이 없는 입력 칸 스타일을 쓴다. 기본 스타일의 지우기 버튼은 누르면 포커스를 가져가 편집을 끝내고,
-                                칸이 포커스를 가질 때만 자리를 차지해 줄의 배치를 흔든다.
+                                칸이 포커스를 가질 때만 자리를 차지해 줄의 배치를 흔든다. 이 스타일 키는 테마가 정한 것이라, 테마에서 없어지면 알림 없이 기본 스타일로 돌아간다.
                             -->
                             <TextBox x:Name="NameBox" Visibility="Collapsed" Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}"
                                      local:RenameBox.IsActive="{Binding IsRenaming}" Style="{DynamicResource DefaultTextBoxBaseStyle}"
