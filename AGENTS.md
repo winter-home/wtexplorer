@@ -8,7 +8,7 @@
 
 - C# / .NET 10 / WPF(Fluent 테마)
 - 탐색기 뷰는 셸 COM(`IExplorerBrowser`)을 `HwndHost`로 내장한다.
-- 빌드: `dotnet build WtExplorer.slnx`, 실행: `dotnet run --project src/WtExplorer`. 실행 인자 `--light`·`--dark`로 모드를 강제한다.
+- 빌드: `dotnet build WtExplorer.slnx`, 테스트: `dotnet test WtExplorer.slnx`, 실행: `dotnet run --project src/WtExplorer`. 실행 인자 `--light`·`--dark`로 모드를 강제한다.
 
 ## 작업 규칙
 

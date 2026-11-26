@@ -1,5 +1,9 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/WtExplorer.Core/WtExplorer.Core.csproj" />
     <Project Path="src/WtExplorer/WtExplorer.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/WtExplorer.Core.Tests/WtExplorer.Core.Tests.csproj" />
   </Folder>
 </Solution>
