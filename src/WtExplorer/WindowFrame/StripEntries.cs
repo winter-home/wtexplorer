@@ -4,7 +4,8 @@ using WtExplorer.Core;
 
 namespace WtExplorer.WindowFrame;
 
-// 줄의 항목이 바인딩하는 표시용 객체다. 모델은 변경 알림을 내지 않으므로 창이 모델 변경 알림마다 값을 옮겨 적는다.
+// 줄의 항목이 바인딩하는 표시용 객체다. 모델은 변경 알림을 내지 않는다. 항목을 모델에 바로 바인딩하면 값이 바뀌어도 화면이 그대로이고,
+// WPF가 값 변경 감시를 걸어 닫힌 탭·그룹을 붙잡는다. 그래서 창이 모델 변경 알림마다 여기에 값을 옮겨 적는다.
 // 달라진 속성만 알리므로 항목을 다시 만들지 않고 고칠 수 있고, 포인터 강조 같은 항목의 화면 상태가 유지된다.
 internal abstract class StripEntry : INotifyPropertyChanged
 {
@@ -24,11 +25,11 @@ internal sealed class GroupEntry(TabGroup group) : StripEntry
 {
     public TabGroup Group { get; } = group;
 
-    public string Name { get; private set => Set(ref field, value); } = group.Name;
+    public string Name { get; private set => Set(ref field, value); } = "";
 
-    public GroupColor Color { get; private set => Set(ref field, value); } = group.Color;
+    public GroupColor Color { get; private set => Set(ref field, value); }
 
-    public bool IsPinned { get; private set => Set(ref field, value); } = group.IsPinned;
+    public bool IsPinned { get; private set => Set(ref field, value); }
 
     public bool IsRenaming { get; set => Set(ref field, value); }
 
@@ -47,9 +48,9 @@ internal sealed class TabEntry(FolderTab tab) : StripEntry
 {
     public FolderTab Tab { get; } = tab;
 
-    public string Title { get; private set => Set(ref field, value); } = tab.Title;
+    public string Title { get; private set => Set(ref field, value); } = "";
 
-    public bool IsPinned { get; private set => Set(ref field, value); } = tab.IsPinned;
+    public bool IsPinned { get; private set => Set(ref field, value); }
 
     public bool CanClose { get; private set => Set(ref field, value); }
 

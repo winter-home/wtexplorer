@@ -91,8 +91,8 @@ public partial class MainWindow : Window
                 EndRename(apply: false);
             }
 
-            Sync(_groupEntries, _workspace.Groups, entry => entry.Group, group => new GroupEntry(group));
-            Sync(_tabEntries, _workspace.ActiveGroup.Tabs, entry => entry.Tab, tab => new TabEntry(tab));
+            ListSync.Apply(_groupEntries, _workspace.Groups, entry => entry.Group, group => new GroupEntry(group));
+            ListSync.Apply(_tabEntries, _workspace.ActiveGroup.Tabs, entry => entry.Tab, tab => new TabEntry(tab));
             foreach (var entry in _groupEntries)
             {
                 entry.Update();
@@ -140,39 +140,6 @@ public partial class MainWindow : Window
         }
 
         Status.Text = $"그룹 {_workspace.Groups.Count} · 탭 {open.Count} · 생성된 뷰 {_hosts.Count}";
-    }
-
-    // 목록을 통째로 바꾸지 않고 모델의 순서에 맞게 빼고 넣고 옮긴다. 남는 항목은 그대로 있어 항목의 화면 상태가 유지된다.
-    private static void Sync<TModel, TEntry>(
-        ObservableCollection<TEntry> entries, IReadOnlyList<TModel> models, Func<TEntry, TModel> modelOf, Func<TModel, TEntry> create)
-        where TModel : class
-    {
-        var live = models.ToHashSet();
-        for (var i = entries.Count - 1; i >= 0; i--)
-        {
-            if (!live.Contains(modelOf(entries[i])))
-            {
-                entries.RemoveAt(i);
-            }
-        }
-
-        for (var i = 0; i < models.Count; i++)
-        {
-            var at = i;
-            while (at < entries.Count && modelOf(entries[at]) != models[i])
-            {
-                at++;
-            }
-
-            if (at == entries.Count)
-            {
-                entries.Insert(i, create(models[i]));
-            }
-            else if (at != i)
-            {
-                entries.Move(at, i);
-            }
-        }
     }
 
     private ExplorerHost CreateHost(FolderTab tab)

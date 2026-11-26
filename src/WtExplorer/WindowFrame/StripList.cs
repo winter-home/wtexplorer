@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -30,12 +31,19 @@ internal sealed class StripList : ListBox
             || GetTemplateChild(BackPart) is not RepeatButton back
             || GetTemplateChild(ForwardPart) is not RepeatButton forward)
         {
+            Debug.Fail("StripList의 템플릿에는 스크롤 영역과 스크롤 버튼 두 개가 있어야 한다.");
             return;
         }
 
         _scroll = scroll;
-        scroll.ScrollChanged += (_, _) =>
+        scroll.ScrollChanged += (_, e) =>
         {
+            // 항목 안의 입력 칸도 스크롤 영역을 갖고 있고 그 알림이 여기까지 올라온다.
+            if (e.OriginalSource != scroll)
+            {
+                return;
+            }
+
             _pendingOffset = null;
             UpdateButtons(scroll, back, forward);
         };
