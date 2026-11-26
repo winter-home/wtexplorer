@@ -9,15 +9,27 @@
             <StackPanel Orientation="Horizontal" />
         </ItemsPanelTemplate>
     </Window.Resources>
-    <DockPanel>
+    <DockPanel x:Name="FrameRoot">
         <!-- 모델 객체는 변경 알림을 내지 않는다. OneTime이 아닌 바인딩은 WPF가 값 변경 감시를 걸어 닫힌 탭·그룹을 붙잡는다. -->
         <StackPanel x:Name="ChromeRows" DockPanel.Dock="Top" SizeChanged="OnChromeSizeChanged">
-            <DockPanel>
+            <StackPanel.Resources>
+                <!-- 창 틀은 이 표시가 없는 곳을 제목 표시줄로 판정해 끌면 창을 옮긴다. -->
+                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                    <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+                </Style>
+                <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                    <Setter Property="Padding" Value="12,0" />
+                    <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+                </Style>
+            </StackPanel.Resources>
+            <DockPanel Height="{StaticResource Chrome.GroupRowHeight}">
+                <Border x:Name="CaptionButtonSpace" DockPanel.Dock="Right" />
                 <Button DockPanel.Dock="Right" Content="그룹 삭제" Margin="4,0,8,0" Click="OnRemoveGroup" />
                 <Button DockPanel.Dock="Right" Content="그룹 추가" Click="OnAddGroup" />
                 <ListBox x:Name="GroupList" ItemsPanel="{StaticResource Row}"
                          BorderThickness="0" Background="Transparent"
                          ScrollViewer.HorizontalScrollBarVisibility="Hidden"
+                         ScrollViewer.VerticalScrollBarVisibility="Disabled"
                          SelectionChanged="OnGroupChanged">
                     <ListBox.ItemTemplate>
                         <DataTemplate>
@@ -29,12 +41,13 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
             </DockPanel>
-            <DockPanel>
+            <DockPanel Height="{StaticResource Chrome.TabRowHeight}">
                 <Button DockPanel.Dock="Right" Content="탭 닫기" Margin="4,0,8,0" Click="OnCloseTab" />
                 <Button DockPanel.Dock="Right" Content="탭 추가" Click="OnAddTab" />
                 <ListBox x:Name="TabList" ItemsPanel="{StaticResource Row}"
                          BorderThickness="0" Background="Transparent"
                          ScrollViewer.HorizontalScrollBarVisibility="Hidden"
+                         ScrollViewer.VerticalScrollBarVisibility="Disabled"
                          SelectionChanged="OnTabChanged">
                     <ListBox.ItemTemplate>
                         <DataTemplate>

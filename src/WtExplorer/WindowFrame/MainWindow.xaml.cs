@@ -2,7 +2,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
-using System.Windows.Media;
 using WtExplorer.Core;
 using WtExplorer.Hosting;
 using WtExplorer.Interop;
@@ -35,14 +34,7 @@ public partial class MainWindow : Window
     {
         base.OnSourceInitialized(e);
 
-        var hwnd = new WindowInteropHelper(this).Handle;
-        HwndSource.FromHwnd(hwnd)!.CompositionTarget!.BackgroundColor = Colors.Transparent;
-
-        var darkFlag = _dark ? 1 : 0;
-        Native.DwmSetWindowAttribute(hwnd, Native.DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkFlag, sizeof(int));
-        var backdrop = Native.DWMSBT_MAINWINDOW;
-        Native.DwmSetWindowAttribute(hwnd, Native.DWMWA_SYSTEMBACKDROP_TYPE, ref backdrop, sizeof(int));
-        ExtendBackdropOverChrome();
+        AttachFrame(new WindowInteropHelper(this).Handle);
     }
 
     // 닫힌 창의 화면은 더 맞추지 않는다. 탐색 완료를 모델에 반영하는 쪽은 끊지 않는다.
@@ -55,20 +47,13 @@ public partial class MainWindow : Window
 
     private void OnWorkspaceChanged(object? sender, EventArgs e) => Refresh();
 
-    private void OnChromeSizeChanged(object sender, SizeChangedEventArgs e) => ExtendBackdropOverChrome();
-
-    // Mica는 그룹·탭 띠까지만 확장한다. 내장 뷰 영역까지 확장하면 뷰의 글자가 투명하게 합성되어 보이지 않는다.
-    private void ExtendBackdropOverChrome()
+    // 너비는 창 크기와 함께 바뀌어 창 쪽에서 이미 맞춘다.
+    private void OnChromeSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        var hwnd = new WindowInteropHelper(this).Handle;
-        if (hwnd == IntPtr.Zero)
+        if (e.HeightChanged)
         {
-            return;
+            FitFrame();
         }
-
-        var top = (int)Math.Ceiling(ChromeRows.ActualHeight * VisualTreeHelper.GetDpi(this).DpiScaleY);
-        var margins = new Native.MARGINS { Top = top };
-        Native.DwmExtendFrameIntoClientArea(hwnd, ref margins);
     }
 
     // 모델은 속성·목록 단위 알림을 내지 않으므로 변경 알림마다 화면 전체를 모델에 맞춘다.
