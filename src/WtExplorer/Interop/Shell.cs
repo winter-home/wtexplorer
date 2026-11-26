@@ -1,0 +1,154 @@
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
+
+namespace WtExplorer.Interop;
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct RECT
+{
+    public int Left, Top, Right, Bottom;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct FOLDERSETTINGS
+{
+    public uint ViewMode;
+    public uint Flags;
+}
+
+// 메서드 순서가 COM vtable 순서이므로 바꾸거나 빼면 안 된다.
+[ComImport, Guid("dfd3b6b5-c10c-4be9-85f6-a66969f402f6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IExplorerBrowser
+{
+    void Initialize(IntPtr hwndParent, ref RECT prc, ref FOLDERSETTINGS pfs);
+    void Destroy();
+    void SetRect(IntPtr phdwp, RECT rcBrowser);
+    void SetPropertyBag([MarshalAs(UnmanagedType.LPWStr)] string pszPropertyBag);
+    void SetEmptyText([MarshalAs(UnmanagedType.LPWStr)] string pszEmptyText);
+    void SetFolderSettings(ref FOLDERSETTINGS pfs);
+    void Advise(IExplorerBrowserEvents psbe, out uint pdwCookie);
+    void Unadvise(uint dwCookie);
+    void SetOptions(uint dwFlag);
+    void GetOptions(out uint pdwFlag);
+    void BrowseToIDList(IntPtr pidl, uint uFlags);
+    void BrowseToObject([MarshalAs(UnmanagedType.IUnknown)] object punk, uint uFlags);
+    void FillFromObject([MarshalAs(UnmanagedType.IUnknown)] object punk, uint dwFlags);
+    void RemoveAll();
+    void GetCurrentView(ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object ppv);
+}
+
+[ComImport, Guid("361bbdc7-e6ee-4e13-be58-58e2240c810f"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IExplorerBrowserEvents
+{
+    [PreserveSig] int OnNavigationPending(IntPtr pidlFolder);
+    [PreserveSig] int OnViewCreated([MarshalAs(UnmanagedType.IUnknown)] object psv);
+    [PreserveSig] int OnNavigationComplete(IntPtr pidlFolder);
+    [PreserveSig] int OnNavigationFailed(IntPtr pidlFolder);
+}
+
+[ComImport, Guid("68284faa-6a48-11d0-8c78-00c04fd918b4"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IInputObject
+{
+    [PreserveSig] int UIActivateIO([MarshalAs(UnmanagedType.Bool)] bool fActivate, ref MSG pMsg);
+    [PreserveSig] int HasFocusIO();
+    [PreserveSig] int TranslateAcceleratorIO(ref MSG pMsg);
+}
+
+internal static class Native
+{
+    public static readonly Guid CLSID_ExplorerBrowser = new("71f96385-ddd6-48d3-a0c1-ae06e8b055fb");
+
+    public const uint EBO_SHOWFRAMES = 0x02;
+    public const uint EBO_NOBORDER = 0x40;
+
+    public const uint FVM_DETAILS = 4;
+
+    public const uint SBSP_ABSOLUTE = 0x0000;
+    public const uint SBSP_PARENT = 0x2000;
+    public const uint SBSP_NAVIGATEBACK = 0x4000;
+    public const uint SBSP_NAVIGATEFORWARD = 0x8000;
+
+    public const uint SIGDN_NORMALDISPLAY = 0x00000000;
+    public const uint SIGDN_DESKTOPABSOLUTEPARSING = 0x80028000;
+
+    public const uint WS_CHILD = 0x40000000;
+    public const uint WS_VISIBLE = 0x10000000;
+    public const uint WS_CLIPCHILDREN = 0x02000000;
+    public const uint WS_CLIPSIBLINGS = 0x04000000;
+
+    public const uint WM_THEMECHANGED = 0x031A;
+
+    public const int APPMODE_FORCEDARK = 2;
+    public const int APPMODE_FORCELIGHT = 3;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern IntPtr CreateWindowEx(uint exStyle, string className, string windowName, uint style,
+        int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
+
+    [DllImport("user32.dll")]
+    public static extern bool DestroyWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    public static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
+
+    public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    public static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr SendMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    public static extern int SHParseDisplayName(string name, IntPtr bindCtx, out IntPtr pidl, uint sfgaoIn, out uint sfgaoOut);
+
+    [DllImport("shell32.dll")]
+    public static extern int SHGetNameFromIDList(IntPtr pidl, uint sigdn, out IntPtr name);
+
+    // 다크 모드용 uxtheme 함수는 이름 없이 서수로만 노출된다(비공개 API).
+    [DllImport("uxtheme.dll", EntryPoint = "#135")]
+    public static extern int SetPreferredAppMode(int mode);
+
+    [DllImport("uxtheme.dll", EntryPoint = "#133")]
+    [return: MarshalAs(UnmanagedType.I1)]
+    public static extern bool AllowDarkModeForWindow(IntPtr hwnd, [MarshalAs(UnmanagedType.I1)] bool allow);
+
+    [DllImport("uxtheme.dll", EntryPoint = "#136")]
+    public static extern void FlushMenuThemes();
+
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+    public static extern int SetWindowTheme(IntPtr hwnd, string? subAppName, string? subIdList);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MARGINS
+    {
+        public int Left, Right, Top, Bottom;
+    }
+
+    public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+    public const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
+    public const int DWMSBT_MAINWINDOW = 2;
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS margins);
+
+    public static string? NameOf(IntPtr pidl, uint sigdn)
+    {
+        if (SHGetNameFromIDList(pidl, sigdn, out var ptr) != 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            return Marshal.PtrToStringUni(ptr);
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(ptr);
+        }
+    }
+}
