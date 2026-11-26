@@ -9,7 +9,7 @@ public class WorkspaceTests
 
     private static Workspace Create(params string[][] groups) =>
         new(Defaults, new WorkspaceState(
-            [.. groups.Select((paths, i) => new GroupState($"g{i}", GroupColor.Gray, false, [.. paths.Select(p => new TabState(p, p))], 0))],
+            [.. groups.Select((paths, i) => new GroupState($"g{i}", GroupColor.Gray, false, [.. paths.Select(p => new TabState(p, p, false))], 0))],
             0));
 
     private static string[] Paths(TabGroup group) => [.. group.Tabs.Select(tab => tab.Path)];
@@ -37,7 +37,7 @@ public class WorkspaceTests
         }));
 
     [Fact]
-    public void 빈_상태로_만들면_기본_그룹과_기본_탭으로_채운다()
+    public void 만들_때_쓸_수_없는_값은_기본값으로_채운다()
     {
         var empty = new Workspace(Defaults, new WorkspaceState([], 5));
         Assert.Equal(["::{HOME}"], Paths(Assert.Single(empty.Groups)));
@@ -46,6 +46,10 @@ public class WorkspaceTests
         Assert.Equal(["::{HOME}"], Paths(noTabs.ActiveGroup));
         Assert.Same(noTabs.ActiveGroup.Tabs[0], noTabs.ActiveGroup.ActiveTab);
         Assert.Equal(GroupColor.Blue, noTabs.ActiveGroup.Color);
+
+        var blank = new Workspace(Defaults, new WorkspaceState([new GroupState(" ", GroupColor.Red, false, [new TabState("", "x", true)], 0)], 0));
+        Assert.Equal("기본", blank.ActiveGroup.Name);
+        Assert.Equal(new TabState("::{HOME}", "홈", true), blank.ToState().Groups[0].Tabs[0]);
     }
 
     [Fact]
@@ -180,7 +184,7 @@ public class WorkspaceTests
 
         var state = Assert.Single(workspace.ToState().Groups);
         Assert.Equal(("작업", GroupColor.Red), (state.Name, state.Color));
-        Assert.Equal(new TabState("b", "비"), Assert.Single(state.Tabs));
+        Assert.Equal(new TabState("b", "비", false), Assert.Single(state.Tabs));
     }
 
     [Fact]

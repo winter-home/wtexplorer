@@ -13,6 +13,9 @@ public sealed class Workspace
 
     public Workspace(WorkspaceDefaults defaults, WorkspaceState? state = null)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(defaults.GroupName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(defaults.TabPath);
+        ArgumentNullException.ThrowIfNull(defaults.TabTitle);
         RequireDefined(defaults.GroupColor);
         _defaults = defaults;
         _groups = [.. (state?.Groups ?? []).Select(CreateGroup)];
@@ -63,7 +66,9 @@ public sealed class Workspace
     public FolderTab AddTab(TabGroup group, string path, string title)
     {
         Require(group);
-        var tab = new FolderTab(new TabState(path, title));
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        ArgumentNullException.ThrowIfNull(title);
+        var tab = new FolderTab(new TabState(path, title, IsPinned: false));
         group.Items.Add(tab);
         group.ActiveTab = tab;
         RaiseChanged();
@@ -150,6 +155,8 @@ public sealed class Workspace
     public void UpdateTabLocation(FolderTab tab, string path, string title)
     {
         GroupOf(tab);
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        ArgumentNullException.ThrowIfNull(title);
         if (tab.Path == path && tab.Title == title)
         {
             return;
@@ -291,17 +298,22 @@ public sealed class Workspace
         }
     }
 
+    // 저장된 상태의 값은 여기서만 보정한다. 유효한 이름·경로의 기준은 연산이 거절하는 기준과 같다.
     private TabGroup CreateGroup(GroupState state)
     {
         var tabs = state.Tabs.Count > 0 ? state.Tabs : [DefaultTab()];
-        var color = Enum.IsDefined(state.Color) ? state.Color : _defaults.GroupColor;
-        return new TabGroup(state.Name, color, state.IsPinned, tabs.Select(tab => new FolderTab(tab)), state.ActiveTabIndex);
+        return new TabGroup(
+            string.IsNullOrWhiteSpace(state.Name) ? _defaults.GroupName : state.Name,
+            Enum.IsDefined(state.Color) ? state.Color : _defaults.GroupColor,
+            state.IsPinned,
+            tabs.Select(tab => new FolderTab(string.IsNullOrWhiteSpace(tab.Path) ? DefaultTab() with { IsPinned = tab.IsPinned } : tab)),
+            state.ActiveTabIndex);
     }
 
     private TabGroup CreateDefaultGroup(string name, GroupColor color) =>
         CreateGroup(new GroupState(name, color, IsPinned: false, [], ActiveTabIndex: 0));
 
-    private TabState DefaultTab() => new(_defaults.TabPath, _defaults.TabTitle);
+    private TabState DefaultTab() => new(_defaults.TabPath, _defaults.TabTitle, IsPinned: false);
 
     // 활성 탭은 닫힐 때만 anchor로 옮긴다. 닫히지 않으면 사용자가 보던 탭을 그대로 둔다.
     private void Close(TabGroup group, IReadOnlyList<FolderTab> tabs, FolderTab anchor)
