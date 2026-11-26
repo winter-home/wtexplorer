@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using WtExplorer.Core;
 using WtExplorer.Hosting;
 using WtExplorer.Interop;
 
@@ -11,18 +12,24 @@ namespace WtExplorer.WindowFrame;
 public partial class MainWindow : Window
 {
     private readonly bool _dark;
-    private readonly List<TabGroup> _groups;
-    private FolderTab? _current;
+    private readonly Workspace _workspace;
+    private readonly Dictionary<FolderTab, ExplorerHost> _hosts = [];
+    private bool _isRefreshing;
+    private FolderTab? _shownTab;
 
-    public MainWindow(bool dark)
+    public MainWindow(bool dark, Workspace workspace)
     {
         _dark = dark;
+        _workspace = workspace;
         InitializeComponent();
 
-        _groups = [new TabGroup("기본", "Blue", Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))];
-        GroupList.ItemsSource = _groups;
-        GroupList.SelectedIndex = 0;
+        _workspace.Changed += (_, _) => Refresh();
+        Refresh();
     }
+
+    private IEnumerable<FolderTab> OpenTabs => _workspace.Groups.SelectMany(group => group.Tabs);
+
+    private ExplorerHost? ActiveHost => _hosts.GetValueOrDefault(_workspace.ActiveGroup.ActiveTab);
 
     protected override void OnSourceInitialized(EventArgs e)
     {
@@ -54,64 +61,117 @@ public partial class MainWindow : Window
         Native.DwmExtendFrameIntoClientArea(hwnd, ref margins);
     }
 
-    private void OnGroupChanged(object sender, SelectionChangedEventArgs e)
+    // 모델은 속성·목록 단위 알림을 내지 않으므로 변경 알림마다 화면 전체를 모델에 맞춘다.
+    private void Refresh()
     {
-        if (GroupList.SelectedItem is not TabGroup group)
+        // 목록을 다시 채우는 동안의 선택 변경은 사용자의 선택이 아니다.
+        _isRefreshing = true;
+        try
         {
-            return;
+            GroupList.ItemsSource = _workspace.Groups.ToList();
+            GroupList.SelectedItem = _workspace.ActiveGroup;
+            TabList.ItemsSource = _workspace.ActiveGroup.Tabs.ToList();
+            TabList.SelectedItem = _workspace.ActiveGroup.ActiveTab;
+        }
+        finally
+        {
+            _isRefreshing = false;
         }
 
-        TabList.ItemsSource = group.Tabs;
-        TabList.SelectedItem = group.Active ?? group.Tabs.FirstOrDefault();
+        // 그룹 간 이동은 닫기가 아니므로, 뷰를 해제할지는 작업 공간의 전체 탭과 비교해 정한다.
+        var open = OpenTabs.ToHashSet();
+        foreach (var (tab, host) in _hosts.Where(pair => !open.Contains(pair.Key)).ToList())
+        {
+            _hosts.Remove(tab);
+            ViewArea.Children.Remove(host);
+            host.Dispose();
+        }
+
+        // 뷰는 탭을 처음 열 때만 만든다. 그룹·탭이 많아도 열지 않은 탭은 자원을 쓰지 않는다.
+        var active = _workspace.ActiveGroup.ActiveTab;
+        if (!_hosts.TryGetValue(active, out var current))
+        {
+            current = CreateHost(active);
+        }
+
+        foreach (var host in _hosts.Values)
+        {
+            host.Visibility = host == current ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        // 주소는 표시하는 탭이 바뀔 때와 그 탭의 탐색이 끝날 때만 쓴다. 다른 탭의 변경 알림에 다시 쓰면 입력 중인 주소가 지워진다.
+        if (_shownTab != active)
+        {
+            _shownTab = active;
+            PathBox.Text = active.Path;
+        }
+
+        Status.Text = $"그룹 {_workspace.Groups.Count} · 탭 {open.Count} · 생성된 뷰 {_hosts.Count}";
+    }
+
+    private ExplorerHost CreateHost(FolderTab tab)
+    {
+        var host = new ExplorerHost(tab.Path, _dark);
+        host.Navigated += (path, title) =>
+        {
+            // 알림이 메시지 처리로 넘어오는 사이에 탭이 닫혔을 수 있다.
+            if (!OpenTabs.Contains(tab))
+            {
+                return;
+            }
+
+            _workspace.UpdateTabLocation(tab, path, title);
+
+            // 같은 위치로 다시 이동하면 변경 알림이 없으므로, 제출한 주소를 확정된 경로로 바꾸려면 여기서 써야 한다.
+            if (tab == _workspace.ActiveGroup.ActiveTab)
+            {
+                PathBox.Text = path;
+            }
+        };
+        _hosts.Add(tab, host);
+        ViewArea.Children.Add(host);
+        return host;
+    }
+
+    private void OnGroupChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_isRefreshing && GroupList.SelectedItem is TabGroup group)
+        {
+            _workspace.ActivateGroup(group);
+        }
     }
 
     private void OnTabChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (TabList.SelectedItem is not FolderTab tab || GroupList.SelectedItem is not TabGroup group)
+        if (!_isRefreshing && TabList.SelectedItem is FolderTab tab)
         {
-            return;
+            _workspace.ActivateTab(tab);
         }
-
-        group.Active = tab;
-        if (_current?.Host is { } previous)
-        {
-            previous.Visibility = Visibility.Collapsed;
-        }
-
-        // 뷰는 탭을 처음 열 때만 만든다. 그룹·탭이 많아도 열지 않은 탭은 자원을 쓰지 않는다.
-        if (tab.Host is null)
-        {
-            var host = new ExplorerHost(tab.Path, _dark);
-            host.Navigated += (path, title) =>
-            {
-                tab.Path = path;
-                tab.Title = title;
-                if (_current == tab)
-                {
-                    PathBox.Text = path;
-                }
-            };
-            tab.Host = host;
-            ViewArea.Children.Add(host);
-        }
-
-        tab.Host.Visibility = Visibility.Visible;
-        _current = tab;
-        PathBox.Text = tab.Path;
-        Status.Text = $"그룹 {_groups.Count} · 탭 {_groups.Sum(g => g.Tabs.Count)} · 생성된 뷰 {ViewArea.Children.Count}";
     }
 
-    private void OnBack(object sender, RoutedEventArgs e) => _current?.Host?.Go(Native.SBSP_NAVIGATEBACK);
+    private void OnAddGroup(object sender, RoutedEventArgs e)
+    {
+        var colors = Enum.GetValues<GroupColor>();
+        _workspace.AddGroup($"그룹 {_workspace.Groups.Count + 1}", colors[_workspace.Groups.Count % colors.Length]);
+    }
 
-    private void OnForward(object sender, RoutedEventArgs e) => _current?.Host?.Go(Native.SBSP_NAVIGATEFORWARD);
+    private void OnRemoveGroup(object sender, RoutedEventArgs e) => _workspace.RemoveGroup(_workspace.ActiveGroup);
 
-    private void OnUp(object sender, RoutedEventArgs e) => _current?.Host?.Go(Native.SBSP_PARENT);
+    private void OnAddTab(object sender, RoutedEventArgs e) => _workspace.AddTab(_workspace.ActiveGroup);
+
+    private void OnCloseTab(object sender, RoutedEventArgs e) => _workspace.CloseTab(_workspace.ActiveGroup.ActiveTab);
+
+    private void OnBack(object sender, RoutedEventArgs e) => ActiveHost?.Go(Native.SBSP_NAVIGATEBACK);
+
+    private void OnForward(object sender, RoutedEventArgs e) => ActiveHost?.Go(Native.SBSP_NAVIGATEFORWARD);
+
+    private void OnUp(object sender, RoutedEventArgs e) => ActiveHost?.Go(Native.SBSP_PARENT);
 
     private void OnPathKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter)
         {
-            _current?.Host?.Navigate(PathBox.Text.Trim());
+            ActiveHost?.Navigate(PathBox.Text.Trim());
         }
     }
 }

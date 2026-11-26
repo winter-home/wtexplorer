@@ -10,30 +10,39 @@
         </ItemsPanelTemplate>
     </Window.Resources>
     <DockPanel>
+        <!-- 모델 객체는 변경 알림을 내지 않는다. OneTime이 아닌 바인딩은 WPF가 값 변경 감시를 걸어 닫힌 탭·그룹을 붙잡는다. -->
         <StackPanel x:Name="ChromeRows" DockPanel.Dock="Top" SizeChanged="OnChromeSizeChanged">
-            <ListBox x:Name="GroupList" ItemsPanel="{StaticResource Row}"
-                     BorderThickness="0" Background="Transparent"
-                     ScrollViewer.HorizontalScrollBarVisibility="Hidden"
-                     SelectionChanged="OnGroupChanged">
-                <ListBox.ItemTemplate>
-                    <DataTemplate>
-                        <StackPanel Orientation="Horizontal">
-                            <Ellipse Width="10" Height="10" Margin="0,0,6,0" VerticalAlignment="Center" Fill="{Binding ColorKey, Converter={StaticResource GroupBrush}}" />
-                            <TextBlock Text="{Binding Name}" />
-                        </StackPanel>
-                    </DataTemplate>
-                </ListBox.ItemTemplate>
-            </ListBox>
-            <ListBox x:Name="TabList" ItemsPanel="{StaticResource Row}"
-                     BorderThickness="0" Background="Transparent"
-                     ScrollViewer.HorizontalScrollBarVisibility="Hidden"
-                     SelectionChanged="OnTabChanged">
-                <ListBox.ItemTemplate>
-                    <DataTemplate>
-                        <TextBlock Text="{Binding Title}" />
-                    </DataTemplate>
-                </ListBox.ItemTemplate>
-            </ListBox>
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="그룹 삭제" Margin="4,0,8,0" Click="OnRemoveGroup" />
+                <Button DockPanel.Dock="Right" Content="그룹 추가" Click="OnAddGroup" />
+                <ListBox x:Name="GroupList" ItemsPanel="{StaticResource Row}"
+                         BorderThickness="0" Background="Transparent"
+                         ScrollViewer.HorizontalScrollBarVisibility="Hidden"
+                         SelectionChanged="OnGroupChanged">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse Width="10" Height="10" Margin="0,0,6,0" VerticalAlignment="Center" Fill="{Binding Color, Mode=OneTime, Converter={StaticResource GroupBrush}}" />
+                                <TextBlock Text="{Binding Name, Mode=OneTime}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="탭 닫기" Margin="4,0,8,0" Click="OnCloseTab" />
+                <Button DockPanel.Dock="Right" Content="탭 추가" Click="OnAddTab" />
+                <ListBox x:Name="TabList" ItemsPanel="{StaticResource Row}"
+                         BorderThickness="0" Background="Transparent"
+                         ScrollViewer.HorizontalScrollBarVisibility="Hidden"
+                         SelectionChanged="OnTabChanged">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Title, Mode=OneTime}" />
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
         </StackPanel>
         <Border Background="{DynamicResource Surface.Body}">
             <DockPanel>

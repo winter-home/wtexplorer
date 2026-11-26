@@ -14,6 +14,7 @@ internal sealed class ExplorerHost : HwndHost
     private IntPtr _hwnd;
     private IExplorerBrowser? _browser;
     private uint _cookie;
+    private bool _isFirstViewFitted;
 
     public ExplorerHost(string initialPath, bool dark)
     {
@@ -91,6 +92,25 @@ internal sealed class ExplorerHost : HwndHost
     protected override void OnWindowPositionChanged(Rect rcBoundingBox)
     {
         base.OnWindowPositionChanged(rcBoundingBox);
+        FitBrowser();
+    }
+
+    // 뷰가 생기기 전에 정한 크기는 뷰에 적용되지 않고, 같은 크기를 다시 주면 무시된다.
+    // 창이 뜬 뒤에 만든 탭은 그 뒤로 크기 변경이 없어 뷰가 크기 0으로 남으므로, 첫 뷰가 생기면 크기를 비웠다가 다시 준다.
+    private void FitFirstView()
+    {
+        if (_isFirstViewFitted)
+        {
+            return;
+        }
+
+        _isFirstViewFitted = true;
+        _browser?.SetRect(IntPtr.Zero, new RECT());
+        FitBrowser();
+    }
+
+    private void FitBrowser()
+    {
         if (_browser is not null && Native.GetClientRect(_hwnd, out var rect))
         {
             _browser.SetRect(IntPtr.Zero, rect);
@@ -126,9 +146,16 @@ internal sealed class ExplorerHost : HwndHost
         public int OnNavigationComplete(IntPtr pidlFolder)
         {
             owner.ApplyTheme();
-            var path = Native.NameOf(pidlFolder, Native.SIGDN_DESKTOPABSOLUTEPARSING) ?? "";
-            var title = Native.NameOf(pidlFolder, Native.SIGDN_NORMALDISPLAY) ?? path;
-            owner.Navigated?.Invoke(path, title);
+            owner.FitFirstView();
+            var path = Native.NameOf(pidlFolder, Native.SIGDN_DESKTOPABSOLUTEPARSING);
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                var title = Native.NameOf(pidlFolder, Native.SIGDN_NORMALDISPLAY) ?? path;
+
+                // 이 콜백에서 난 예외는 COM 경계에서 사라진다. 구독자의 실패가 묻히지 않도록 창의 메시지 처리로 넘겨 알린다.
+                owner.Dispatcher.BeginInvoke(() => owner.Navigated?.Invoke(path, title));
+            }
+
             return 0;
         }
 
