@@ -1,17 +1,29 @@
 using System.Windows;
+using WtExplorer.Hosting;
 using WtExplorer.Interop;
 
 namespace WtExplorer.WindowFrame;
 
 public partial class MainWindow
 {
-    private void OnBack(object sender, RoutedEventArgs e) => ActiveHost?.GoBack();
+    private void OnBack(object sender, RoutedEventArgs e) => Travel(host => host.GoBack());
 
-    private void OnForward(object sender, RoutedEventArgs e) => ActiveHost?.GoForward();
+    private void OnForward(object sender, RoutedEventArgs e) => Travel(host => host.GoForward());
 
-    private void OnUp(object sender, RoutedEventArgs e) => ActiveHost?.GoUp();
+    private void OnUp(object sender, RoutedEventArgs e) => Travel(host => host.GoUp());
 
-    private void OnReload(object sender, RoutedEventArgs e) => ActiveHost?.Reload();
+    private void OnReload(object sender, RoutedEventArgs e) => Travel(host => host.Reload());
+
+    // 틀에서 이동을 시킨 뒤의 키 입력은 뷰로 간다. 틀의 버튼은 포커스를 받지 않아 포커스가 있던 자리에 남는다.
+    // 그룹 이름이나 경로를 고치던 중이면 뒤이은 키 입력이 그 칸에 들어가므로 뷰로 옮긴다.
+    private void Travel(Action<ExplorerHost> go)
+    {
+        if (ActiveHost is { } host)
+        {
+            go(host);
+            host.FocusView();
+        }
+    }
 
     private void UpdateTravelButtons()
     {

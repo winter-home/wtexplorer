@@ -7,18 +7,16 @@
 
         항목은 모델 객체가 아니라 표시용 객체에 바인딩한다. 이유는 StripEntries.cs에 있다.
     -->
-    <Style x:Key="Chrome.IconButton" TargetType="ButtonBase">
+    <Style x:Key="Chrome.FlatButton" TargetType="ButtonBase">
         <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
-        <Setter Property="Width" Value="{StaticResource Chrome.ButtonSize}" />
-        <Setter Property="Height" Value="{StaticResource Chrome.ButtonSize}" />
+        <Setter Property="Padding" Value="0" />
         <Setter Property="VerticalAlignment" Value="Center" />
-        <Setter Property="FontFamily" Value="Segoe Fluent Icons" />
         <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ButtonBase">
                     <Border x:Name="Back" Background="Transparent" CornerRadius="{StaticResource Chrome.ItemCornerRadius}">
-                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
@@ -37,6 +35,29 @@
                 <Setter Property="Opacity" Value="0.4" />
             </Trigger>
         </Style.Triggers>
+    </Style>
+
+    <Style x:Key="Chrome.IconButton" TargetType="ButtonBase" BasedOn="{StaticResource Chrome.FlatButton}">
+        <Setter Property="Width" Value="{StaticResource Chrome.ButtonSize}" />
+        <Setter Property="Height" Value="{StaticResource Chrome.ButtonSize}" />
+        <Setter Property="FontFamily" Value="Segoe Fluent Icons" />
+    </Style>
+
+    <!-- 주소 줄의 경로 단계다. 탐색 버튼처럼 포커스를 받지 않는다. -->
+    <Style x:Key="Chrome.CrumbButton" TargetType="Button" BasedOn="{StaticResource Chrome.FlatButton}">
+        <Setter Property="Height" Value="24" />
+        <Setter Property="Padding" Value="6,0" />
+        <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
+        <Setter Property="Focusable" Value="False" />
+    </Style>
+
+    <Style x:Key="Chrome.CrumbSeparator" TargetType="TextBlock">
+        <Setter Property="Text" Value="&#xE76C;" />
+        <Setter Property="FontFamily" Value="Segoe Fluent Icons" />
+        <Setter Property="FontSize" Value="8" />
+        <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Margin" Value="2,0" />
     </Style>
 
     <!-- 포커스를 받지 않아 그룹 이름을 고치는 중에 눌러도 편집이 이어진다. -->

@@ -132,11 +132,13 @@ public partial class MainWindow : Window
             host.Visibility = host == current ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        // 주소는 표시하는 탭이 바뀔 때와 그 탭의 탐색이 끝날 때만 쓴다. 다른 탭의 변경 알림에 다시 쓰면 입력 중인 주소가 지워진다.
         if (_shownTab != active)
         {
             _shownTab = active;
-            PathBox.Text = active.Path;
+
+            // 입력하던 경로는 앞서 보이던 탭의 것이다. 창이 비활성인 동안 탭이 바뀌면 칸이 포커스를 잃는 일로는 입력이 끝나지 않는다.
+            EndPathEdit();
+            ShowAddress();
 
             // 줄에서 고른 것이면 포커스를 줄에 둔다. 화살표 키로 줄 안을 옮겨 다닐 수 있어야 하고, 포인터로 고른 항목의 포커스는 버튼을 놓을 때 옮긴다.
             // 줄 밖에서 바꾼 것(단축키·메뉴)은 포커스가 줄에 있었더라도 옮긴다. 그대로 두면 포커스가 선택되지 않은 항목에 남는다.
@@ -178,14 +180,9 @@ public partial class MainWindow : Window
             // 세션에서 되살린 탭의 첫 탐색처럼 모델이 달라지지 않는 탐색에는 변경 알림이 없다. 아이콘은 여기서 맞춘다.
             UpdateTabEntries();
 
-            // 같은 위치로 다시 이동하면 변경 알림이 없으므로, 제출한 주소를 확정된 경로로 바꾸고 탐색 버튼을 맞추려면 여기서 해야 한다.
             if (tab == _workspace.ActiveGroup.ActiveTab)
             {
-                if (path is not null)
-                {
-                    PathBox.Text = path;
-                }
-
+                ShowAddress();
                 UpdateTravelButtons();
             }
         };
@@ -289,12 +286,4 @@ public partial class MainWindow : Window
 
     // 탭 줄 밖에서 놓은 가운데 버튼은 여기로 오지 않는다. 누른 탭을 남겨 두면 나중에 밖에서 누르고 그 탭에서 놓을 때 닫힌다.
     private void OnTabMouseLeave(object sender, MouseEventArgs e) => _middlePressedTab = null;
-
-    private void OnPathKeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter)
-        {
-            ActiveHost?.Navigate(PathBox.Text.Trim());
-        }
-    }
 }

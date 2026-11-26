@@ -130,7 +130,17 @@ public partial class MainWindow
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
             {
-                if (IsActive && Keyboard.FocusedElement is null && ActiveHost is { } host && !((IKeyboardInputSink)host).HasFocusWithin())
+                if (!IsActive)
+                {
+                    return;
+                }
+
+                // 경로를 입력하다 다른 앱에 다녀온 것이면 입력으로 돌아간다. WPF가 되돌린 곳이 뷰 창이면 칸은 입력 상태인 채 포커스가 없다.
+                if (IsEditingPath)
+                {
+                    PathBox.Focus();
+                }
+                else if (Keyboard.FocusedElement is null && ActiveHost is { } host && !((IKeyboardInputSink)host).HasFocusWithin())
                 {
                     host.FocusView();
                 }

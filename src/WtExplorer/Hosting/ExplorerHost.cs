@@ -31,8 +31,10 @@ internal sealed class ExplorerHost : HwndHost
     // 탐색이 끝날 때마다 경로와 표시 이름을 알린다. 경로 문자열이 없는 위치에서는 경로가 null이다.
     public event Action<string?, string>? Navigated;
 
-    // 지금 위치의 아이콘이다. 첫 탐색을 마치기 전에는 없다.
+    // 지금 위치의 아이콘과, 뿌리 쪽부터 그 위치까지의 단계다. 첫 탐색을 마치기 전에는 없다.
     public ImageSource? Icon { get; private set; }
+
+    public IReadOnlyList<ShellLocation> Steps { get; private set; } = [];
 
     public bool CanGoBack => _history.CanGoBack;
 
@@ -67,6 +69,8 @@ internal sealed class ExplorerHost : HwndHost
         }
     }
 
+    public void Navigate(ShellLocation location) => Browse(location.IdList);
+
     // 뷰의 목록이 키를 받는 중인지. 뷰 안의 이름 편집 칸에 포커스가 있으면 아니다.
     public bool HasListFocus => HasFocusWithinCore() && Native.ClassNameOf(Native.GetFocus()) != "Edit";
 
@@ -93,18 +97,23 @@ internal sealed class ExplorerHost : HwndHost
 
     private void Travel(int step)
     {
-        if (_browser is null || !_history.TryTarget(step, out var location))
+        if (_history.TryTarget(step, out var location) && !Browse(location))
         {
-            return;
+            _history.Abandon();
+        }
+    }
+
+    private bool Browse(byte[] location)
+    {
+        if (_browser is null)
+        {
+            return false;
         }
 
         var target = GCHandle.Alloc(location, GCHandleType.Pinned);
         try
         {
-            if (_browser.BrowseToIDList(target.AddrOfPinnedObject(), Native.SBSP_ABSOLUTE) != 0)
-            {
-                _history.Abandon();
-            }
+            return _browser.BrowseToIDList(target.AddrOfPinnedObject(), Native.SBSP_ABSOLUTE) == 0;
         }
         finally
         {
@@ -263,6 +272,7 @@ internal sealed class ExplorerHost : HwndHost
                 owner.Dispatcher.BeginInvoke(() =>
                 {
                     owner.Icon = icon;
+                    owner.Steps = ShellPath.Steps(location);
                     owner.Navigated?.Invoke(path, title);
                 });
             }

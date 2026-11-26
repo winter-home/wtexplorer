@@ -128,6 +128,9 @@ internal static class Native
     public static extern int SHGetNameFromIDList(IntPtr pidl, uint sigdn, out IntPtr name);
 
     [DllImport("shell32.dll")]
+    private static extern int SHGetNameFromIDList(byte[] pidl, uint sigdn, out IntPtr name);
+
+    [DllImport("shell32.dll")]
     public static extern uint ILGetSize(IntPtr pidl);
 
     [DllImport("shell32.dll")]
@@ -322,13 +325,12 @@ internal static class Native
         return new string(name, 0, GetClassName(hwnd, name, name.Length));
     }
 
-    public static string? NameOf(IntPtr pidl, uint sigdn)
-    {
-        if (SHGetNameFromIDList(pidl, sigdn, out var ptr) != 0)
-        {
-            return null;
-        }
+    public static string? NameOf(IntPtr pidl, uint sigdn) => SHGetNameFromIDList(pidl, sigdn, out var name) == 0 ? TakeString(name) : null;
 
+    public static string? NameOf(byte[] pidl, uint sigdn) => SHGetNameFromIDList(pidl, sigdn, out var name) == 0 ? TakeString(name) : null;
+
+    private static string? TakeString(IntPtr ptr)
+    {
         try
         {
             return Marshal.PtrToStringUni(ptr);
