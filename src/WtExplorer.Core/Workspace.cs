@@ -1,0 +1,363 @@
+namespace WtExplorer.Core;
+
+// 불변 규칙: 그룹은 최소 1개, 각 그룹의 탭도 최소 1개이고 활성 그룹·활성 탭은 항상 목록 안에 있다.
+// 모든 변경은 이 클래스의 연산을 거쳐야 규칙이 유지된다.
+public sealed class Workspace
+{
+    // 닫은 탭 기록은 메모리에만 두고 세션에 저장하지 않으므로 개수를 제한한다.
+    private const int MaxClosedTabs = 20;
+
+    private readonly WorkspaceDefaults _defaults;
+    private readonly List<TabGroup> _groups;
+    private readonly List<ClosedTab> _closedTabs = [];
+
+    public Workspace(WorkspaceDefaults defaults, WorkspaceState? state = null)
+    {
+        RequireDefined(defaults.GroupColor);
+        _defaults = defaults;
+        _groups = [.. (state?.Groups ?? []).Select(CreateGroup)];
+        if (_groups.Count == 0)
+        {
+            _groups.Add(CreateDefaultGroup(defaults.GroupName, defaults.GroupColor));
+        }
+
+        Groups = _groups.AsReadOnly();
+        ActiveGroup = _groups[Math.Clamp(state?.ActiveGroupIndex ?? 0, 0, _groups.Count - 1)];
+    }
+
+    // 상태를 바꾼 연산이 끝난 뒤에 한 번 발생한다. 모델이 내는 알림은 이것뿐이다.
+    // 연산 도중에 알리면 구독자가 불변 규칙이 깨진 상태를 보거나, 구독자의 실패·재변경이 연산을 중간에서 끊는다.
+    public event EventHandler? Changed;
+
+    public IReadOnlyList<TabGroup> Groups { get; }
+
+    public TabGroup ActiveGroup { get; private set; }
+
+    public WorkspaceState ToState() =>
+        new([.. _groups.Select(group => group.ToState())], _groups.IndexOf(ActiveGroup));
+
+    public void ActivateGroup(TabGroup group)
+    {
+        Require(group);
+        if (ActiveGroup == group)
+        {
+            return;
+        }
+
+        ActiveGroup = group;
+        RaiseChanged();
+    }
+
+    public void ActivateTab(FolderTab tab)
+    {
+        var group = GroupOf(tab);
+        if (group.ActiveTab == tab)
+        {
+            return;
+        }
+
+        group.ActiveTab = tab;
+        RaiseChanged();
+    }
+
+    public FolderTab AddTab(TabGroup group, string path, string title)
+    {
+        Require(group);
+        var tab = new FolderTab(new TabState(path, title));
+        group.Items.Add(tab);
+        group.ActiveTab = tab;
+        RaiseChanged();
+        return tab;
+    }
+
+    public FolderTab DuplicateTab(FolderTab tab)
+    {
+        var group = GroupOf(tab);
+        var copy = new FolderTab(tab.ToState() with { IsPinned = false });
+        group.Items.Insert(group.Items.IndexOf(tab) + 1, copy);
+        group.ActiveTab = copy;
+        RaiseChanged();
+        return copy;
+    }
+
+    public void CloseTab(FolderTab tab) => Close(GroupOf(tab), [tab], tab);
+
+    public void CloseOtherTabs(FolderTab keep)
+    {
+        var group = GroupOf(keep);
+        Close(group, [.. group.Items.Where(tab => tab != keep && !tab.IsPinned)], keep);
+    }
+
+    public void CloseTabsToRight(FolderTab tab)
+    {
+        var group = GroupOf(tab);
+        Close(group, [.. group.Items.Skip(group.Items.IndexOf(tab) + 1).Where(other => !other.IsPinned)], tab);
+    }
+
+    public bool ReopenClosedTab()
+    {
+        if (_closedTabs.Count == 0)
+        {
+            return false;
+        }
+
+        var closed = _closedTabs[^1];
+        _closedTabs.RemoveAt(_closedTabs.Count - 1);
+        var group = closed.Group ?? ActiveGroup;
+        var tab = new FolderTab(closed.Tab);
+        group.Items.Insert(closed.Group is null ? group.Items.Count : Math.Min(closed.Index, group.Items.Count), tab);
+        group.ActiveTab = tab;
+        ActiveGroup = group;
+        RaiseChanged();
+        return true;
+    }
+
+    public void MoveTab(FolderTab tab, int index)
+    {
+        if (Move(GroupOf(tab).Items, tab, index))
+        {
+            RaiseChanged();
+        }
+    }
+
+    public void MoveTabToGroup(FolderTab tab, TabGroup target)
+    {
+        Require(target);
+        var source = GroupOf(tab);
+        if (source == target)
+        {
+            return;
+        }
+
+        Detach(source, tab);
+        target.Items.Add(tab);
+        target.ActiveTab = tab;
+        RaiseChanged();
+    }
+
+    public void SetTabPinned(FolderTab tab, bool isPinned)
+    {
+        GroupOf(tab);
+        if (tab.IsPinned == isPinned)
+        {
+            return;
+        }
+
+        tab.IsPinned = isPinned;
+        RaiseChanged();
+    }
+
+    public void UpdateTabLocation(FolderTab tab, string path, string title)
+    {
+        GroupOf(tab);
+        if (tab.Path == path && tab.Title == title)
+        {
+            return;
+        }
+
+        tab.Path = path;
+        tab.Title = title;
+        RaiseChanged();
+    }
+
+    public TabGroup AddGroup(string name, GroupColor color)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        RequireDefined(color);
+        var group = CreateDefaultGroup(name, color);
+        _groups.Add(group);
+        ActiveGroup = group;
+        RaiseChanged();
+        return group;
+    }
+
+    public void RenameGroup(TabGroup group, string name)
+    {
+        Require(group);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (group.Name == name)
+        {
+            return;
+        }
+
+        group.Name = name;
+        RaiseChanged();
+    }
+
+    public void SetGroupColor(TabGroup group, GroupColor color)
+    {
+        Require(group);
+        RequireDefined(color);
+        if (group.Color == color)
+        {
+            return;
+        }
+
+        group.Color = color;
+        RaiseChanged();
+    }
+
+    public void SetGroupPinned(TabGroup group, bool isPinned)
+    {
+        Require(group);
+        if (group.IsPinned == isPinned)
+        {
+            return;
+        }
+
+        group.IsPinned = isPinned;
+        RaiseChanged();
+    }
+
+    public bool RemoveGroup(TabGroup group)
+    {
+        Require(group);
+        if (_groups.Count == 1 || group.IsPinned)
+        {
+            return false;
+        }
+
+        var index = _groups.IndexOf(group);
+        _groups.RemoveAt(index);
+        if (ActiveGroup == group)
+        {
+            ActiveGroup = _groups[Math.Min(index, _groups.Count - 1)];
+        }
+
+        // 닫은 탭 기록이 삭제된 그룹과 그 탭들을 붙잡지 않게 한다.
+        for (var i = 0; i < _closedTabs.Count; i++)
+        {
+            if (_closedTabs[i].Group == group)
+            {
+                _closedTabs[i] = _closedTabs[i] with { Group = null };
+            }
+        }
+
+        RaiseChanged();
+        return true;
+    }
+
+    public void MoveGroup(TabGroup group, int index)
+    {
+        Require(group);
+        if (Move(_groups, group, index))
+        {
+            RaiseChanged();
+        }
+    }
+
+    private static void RequireDefined(GroupColor color)
+    {
+        if (!Enum.IsDefined(color))
+        {
+            throw new ArgumentOutOfRangeException(nameof(color));
+        }
+    }
+
+    private static bool Move<T>(List<T> items, T item, int index)
+    {
+        var from = items.IndexOf(item);
+        var to = Math.Clamp(index, 0, items.Count - 1);
+        if (from == to)
+        {
+            return false;
+        }
+
+        items.RemoveAt(from);
+        items.Insert(to, item);
+        return true;
+    }
+
+    // 구독자 하나가 실패해도 나머지 구독자가 변경을 놓치지 않도록 모두에게 알린 뒤에 실패를 던진다.
+    // 그래서 연산이 던지는 AggregateException은 상태가 이미 바뀐 뒤에 난 구독자의 실패다.
+    private void RaiseChanged()
+    {
+        List<Exception>? failures = null;
+        foreach (var handler in Changed?.GetInvocationList() ?? [])
+        {
+            try
+            {
+                ((EventHandler)handler)(this, EventArgs.Empty);
+            }
+            catch (Exception failure)
+            {
+                (failures ??= []).Add(failure);
+            }
+        }
+
+        if (failures is not null)
+        {
+            throw new AggregateException(failures);
+        }
+    }
+
+    private TabGroup CreateGroup(GroupState state)
+    {
+        var tabs = state.Tabs.Count > 0 ? state.Tabs : [DefaultTab()];
+        var color = Enum.IsDefined(state.Color) ? state.Color : _defaults.GroupColor;
+        return new TabGroup(state.Name, color, state.IsPinned, tabs.Select(tab => new FolderTab(tab)), state.ActiveTabIndex);
+    }
+
+    private TabGroup CreateDefaultGroup(string name, GroupColor color) =>
+        CreateGroup(new GroupState(name, color, IsPinned: false, [], ActiveTabIndex: 0));
+
+    private TabState DefaultTab() => new(_defaults.TabPath, _defaults.TabTitle);
+
+    // 활성 탭은 닫힐 때만 anchor로 옮긴다. 닫히지 않으면 사용자가 보던 탭을 그대로 둔다.
+    private void Close(TabGroup group, IReadOnlyList<FolderTab> tabs, FolderTab anchor)
+    {
+        if (tabs.Count == 0)
+        {
+            return;
+        }
+
+        if (tabs.Contains(group.ActiveTab) && !tabs.Contains(anchor))
+        {
+            group.ActiveTab = anchor;
+        }
+
+        foreach (var tab in tabs)
+        {
+            var index = Detach(group, tab);
+            _closedTabs.Add(new ClosedTab(tab.ToState(), group, index));
+            if (_closedTabs.Count > MaxClosedTabs)
+            {
+                _closedTabs.RemoveAt(0);
+            }
+        }
+
+        RaiseChanged();
+    }
+
+    private int Detach(TabGroup group, FolderTab tab)
+    {
+        var index = group.Items.IndexOf(tab);
+        group.Items.RemoveAt(index);
+        if (group.Items.Count == 0)
+        {
+            group.Items.Add(new FolderTab(DefaultTab()));
+        }
+
+        if (group.ActiveTab == tab)
+        {
+            group.ActiveTab = group.Items[Math.Min(index, group.Items.Count - 1)];
+        }
+
+        return index;
+    }
+
+    private void Require(TabGroup group)
+    {
+        if (!_groups.Contains(group))
+        {
+            throw new ArgumentException("작업 공간에 없는 그룹입니다.", nameof(group));
+        }
+    }
+
+    private TabGroup GroupOf(FolderTab tab) =>
+        _groups.FirstOrDefault(group => group.Items.Contains(tab))
+        ?? throw new ArgumentException("작업 공간에 없는 탭입니다.", nameof(tab));
+
+    // Group이 null이면 원래 그룹이 삭제된 기록이다.
+    private sealed record ClosedTab(TabState Tab, TabGroup? Group, int Index);
+}
