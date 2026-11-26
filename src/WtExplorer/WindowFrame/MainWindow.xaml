@@ -2,7 +2,8 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:WtExplorer.WindowFrame"
-        Title="wtexplorer" Width="1100" Height="720" Background="Transparent">
+        Title="wtexplorer" Width="1100" Height="720" MinWidth="480" Background="Transparent">
+    <!-- 최소 너비보다 좁아지면 캡션 버튼·추가 버튼·스크롤 버튼을 뺀 그룹 줄에 그룹이 설 자리가 없다. -->
     <Window.Resources>
         <ResourceDictionary Source="ChromeStyles.xaml" />
     </Window.Resources>
@@ -11,12 +12,13 @@
             <!-- 목록은 남는 너비만 쓰는 칸에 둔다. 항목이 줄을 다 채워도 추가 버튼의 자리가 남는다. -->
             <DockPanel Height="{StaticResource Chrome.GroupRowHeight}">
                 <Border x:Name="CaptionButtonSpace" DockPanel.Dock="Right" />
-                <Grid HorizontalAlignment="Left">
+                <!-- 그룹이 줄을 다 채워도 창을 끌어 옮길 자리가 오른쪽에 남게 한다. -->
+                <Grid HorizontalAlignment="Left" Margin="{StaticResource Chrome.DragSpace}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <ListBox x:Name="GroupList" Style="{StaticResource Chrome.Strip}" ItemContainerStyle="{StaticResource Chrome.GroupItem}"
+                    <local:StripList x:Name="GroupList" ItemContainerStyle="{StaticResource Chrome.GroupItem}"
                              SelectionChanged="OnGroupChanged"
                              PreviewMouseRightButtonDown="OnStripRightButtonDown" ContextMenuOpening="OnGroupMenuOpening"
                              PreviewKeyDown="OnGroupListKeyDown" LostKeyboardFocus="OnGroupListLostFocus" />
@@ -30,13 +32,13 @@
                     <ColumnDefinition />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <ListBox x:Name="TabList" Style="{StaticResource Chrome.Strip}" ItemContainerStyle="{StaticResource Chrome.TabItem}"
+                <local:StripList x:Name="TabList" ItemContainerStyle="{StaticResource Chrome.TabItem}"
                          SelectionChanged="OnTabChanged" MouseDown="OnTabMouseDown" MouseUp="OnTabMouseUp" MouseLeave="OnTabMouseLeave"
                          PreviewMouseRightButtonDown="OnStripRightButtonDown" ContextMenuOpening="OnTabMenuOpening">
                     <ListBox.CommandBindings>
                         <CommandBinding Command="{x:Static local:MainWindow.CloseTabInStrip}" Executed="OnTabCloseCommand" />
                     </ListBox.CommandBindings>
-                </ListBox>
+                </local:StripList>
                 <Button Grid.Column="1" Style="{StaticResource Chrome.IconButton}" Content="&#xE710;"
                         AutomationProperties.Name="새 탭" ToolTip="새 탭" Click="OnAddTab" />
             </Grid>

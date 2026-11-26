@@ -9,26 +9,7 @@
         항목은 모델 객체가 아니라 표시용 객체(StripEntries.cs)에 바인딩한다. 모델 객체는 변경 알림을 내지 않아,
         거기에 바인딩하면 값이 바뀌어도 화면이 그대로이고 WPF가 값 변경 감시를 걸어 닫힌 탭·그룹을 붙잡는다.
     -->
-    <Style x:Key="Chrome.Strip" TargetType="ListBox">
-        <Setter Property="ItemsPanel">
-            <Setter.Value>
-                <ItemsPanelTemplate>
-                    <StackPanel Orientation="Horizontal" />
-                </ItemsPanelTemplate>
-            </Setter.Value>
-        </Setter>
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="ListBox">
-                    <ScrollViewer Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
-                        <ItemsPresenter Margin="{StaticResource Chrome.RowPadding}" />
-                    </ScrollViewer>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <Style x:Key="Chrome.IconButton" TargetType="Button">
+    <Style x:Key="Chrome.IconButton" TargetType="ButtonBase">
         <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
         <Setter Property="Width" Value="{StaticResource Chrome.ButtonSize}" />
         <Setter Property="Height" Value="{StaticResource Chrome.ButtonSize}" />
@@ -37,7 +18,7 @@
         <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
         <Setter Property="Template">
             <Setter.Value>
-                <ControlTemplate TargetType="Button">
+                <ControlTemplate TargetType="ButtonBase">
                     <Border x:Name="Back" Background="Transparent" CornerRadius="{StaticResource Chrome.ItemCornerRadius}">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
@@ -50,6 +31,63 @@
                             <Setter TargetName="Back" Property="Background" Value="{DynamicResource Fill.Selected}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 포커스를 받지 않아 그룹 이름을 고치는 중에 눌러도 편집이 이어진다. -->
+    <Style x:Key="Chrome.ScrollButton" TargetType="RepeatButton" BasedOn="{StaticResource Chrome.IconButton}">
+        <Setter Property="Width" Value="20" />
+        <Setter Property="FontSize" Value="10" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Visibility" Value="Collapsed" />
+        <Style.Triggers>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.4" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style TargetType="local:StripList">
+        <Setter Property="Padding" Value="{StaticResource Chrome.RowPadding}" />
+        <Setter Property="ItemsPanel">
+            <Setter.Value>
+                <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="local:StripList">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <!--
+                            버튼은 눌러 쓰는 자리라는 표시를 가진 바탕으로 감싼다. 끝에 닿아 꺼진 버튼 위의 포인터는 켜져 있는 조상으로 판정되므로,
+                            바탕이 없으면 그 자리가 제목 표시줄이 되어 이어 누른 클릭이 창을 최대화한다.
+                        -->
+                        <Border Background="Transparent" WindowChrome.IsHitTestVisibleInChrome="True">
+                            <RepeatButton x:Name="PART_Back" Style="{StaticResource Chrome.ScrollButton}" Content="&#xE76B;"
+                                          AutomationProperties.Name="왼쪽으로 스크롤" />
+                        </Border>
+                        <!--
+                            항목 단위로 스크롤하면 넘친 폭을 항목 개수로 알려 줘 스크롤 버튼을 보일지 폭으로 판정할 수 없다.
+                            줄의 여백은 스크롤되는 내용 안에 둔다. 선택된 탭의 아래 곡선이 첫 탭 앞과 끝 탭 뒤의 여백으로 뻗는다.
+                        -->
+                        <ScrollViewer x:Name="PART_Scroll" Grid.Column="1" Focusable="False" CanContentScroll="False"
+                                      HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                            <ItemsPresenter Margin="{TemplateBinding Padding}" />
+                        </ScrollViewer>
+                        <Border Grid.Column="2" Background="Transparent" WindowChrome.IsHitTestVisibleInChrome="True">
+                            <RepeatButton x:Name="PART_Forward" Style="{StaticResource Chrome.ScrollButton}" Content="&#xE76C;"
+                                          AutomationProperties.Name="오른쪽으로 스크롤" />
+                        </Border>
+                    </Grid>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

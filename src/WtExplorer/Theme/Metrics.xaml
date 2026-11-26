@@ -4,6 +4,7 @@
     <sys:Double x:Key="Chrome.GroupRowHeight">40</sys:Double>
     <sys:Double x:Key="Chrome.TabRowHeight">36</sys:Double>
     <Thickness x:Key="Chrome.RowPadding">8,0</Thickness>
+    <Thickness x:Key="Chrome.DragSpace">0,0,48,0</Thickness>
 
     <Thickness x:Key="Chrome.ItemPadding">10,0</Thickness>
     <CornerRadius x:Key="Chrome.ItemCornerRadius">4</CornerRadius>
