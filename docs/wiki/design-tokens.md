@@ -4,7 +4,7 @@
 
 ## 역할
 
-- `Surface.Body`: 주소 줄부터 상태 표시줄까지 본문 영역의 배경.
+- `Surface.Body`: 주소 줄부터 상태 표시줄까지 본문 영역의 배경. 상단 띠 위에 겹쳐 놓는 입력 칸의 불투명한 바탕에도 쓴다.
 - `Text.Primary`, `Text.Secondary`: Fluent 컨트롤 밖에서 직접 그리는 영역의 기본 글자와 보조 글자.
 - `Border.Subtle`: 영역을 나누는 가는 선.
 - `Fill.Hover`: 그룹·탭 줄에서 포인터가 올라간 항목과 버튼의 배경.

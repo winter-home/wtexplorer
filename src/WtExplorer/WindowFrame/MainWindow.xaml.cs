@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -32,8 +33,6 @@ public partial class MainWindow : Window
         Refresh();
     }
 
-    private IEnumerable<FolderTab> OpenTabs => _workspace.Groups.SelectMany(group => group.Tabs);
-
     private ExplorerHost? ActiveHost => _hosts.GetValueOrDefault(_workspace.ActiveGroup.ActiveTab);
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -43,6 +42,15 @@ public partial class MainWindow : Window
         var hwnd = new WindowInteropHelper(this).Handle;
         AttachFrame(hwnd);
         RestorePlacement(hwnd);
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        base.OnClosing(e);
+
+        // 포커스를 잃어 적용되는 이름은 메시지 처리로 미뤄져 닫힌 뒤에는 실행되지 않을 수 있다. 종료할 때 저장되도록 여기서 적용한다.
+        EndRename(apply: true);
+        CapturePlacement();
     }
 
     // 닫힌 창의 화면은 더 맞추지 않는다. 탐색 완료를 모델에 반영하는 쪽은 끊지 않는다.
@@ -83,7 +91,7 @@ public partial class MainWindow : Window
         }
 
         // 그룹 간 이동은 닫기가 아니므로, 뷰를 해제할지는 작업 공간의 전체 탭과 비교해 정한다.
-        var open = OpenTabs.ToHashSet();
+        var open = _workspace.Groups.SelectMany(group => group.Tabs).ToHashSet();
         foreach (var (tab, host) in _hosts.Where(pair => !open.Contains(pair.Key)).ToList())
         {
             _hosts.Remove(tab);
@@ -119,7 +127,7 @@ public partial class MainWindow : Window
         host.Navigated += (path, title) =>
         {
             // 알림이 메시지 처리로 넘어오는 사이에 탭이 닫혔을 수 있다.
-            if (!OpenTabs.Contains(tab))
+            if (!_workspace.Contains(tab))
             {
                 return;
             }
@@ -211,10 +219,13 @@ public partial class MainWindow : Window
         }
     }
 
+    private FolderTab? TabAt(object source) => ItemAt<FolderTab>(TabList, source);
+
     // 요소의 데이터 컨텍스트로 찾으면 안 된다. 닫기 버튼의 글리프처럼 자기 내용을 데이터 컨텍스트로 갖는 요소가 있다.
-    private FolderTab? TabAt(object source) =>
-        source is DependencyObject element && ItemsControl.ContainerFromElement(TabList, element) is ListBoxItem { Content: FolderTab tab }
-            ? tab
+    private static T? ItemAt<T>(ListBox strip, object source)
+        where T : class =>
+        source is DependencyObject element && ItemsControl.ContainerFromElement(strip, element) is ListBoxItem { Content: T item }
+            ? item
             : null;
 
     // 탭 줄 밖에서 놓은 가운데 버튼은 여기로 오지 않는다. 누른 탭을 남겨 두면 나중에 밖에서 누르고 그 탭에서 놓을 때 닫힌다.

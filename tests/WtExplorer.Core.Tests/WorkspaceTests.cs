@@ -96,13 +96,18 @@ public class WorkspaceTests
     }
 
     [Fact]
-    public void 마지막_그룹과_고정된_그룹은_삭제되지_않는다()
+    public void 마지막_그룹과_고정된_그룹과_고정된_탭이_든_그룹은_삭제되지_않는다()
     {
-        var workspace = Create(["a"], ["b"]);
+        var workspace = Create(["a"], ["b"], ["c", "d"]);
         var pinned = workspace.Groups[1];
+        var holder = workspace.Groups[2];
         workspace.SetGroupPinned(pinned, true);
+        workspace.SetTabPinned(holder.Tabs[1], true);
 
         Assert.False(workspace.RemoveGroup(pinned));
+        Assert.False(workspace.RemoveGroup(holder));
+        workspace.SetTabPinned(holder.Tabs[1], false);
+        Assert.True(workspace.RemoveGroup(holder));
         Assert.True(workspace.RemoveGroup(workspace.Groups[0]));
         Assert.Same(pinned, workspace.ActiveGroup);
 

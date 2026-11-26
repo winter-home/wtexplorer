@@ -1,8 +1,11 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Shapes;
 using WtExplorer.Core;
+using WtExplorer.Dialogs;
 
 namespace WtExplorer.WindowFrame;
 
@@ -39,7 +42,7 @@ public partial class MainWindow
                     tab,
                     () =>
                     {
-                        if (_workspace.Groups.Contains(target))
+                        if (_workspace.Contains(target))
                         {
                             _workspace.MoveTabToGroup(tab, target);
                         }
@@ -53,13 +56,73 @@ public partial class MainWindow
         Show(menu, (FrameworkElement)sender, e);
     }
 
-    // 메뉴가 떠 있는 동안에도 모델은 바뀔 수 있다. 없어진 탭에 대한 연산은 모델이 예외로 거절하므로 실행 직전에 확인한다.
-    private MenuItem TabMenuItem(string header, FolderTab tab, Action action, bool isEnabled = true)
+    private void OnGroupMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        e.Handled = true;
+        if (ItemAt<TabGroup>(GroupList, e.OriginalSource) is not { } group)
+        {
+            return;
+        }
+
+        var colors = new MenuItem { Header = "색" };
+        foreach (var color in Enum.GetValues<GroupColor>())
+        {
+            var dot = new Ellipse { Style = (Style)FindResource("Chrome.GroupDot"), Margin = (Thickness)FindResource("Chrome.LeadingSpacing") };
+            GroupFill.SetColor(dot, color);
+            var name = GroupFill.NameOf(color);
+            var item = GroupMenuItem(
+                new StackPanel { Orientation = Orientation.Horizontal, Children = { dot, new TextBlock { Text = name } } },
+                group,
+                () => _workspace.SetGroupColor(group, color));
+            item.IsCheckable = true;
+            item.IsChecked = group.Color == color;
+            AutomationProperties.SetName(item, name);
+            colors.Items.Add(item);
+        }
+
+        var menu = new ContextMenu();
+        menu.Items.Add(GroupMenuItem("이름 바꾸기", group, () => BeginRename(group)));
+        menu.Items.Add(colors);
+        menu.Items.Add(GroupMenuItem(group.IsPinned ? "고정 해제" : "고정", group, () => _workspace.SetGroupPinned(group, !group.IsPinned)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(GroupMenuItem("삭제", group, () => RemoveGroup(group), _workspace.CanRemoveGroup(group)));
+        Show(menu, (FrameworkElement)sender, e);
+    }
+
+    private void RemoveGroup(TabGroup group)
+    {
+        // 메뉴를 연 뒤에 삭제할 수 없게 된 그룹은 확인을 묻지 않고 그만둔다.
+        if (!_workspace.CanRemoveGroup(group))
+        {
+            return;
+        }
+
+        if (group.Tabs.Count > 1
+            && !ConfirmDialog.Ask(this, "그룹 삭제", $"이 그룹과 그 안의 탭 {group.Tabs.Count}개를 삭제할까요?\n\n{group.Name}", "삭제"))
+        {
+            return;
+        }
+
+        // 확인을 기다리는 동안에도 모델은 바뀔 수 있다.
+        if (_workspace.Contains(group))
+        {
+            _workspace.RemoveGroup(group);
+        }
+    }
+
+    private MenuItem TabMenuItem(string header, FolderTab tab, Action action, bool isEnabled = true) =>
+        Item(header, () => _workspace.Contains(tab), action, isEnabled);
+
+    private MenuItem GroupMenuItem(object header, TabGroup group, Action action, bool isEnabled = true) =>
+        Item(header, () => _workspace.Contains(group), action, isEnabled);
+
+    // 메뉴가 떠 있는 동안에도 모델은 바뀔 수 있다. 없어진 탭·그룹에 대한 연산은 모델이 예외로 거절하므로 실행 직전에 확인한다.
+    private static MenuItem Item(object header, Func<bool> isPresent, Action action, bool isEnabled)
     {
         var item = new MenuItem { Header = header, IsEnabled = isEnabled };
         item.Click += (_, _) =>
         {
-            if (OpenTabs.Contains(tab))
+            if (isPresent())
             {
                 action();
             }

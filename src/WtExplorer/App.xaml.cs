@@ -98,6 +98,8 @@ public partial class App : Application
     // 로그오프·시스템 종료에서는 종료 처리가 끝나기 전에 프로세스가 끝날 수 있어 알림을 받은 자리에서 쓴다.
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
+        // 고치던 그룹 이름은 창이 닫힐 때 적용되는데, 여기서는 창이 닫히기 전에 쓴다.
+        _window?.CommitRename();
         _autoSave?.Save();
         base.OnSessionEnding(e);
     }

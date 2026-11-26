@@ -62,6 +62,12 @@
         <Setter Property="Visibility" Value="Collapsed" />
     </Style>
 
+    <Style x:Key="Chrome.GroupDot" TargetType="Ellipse">
+        <Setter Property="Width" Value="10" />
+        <Setter Property="Height" Value="10" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
     <Style x:Key="Chrome.GroupItem" TargetType="ListBoxItem">
         <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
         <Setter Property="AutomationProperties.Name" Value="{Binding Name, Mode=OneTime}" />
@@ -73,9 +79,9 @@
                 <ControlTemplate TargetType="ListBoxItem">
                     <Border x:Name="Back" Background="Transparent" CornerRadius="{StaticResource Chrome.ItemCornerRadius}" Padding="{StaticResource Chrome.ItemPadding}">
                         <StackPanel Orientation="Horizontal">
-                            <Ellipse Width="10" Height="10" Margin="{StaticResource Chrome.LeadingSpacing}" VerticalAlignment="Center"
+                            <Ellipse Style="{StaticResource Chrome.GroupDot}" Margin="{StaticResource Chrome.LeadingSpacing}"
                                      local:GroupFill.Color="{Binding Color, Mode=OneTime}" />
-                            <TextBlock Text="{Binding Name, Mode=OneTime}" VerticalAlignment="Center" />
+                            <TextBlock x:Name="Label" Text="{Binding Name, Mode=OneTime}" VerticalAlignment="Center" />
                             <TextBlock x:Name="Pin" Style="{StaticResource Chrome.PinMark}" />
                         </StackPanel>
                     </Border>

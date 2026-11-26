@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
@@ -14,12 +13,6 @@ public partial class MainWindow
 
     // 읽은 자리를 남겨 둔다. 종료할 때의 저장은 창이 닫힌 뒤에 실행되어 그때는 창에서 읽을 수 없다.
     public WindowPlacement? CapturePlacement() => _placement = ReadPlacement() ?? _placement;
-
-    protected override void OnClosing(CancelEventArgs e)
-    {
-        base.OnClosing(e);
-        CapturePlacement();
-    }
 
     private WindowPlacement? ReadPlacement()
     {

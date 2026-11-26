@@ -42,6 +42,11 @@ public sealed class Workspace
 
     public TabGroup ActiveGroup { get; private set; }
 
+    // 연산은 작업 공간에 없는 그룹·탭을 예외로 거절한다. 나중에 실행할 그룹·탭을 붙잡아 둔 쪽은 실행 직전에 이것으로 확인한다.
+    public bool Contains(TabGroup group) => _groups.Contains(group);
+
+    public bool Contains(FolderTab tab) => _groups.Any(group => group.Items.Contains(tab));
+
     public WorkspaceState ToState() =>
         new([.. _groups.Select(group => group.ToState())], _groups.IndexOf(ActiveGroup));
 
@@ -229,10 +234,16 @@ public sealed class Workspace
         RaiseChanged();
     }
 
-    public bool RemoveGroup(TabGroup group)
+    // 고정된 탭은 고정을 풀기 전에는 닫히지 않으므로 그런 탭이 든 그룹도 지우지 않는다.
+    public bool CanRemoveGroup(TabGroup group)
     {
         Require(group);
-        if (_groups.Count == 1 || group.IsPinned)
+        return _groups.Count > 1 && !group.IsPinned && !group.Items.Any(tab => tab.IsPinned);
+    }
+
+    public bool RemoveGroup(TabGroup group)
+    {
+        if (!CanRemoveGroup(group))
         {
             return false;
         }
@@ -413,7 +424,7 @@ public sealed class Workspace
 
     private void Require(TabGroup group)
     {
-        if (!_groups.Contains(group))
+        if (!Contains(group))
         {
             throw new ArgumentException("작업 공간에 없는 그룹입니다.", nameof(group));
         }
