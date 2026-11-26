@@ -32,8 +32,8 @@ public sealed class SessionStore
 
     // 저장소는 세션을 읽어 본 뒤에만 만들어진다. 접근하지 못해 읽어 보지 못한 채 저장하면 멀쩡한 세션이 기본 상태로 덮인다.
     // 여기서는 파일을 옮기거나 고치지 않는다. 읽지 못한 원본을 치울 수 없는 상황에서도 직전 저장본으로 복원해야 하기 때문이다.
-    // restored는 아직 보정되지 않은 값이므로 Workspace 생성자에 넘기는 데에만 쓴다.
-    public static SessionStore Open(string directory, out WorkspaceState? restored)
+    // restored의 작업 공간 상태는 아직 보정되지 않은 값이므로 Workspace 생성자에 넘기는 데에만 쓴다.
+    public static SessionStore Open(string directory, out SessionState? restored)
     {
         var store = new SessionStore(directory);
         Directory.CreateDirectory(store._directory);
@@ -41,9 +41,9 @@ public sealed class SessionStore
         return store;
     }
 
-    public void Save(WorkspaceState state)
+    public void Save(SessionState session)
     {
-        var content = SessionFormat.Serialize(state);
+        var content = SessionFormat.Serialize(session);
 
         lock (Gate)
         {
@@ -92,7 +92,7 @@ public sealed class SessionStore
 
     private static string SetAsideName(string path) => $"{path}.unreadable-{DateTime.Now:yyyyMMdd-HHmmssfff}";
 
-    private static WorkspaceState? Read(string path, out bool isUnreadable)
+    private static SessionState? Read(string path, out bool isUnreadable)
     {
         isUnreadable = false;
 
@@ -109,8 +109,8 @@ public sealed class SessionStore
             return null;
         }
 
-        var state = SessionFormat.Parse(content);
-        isUnreadable = state is null;
-        return state;
+        var session = SessionFormat.Parse(content);
+        isUnreadable = session is null;
+        return session;
     }
 }

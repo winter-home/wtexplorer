@@ -13,16 +13,16 @@ public sealed class SessionStoreTests : IDisposable
 
     private string PathOf(string name) => Path.Combine(_directory.FullName, name);
 
-    private SessionStore Open(out WorkspaceState? restored) => SessionStore.Open(_directory.FullName, out restored);
+    private SessionStore Open(out SessionState? restored) => SessionStore.Open(_directory.FullName, out restored);
 
     private string? RestoredFirstPath()
     {
         Open(out var restored);
-        return restored?.Groups[0].Tabs[0].Path;
+        return restored?.Workspace.Groups[0].Tabs[0].Path;
     }
 
-    private static WorkspaceState State(string path) =>
-        new([new GroupState("작업", GroupColor.Red, true, [new TabState(path, "제목", true), new TabState("b", "b", false)], 1)], 0);
+    private static SessionState State(string path) =>
+        new(new([new GroupState("작업", GroupColor.Red, true, [new TabState(path, "제목", true), new TabState("b", "b", false)], 1)], 0), new(10, 20, 800, 600, true));
 
     private string[] SetAside() => [.. _directory.GetFiles("*.unreadable-*").Select(file => File.ReadAllText(file.FullName))];
 
@@ -37,8 +37,9 @@ public sealed class SessionStoreTests : IDisposable
         Open(out var restored);
 
         Assert.Null(nothing);
-        Assert.Equal(State("a3").Groups[0].Tabs, restored!.Groups[0].Tabs);
-        Assert.Equal(1, restored.Groups[0].ActiveTabIndex);
+        Assert.Equal(State("a3").Workspace.Groups[0].Tabs, restored!.Workspace.Groups[0].Tabs);
+        Assert.Equal(1, restored.Workspace.Groups[0].ActiveTabIndex);
+        Assert.Equal(State("a3").Window, restored.Window);
         Assert.Contains("\"a2\"", File.ReadAllText(PathOf("session.bak.json")));
     }
 
@@ -79,7 +80,7 @@ public sealed class SessionStoreTests : IDisposable
     [Fact]
     public void 더_높은_버전의_직전_저장본은_덮이지_않는다()
     {
-        const string newer = """{ "version": 2, "workspace": { "groups": [], "activeGroupIndex": 0 } }""";
+        const string newer = """{ "version": 3, "workspace": { "groups": [], "activeGroupIndex": 0 }, "window": null }""";
         Open(out _).Save(State("a1"));
         File.WriteAllText(PathOf("session.bak.json"), newer);
 

@@ -11,13 +11,15 @@ internal sealed class SessionAutoSave
 
     private readonly Workspace _workspace;
     private readonly SessionStore _store;
+    private readonly Func<WindowPlacement?> _window;
     private readonly DispatcherTimer _afterChange = new() { Interval = QuietTime };
     private readonly DispatcherTimer _periodic = new() { Interval = Period };
 
-    public SessionAutoSave(Workspace workspace, SessionStore store)
+    public SessionAutoSave(Workspace workspace, SessionStore store, Func<WindowPlacement?> window)
     {
         _workspace = workspace;
         _store = store;
+        _window = window;
 
         // 탐색 한 번에도 변경 알림이 여러 번 오므로 잠잠해진 뒤에 한 번 쓴다.
         _afterChange.Tick += (_, _) =>
@@ -41,7 +43,7 @@ internal sealed class SessionAutoSave
     {
         try
         {
-            _store.Save(_workspace.ToState());
+            _store.Save(new SessionState(_workspace.ToState(), _window()));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

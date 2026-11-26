@@ -37,13 +37,13 @@ public partial class App : Application
             : new WorkspaceDefaults("그룹", GroupColor.Blue, "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}", "내 PC");
 
         var store = OpenSessionStore(e.Args, out var restored);
-        var workspace = new Workspace(defaults, restored);
+        var workspace = new Workspace(defaults, restored?.Workspace);
+        _window = new MainWindow(_dark, workspace, restored?.Window);
         if (store is not null)
         {
-            _autoSave = new SessionAutoSave(workspace, store);
+            _autoSave = new SessionAutoSave(workspace, store, _window.CapturePlacement);
         }
 
-        _window = new MainWindow(_dark, workspace);
         // 창이 닫힌 뒤에도 종료 처리 전에 대기하던 모드 알림이 처리될 수 있다. 닫힌 창에는 적용하지 않는다.
         _window.Closed += (_, _) => _window = null;
         _window.Show();
@@ -103,7 +103,7 @@ public partial class App : Application
 
     // 저장소를 열지 못하면 null을 돌려준다. 그 실행은 기본 작업 공간으로 시작하고 저장하지 않는다.
     // 읽어 보지 못한 세션을 기본 상태로 덮지 않기 위해서다(docs/wiki/session.md).
-    private static SessionStore? OpenSessionStore(string[] args, out WorkspaceState? restored)
+    private static SessionStore? OpenSessionStore(string[] args, out SessionState? restored)
     {
         restored = null;
         try

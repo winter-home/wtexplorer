@@ -169,6 +169,26 @@ internal static class Native
     [DllImport("user32.dll")]
     public static extern bool IsZoomed(IntPtr hwnd);
 
+    public const uint SW_HIDE = 0;
+    public const uint SW_SHOWMINIMIZED = 2;
+    public const uint SW_SHOWMAXIMIZED = 3;
+    public const uint WPF_RESTORETOMAXIMIZED = 0x0002;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct WINDOWPLACEMENT
+    {
+        public int Length;
+        public uint Flags, ShowCmd;
+        public int MinX, MinY, MaxX, MaxY;
+        public RECT NormalPosition;
+    }
+
+    [DllImport("user32.dll")]
+    public static extern bool GetWindowPlacement(IntPtr hwnd, ref WINDOWPLACEMENT placement);
+
+    [DllImport("user32.dll")]
+    public static extern bool SetWindowPlacement(IntPtr hwnd, ref WINDOWPLACEMENT placement);
+
     [DllImport("user32.dll")]
     public static extern uint GetDpiForWindow(IntPtr hwnd);
 
@@ -184,6 +204,9 @@ internal static class Native
 
     [DllImport("user32.dll")]
     public static extern IntPtr MonitorFromRect(ref RECT rect, uint flags);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
 
     [DllImport("user32.dll")]
     public static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);

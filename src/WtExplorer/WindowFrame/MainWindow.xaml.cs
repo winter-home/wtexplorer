@@ -20,9 +20,10 @@ public partial class MainWindow : Window
     private FolderTab? _middlePressedTab;
     private bool _dark;
 
-    public MainWindow(bool dark, Workspace workspace)
+    public MainWindow(bool dark, Workspace workspace, WindowPlacement? placement)
     {
         _dark = dark;
+        _placement = placement;
         _workspace = workspace;
         InitializeComponent();
 
@@ -38,7 +39,9 @@ public partial class MainWindow : Window
     {
         base.OnSourceInitialized(e);
 
-        AttachFrame(new WindowInteropHelper(this).Handle);
+        var hwnd = new WindowInteropHelper(this).Handle;
+        AttachFrame(hwnd);
+        RestorePlacement(hwnd);
     }
 
     // 닫힌 창의 화면은 더 맞추지 않는다. 탐색 완료를 모델에 반영하는 쪽은 끊지 않는다.
