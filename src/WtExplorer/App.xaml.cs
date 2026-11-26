@@ -30,6 +30,7 @@ public partial class App : Application
         // 뷰 창이 만들어지기 전에 정해야 내장 뷰가 같은 모드로 생성된다.
         ApplyMode(dark);
 
+        // 기본 탭 경로는 뷰가 탐색을 마치고 알려 주는 경로와 같은 표기여야 한다. 모델이 기본 위치의 탭을 경로로 알아본다.
         // 프로필 폴더를 찾지 못하면 빈 문자열이 온다. 기본 탭 경로가 비면 작업 공간을 만들 수 없으므로 항상 있는 내 PC로 대신한다.
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var defaults = home.Length > 0

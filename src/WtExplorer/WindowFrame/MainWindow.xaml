@@ -28,9 +28,10 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <ListBox x:Name="TabList" Style="{StaticResource Chrome.Strip}" ItemContainerStyle="{StaticResource Chrome.TabItem}"
-                         SelectionChanged="OnTabChanged" MouseDown="OnTabMouseDown" MouseUp="OnTabMouseUp" MouseLeave="OnTabMouseLeave">
+                         SelectionChanged="OnTabChanged" MouseDown="OnTabMouseDown" MouseUp="OnTabMouseUp" MouseLeave="OnTabMouseLeave"
+                         PreviewMouseRightButtonDown="OnStripRightButtonDown" ContextMenuOpening="OnTabMenuOpening">
                     <ListBox.CommandBindings>
-                        <CommandBinding Command="{x:Static local:MainWindow.CloseTabInStrip}" Executed="OnTabCloseCommand" />
+                        <CommandBinding Command="{x:Static local:MainWindow.CloseTabInStrip}" CanExecute="OnTabCloseCanExecute" Executed="OnTabCloseCommand" />
                     </ListBox.CommandBindings>
                 </ListBox>
                 <Button Grid.Column="1" Style="{StaticResource Chrome.IconButton}" Content="&#xE710;"

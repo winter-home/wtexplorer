@@ -68,6 +68,10 @@ public class WorkspaceTests
         Assert.Equal(["::{HOME}", "b"], Paths(first));
         Assert.Equal(["::{HOME}"], Paths(second));
         Assert.Same(second.Tabs[0], second.ActiveTab);
+
+        var filled = second.Tabs[0];
+        Assert.False(workspace.CloseTab(filled));
+        Assert.Same(filled, Assert.Single(second.Tabs));
     }
 
     [Fact]
@@ -86,6 +90,9 @@ public class WorkspaceTests
         workspace.CloseOtherTabs(group.Tabs[0]);
         Assert.Equal(["a", "d"], Paths(group));
         Assert.Equal("d", group.ActiveTab.Path);
+
+        Assert.False(workspace.CloseTab(group.Tabs[1]));
+        Assert.Equal(["a", "d"], Paths(group));
     }
 
     [Fact]

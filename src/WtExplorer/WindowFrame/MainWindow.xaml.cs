@@ -10,7 +10,8 @@ namespace WtExplorer.WindowFrame;
 
 public partial class MainWindow : Window
 {
-    // 탭 줄의 닫기 버튼만 내는 명령이다. 범용 닫기 명령을 쓰면 메뉴·단축키의 닫기가 포커스 위치에 따라 탭 줄의 규칙으로 처리된다.
+    // 탭 줄의 닫기 버튼만 내는 명령이다. 처리기는 명령을 낸 버튼이 속한 탭을 닫는다.
+    // 범용 닫기 명령을 쓰면 메뉴·단축키의 닫기도 포커스 위치에 따라 이 처리기로 와서 활성 탭이 아닌 탭을 닫는다.
     public static readonly RoutedCommand CloseTabInStrip = new();
 
     private readonly Workspace _workspace;
@@ -175,11 +176,14 @@ public partial class MainWindow : Window
 
     private void OnAddTab(object sender, RoutedEventArgs e) => _workspace.AddTab(_workspace.ActiveGroup);
 
+    private void OnTabCloseCanExecute(object sender, CanExecuteRoutedEventArgs e) =>
+        e.CanExecute = TabAt(e.OriginalSource) is { } tab && _workspace.CanCloseTab(tab);
+
     private void OnTabCloseCommand(object sender, ExecutedRoutedEventArgs e)
     {
         if (TabAt(e.OriginalSource) is { } tab)
         {
-            CloseFromStrip(tab);
+            _workspace.CloseTab(tab);
         }
     }
 
@@ -203,16 +207,7 @@ public partial class MainWindow : Window
         _middlePressedTab = null;
         if (pressed is not null && pressed == TabAt(e.OriginalSource))
         {
-            CloseFromStrip(pressed);
-        }
-    }
-
-    // 탭 줄에서 닫는 조작은 모두 여기를 거친다. 고정된 탭은 이 조작으로 닫히지 않는다(docs/wiki/design.md).
-    private void CloseFromStrip(FolderTab tab)
-    {
-        if (!tab.IsPinned)
-        {
-            _workspace.CloseTab(tab);
+            _workspace.CloseTab(pressed);
         }
     }
 

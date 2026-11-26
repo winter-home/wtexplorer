@@ -93,19 +93,26 @@ public sealed class Workspace
         return copy;
     }
 
-    public void CloseTab(FolderTab tab) => Close(GroupOf(tab), [tab], tab);
+    public bool CanCloseTab(FolderTab tab) => CanClose(GroupOf(tab), tab);
 
-    public void CloseOtherTabs(FolderTab keep)
+    public bool CloseTab(FolderTab tab)
     {
-        var group = GroupOf(keep);
-        Close(group, [.. group.Items.Where(tab => tab != keep && !tab.IsPinned)], keep);
+        if (!CanCloseTab(tab))
+        {
+            return false;
+        }
+
+        Close(GroupOf(tab), [tab], tab);
+        return true;
     }
 
-    public void CloseTabsToRight(FolderTab tab)
-    {
-        var group = GroupOf(tab);
-        Close(group, [.. group.Items.Skip(group.Items.IndexOf(tab) + 1).Where(other => !other.IsPinned)], tab);
-    }
+    public bool CanCloseOtherTabs(FolderTab keep) => ClosableOthers(keep).Count > 0;
+
+    public void CloseOtherTabs(FolderTab keep) => Close(GroupOf(keep), ClosableOthers(keep), keep);
+
+    public bool CanCloseTabsToRight(FolderTab tab) => ClosableToRight(tab).Count > 0;
+
+    public void CloseTabsToRight(FolderTab tab) => Close(GroupOf(tab), ClosableToRight(tab), tab);
 
     public bool ReopenClosedTab()
     {
@@ -337,6 +344,23 @@ public sealed class Workspace
             state.IsPinned,
             tabs.Select(tab => new FolderTab(string.IsNullOrWhiteSpace(tab.Path) ? DefaultTab() with { IsPinned = tab.IsPinned } : tab)),
             state.ActiveTabIndex);
+    }
+
+    // 기본 위치의 탭 하나뿐인 그룹에서는 닫지 않는다. 닫아도 같은 탭으로 채워질 뿐이고, 닫기를 반복하면 닫은 탭 기록에서 실제로 닫은 탭이 밀려난다.
+    private bool CanClose(TabGroup group, FolderTab tab) =>
+        !tab.IsPinned
+        && !(group.Items.Count == 1 && string.Equals(tab.Path, _defaults.TabPath, StringComparison.OrdinalIgnoreCase));
+
+    private List<FolderTab> ClosableOthers(FolderTab keep)
+    {
+        var group = GroupOf(keep);
+        return [.. group.Items.Where(tab => tab != keep && CanClose(group, tab))];
+    }
+
+    private List<FolderTab> ClosableToRight(FolderTab tab)
+    {
+        var group = GroupOf(tab);
+        return [.. group.Items.Skip(group.Items.IndexOf(tab) + 1).Where(other => CanClose(group, other))];
     }
 
     private TabGroup CreateDefaultGroup(string name, GroupColor color) =>

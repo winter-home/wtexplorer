@@ -149,8 +149,11 @@
                         </Trigger>
                         <DataTrigger Binding="{Binding IsPinned, Mode=OneTime}" Value="True">
                             <Setter TargetName="Pin" Property="Visibility" Value="Visible" />
-                            <Setter TargetName="Close" Property="Visibility" Value="Collapsed" />
                         </DataTrigger>
+                        <!-- 닫을 수 없는 탭에는 눌러도 아무 일이 없는 버튼을 보이지 않는다. 자리는 남겨 탭 너비가 바뀌지 않게 한다. -->
+                        <Trigger SourceName="Close" Property="IsEnabled" Value="False">
+                            <Setter TargetName="Close" Property="Visibility" Value="Hidden" />
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
