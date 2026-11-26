@@ -23,7 +23,7 @@ public partial class MainWindow : Window
         _workspace = workspace;
         InitializeComponent();
 
-        _workspace.Changed += (_, _) => Refresh();
+        _workspace.Changed += OnWorkspaceChanged;
         Refresh();
     }
 
@@ -44,6 +44,16 @@ public partial class MainWindow : Window
         Native.DwmSetWindowAttribute(hwnd, Native.DWMWA_SYSTEMBACKDROP_TYPE, ref backdrop, sizeof(int));
         ExtendBackdropOverChrome();
     }
+
+    // 닫힌 창의 화면은 더 맞추지 않는다. 탐색 완료를 모델에 반영하는 쪽은 끊지 않는다.
+    // 닫히는 도중에 넘어온 완료가 종료 시 저장에 들어갈 수 있게 하기 위해서다.
+    protected override void OnClosed(EventArgs e)
+    {
+        _workspace.Changed -= OnWorkspaceChanged;
+        base.OnClosed(e);
+    }
+
+    private void OnWorkspaceChanged(object? sender, EventArgs e) => Refresh();
 
     private void OnChromeSizeChanged(object sender, SizeChangedEventArgs e) => ExtendBackdropOverChrome();
 

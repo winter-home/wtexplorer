@@ -1,6 +1,8 @@
 namespace WtExplorer.Core;
 
 // 파일 위치와 이름은 사용자의 저장된 세션과 맞물린 계약이다(docs/wiki/session.md).
+// 파일이나 폴더 때문에 실패하면 IOException 계열이나 UnauthorizedAccessException이 나가고, Open은 경로로 쓸 수 없는 폴더에 ArgumentException을 던진다.
+// 호출하는 쪽은 이 예외만 열기·저장 실패로 처리한다.
 public sealed class SessionStore
 {
     // 같은 폴더를 연 저장소가 여럿이어도 임시 파일은 하나이므로 저장은 프로세스에서 한 번에 하나만 실행한다.
