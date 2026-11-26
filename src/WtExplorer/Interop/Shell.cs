@@ -210,6 +210,27 @@ internal static class Native
     [DllImport("user32.dll")]
     public static extern int GetSystemMetricsForDpi(int index, uint dpi);
 
+    public const int SIID_FOLDER = 3;
+    public const uint SHGSI_ICON = 0x100;
+    public const uint SHGSI_SMALLICON = 0x1;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct SHSTOCKICONINFO
+    {
+        public uint Size;
+        public IntPtr Icon;
+        public int SystemImageIndex, IconIndex;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string Path;
+    }
+
+    [DllImport("shell32.dll")]
+    public static extern int SHGetStockIconInfo(int id, uint flags, ref SHSTOCKICONINFO info);
+
+    [DllImport("user32.dll")]
+    public static extern bool DestroyIcon(IntPtr icon);
+
     public static string? NameOf(IntPtr pidl, uint sigdn)
     {
         if (SHGetNameFromIDList(pidl, sigdn, out var ptr) != 0)

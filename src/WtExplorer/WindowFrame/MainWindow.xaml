@@ -4,58 +4,38 @@
         xmlns:local="clr-namespace:WtExplorer.WindowFrame"
         Title="wtexplorer" Width="1100" Height="720" Background="Transparent">
     <Window.Resources>
-        <local:GroupBrushConverter x:Key="GroupBrush" />
-        <ItemsPanelTemplate x:Key="Row">
-            <StackPanel Orientation="Horizontal" />
-        </ItemsPanelTemplate>
+        <ResourceDictionary Source="ChromeStyles.xaml" />
     </Window.Resources>
     <DockPanel x:Name="FrameRoot">
-        <!-- 모델 객체는 변경 알림을 내지 않는다. OneTime이 아닌 바인딩은 WPF가 값 변경 감시를 걸어 닫힌 탭·그룹을 붙잡는다. -->
-        <StackPanel x:Name="ChromeRows" DockPanel.Dock="Top" SizeChanged="OnChromeSizeChanged">
-            <StackPanel.Resources>
-                <!-- 창 틀은 이 표시가 없는 곳을 제목 표시줄로 판정해 끌면 창을 옮긴다. -->
-                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                    <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
-                </Style>
-                <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
-                    <Setter Property="Padding" Value="12,0" />
-                    <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
-                </Style>
-            </StackPanel.Resources>
+        <StackPanel x:Name="ChromeRows" DockPanel.Dock="Top" TextElement.FontSize="12">
+            <!-- 목록은 남는 너비만 쓰는 칸에 둔다. 항목이 줄을 다 채워도 추가 버튼의 자리가 남는다. -->
             <DockPanel Height="{StaticResource Chrome.GroupRowHeight}">
                 <Border x:Name="CaptionButtonSpace" DockPanel.Dock="Right" />
-                <Button DockPanel.Dock="Right" Content="그룹 삭제" Margin="4,0,8,0" Click="OnRemoveGroup" />
-                <Button DockPanel.Dock="Right" Content="그룹 추가" Click="OnAddGroup" />
-                <ListBox x:Name="GroupList" ItemsPanel="{StaticResource Row}"
-                         BorderThickness="0" Background="Transparent"
-                         ScrollViewer.HorizontalScrollBarVisibility="Hidden"
-                         ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                         SelectionChanged="OnGroupChanged">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <StackPanel Orientation="Horizontal">
-                                <Ellipse Width="10" Height="10" Margin="0,0,6,0" VerticalAlignment="Center" Fill="{Binding Color, Mode=OneTime, Converter={StaticResource GroupBrush}}" />
-                                <TextBlock Text="{Binding Name, Mode=OneTime}" />
-                            </StackPanel>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
+                <Grid HorizontalAlignment="Left">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ListBox x:Name="GroupList" Style="{StaticResource Chrome.Strip}" ItemContainerStyle="{StaticResource Chrome.GroupItem}"
+                             SelectionChanged="OnGroupChanged" />
+                    <Button Grid.Column="1" Style="{StaticResource Chrome.IconButton}" Content="&#xE710;"
+                            AutomationProperties.Name="새 그룹" ToolTip="새 그룹" Click="OnAddGroup" />
+                </Grid>
             </DockPanel>
-            <DockPanel Height="{StaticResource Chrome.TabRowHeight}">
-                <Button DockPanel.Dock="Right" Content="탭 닫기" Margin="4,0,8,0" Click="OnCloseTab" />
-                <Button DockPanel.Dock="Right" Content="탭 추가" Click="OnAddTab" />
-                <ListBox x:Name="TabList" ItemsPanel="{StaticResource Row}"
-                         BorderThickness="0" Background="Transparent"
-                         ScrollViewer.HorizontalScrollBarVisibility="Hidden"
-                         ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                         SelectionChanged="OnTabChanged">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding Title, Mode=OneTime}" />
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
+            <Grid Height="{StaticResource Chrome.TabRowHeight}" HorizontalAlignment="Left">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ListBox x:Name="TabList" Style="{StaticResource Chrome.Strip}" ItemContainerStyle="{StaticResource Chrome.TabItem}"
+                         SelectionChanged="OnTabChanged" MouseDown="OnTabMouseDown" MouseUp="OnTabMouseUp" MouseLeave="OnTabMouseLeave">
+                    <ListBox.CommandBindings>
+                        <CommandBinding Command="{x:Static local:MainWindow.CloseTabInStrip}" Executed="OnTabCloseCommand" />
+                    </ListBox.CommandBindings>
                 </ListBox>
-            </DockPanel>
+                <Button Grid.Column="1" Style="{StaticResource Chrome.IconButton}" Content="&#xE710;"
+                        AutomationProperties.Name="새 탭" ToolTip="새 탭" Click="OnAddTab" />
+            </Grid>
         </StackPanel>
         <Border Background="{DynamicResource Surface.Body}">
             <DockPanel>

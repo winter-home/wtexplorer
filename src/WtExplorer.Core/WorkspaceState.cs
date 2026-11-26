@@ -9,4 +9,4 @@ public sealed record GroupState(string Name, GroupColor Color, bool IsPinned, IR
 
 public sealed record WorkspaceState(IReadOnlyList<GroupState> Groups, int ActiveGroupIndex);
 
-public sealed record WorkspaceDefaults(string GroupName, GroupColor GroupColor, string TabPath, string TabTitle);
+public sealed record WorkspaceDefaults(string GroupNamePrefix, GroupColor GroupColor, string TabPath, string TabTitle);

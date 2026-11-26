@@ -41,6 +41,7 @@ public class WorkspaceTests
     {
         var empty = new Workspace(Defaults, new WorkspaceState([], 5));
         Assert.Equal(["::{HOME}"], Paths(Assert.Single(empty.Groups)));
+        Assert.Equal("기본 1", empty.ActiveGroup.Name);
 
         var noTabs = new Workspace(Defaults, new WorkspaceState([new GroupState("g", (GroupColor)99, false, [], 3)], -1));
         Assert.Equal(["::{HOME}"], Paths(noTabs.ActiveGroup));
@@ -48,7 +49,7 @@ public class WorkspaceTests
         Assert.Equal(GroupColor.Blue, noTabs.ActiveGroup.Color);
 
         var blank = new Workspace(Defaults, new WorkspaceState([new GroupState(" ", GroupColor.Red, false, [new TabState("", "x", true)], 0)], 0));
-        Assert.Equal("기본", blank.ActiveGroup.Name);
+        Assert.Equal("기본 1", blank.ActiveGroup.Name);
         Assert.Equal(new TabState("::{HOME}", "홈", true), blank.ToState().Groups[0].Tabs[0]);
     }
 
@@ -155,7 +156,8 @@ public class WorkspaceTests
         Assert.Equal(["a", "b", "c"], Paths(group));
         Assert.Same(added, group.ActiveTab);
 
-        var addedGroup = workspace.AddGroup("g2", GroupColor.Green);
+        var addedGroup = workspace.AddGroup();
+        Assert.Equal(("기본 1", GroupColor.Red), (addedGroup.Name, addedGroup.Color));
         Assert.Same(addedGroup, workspace.Groups[2]);
         Assert.Same(addedGroup, workspace.ActiveGroup);
         Assert.Equal(["::{HOME}"], Paths(addedGroup));
@@ -169,7 +171,12 @@ public class WorkspaceTests
         Assert.Same(copy, group.Tabs[3]);
 
         workspace.MoveGroup(group, 2);
-        Assert.Equal(["g1", "g2", "g0"], workspace.Groups.Select(g => g.Name));
+        Assert.Equal(["g1", "기본 1", "g0"], workspace.Groups.Select(g => g.Name));
+
+        workspace.AddGroup();
+        workspace.RemoveGroup(addedGroup);
+        workspace.AddGroup();
+        Assert.Equal(["g1", "g0", "기본 2", "기본 1"], workspace.Groups.Select(g => g.Name));
     }
 
     [Fact]
@@ -210,7 +217,7 @@ public class WorkspaceTests
                 case 6: workspace.MoveTabToGroup(tab, workspace.Groups[random.Next(workspace.Groups.Count)]); break;
                 case 7: workspace.SetTabPinned(tab, random.Next(2) == 0); break;
                 case 8: workspace.ReopenClosedTab(); break;
-                case 9: workspace.AddGroup($"g{counter++}", GroupColor.Green); break;
+                case 9: workspace.AddGroup(); break;
                 case 10: workspace.RemoveGroup(group); break;
                 case 11: workspace.MoveGroup(group, random.Next(-1, workspace.Groups.Count + 1)); break;
                 case 12: workspace.SetGroupPinned(group, random.Next(2) == 0); break;

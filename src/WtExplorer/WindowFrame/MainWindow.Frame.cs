@@ -12,13 +12,24 @@ namespace WtExplorer.WindowFrame;
 public partial class MainWindow
 {
     // Mica 범위와 끌어서 옮기는 범위가 어긋나지 않게 띠의 아래 경계는 여기서만 계산한다.
-    private double ChromeBottom => FrameRoot.Margin.Top + ChromeRows.ActualHeight;
+    // 여백은 배치에 반영되기 전에도 읽히도록 따로 더한다.
+    private double ChromeBottom =>
+        FrameRoot.Margin.Top + ChromeRows.TranslatePoint(new Point(0, ChromeRows.ActualHeight), FrameRoot).Y;
 
     private void AttachFrame(IntPtr hwnd)
     {
         var source = HwndSource.FromHwnd(hwnd)!;
         source.CompositionTarget!.BackgroundColor = Colors.Transparent;
         source.AddHook(FrameProc);
+
+        // 너비는 창 크기와 함께 바뀌어 창 크기 변경에서 이미 맞춘다.
+        ChromeRows.SizeChanged += (_, e) =>
+        {
+            if (e.HeightChanged)
+            {
+                FitFrame();
+            }
+        };
 
         // 창은 훅을 붙이기 전에 이미 틀을 계산했으므로 WM_NCCALCSIZE를 다시 받게 한다.
         Native.SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,

@@ -10,11 +10,15 @@ namespace WtExplorer.WindowFrame;
 
 public partial class MainWindow : Window
 {
+    // 탭 줄의 닫기 버튼만 내는 명령이다. 범용 닫기 명령을 쓰면 메뉴·단축키의 닫기가 포커스 위치에 따라 탭 줄의 규칙으로 처리된다.
+    public static readonly RoutedCommand CloseTabInStrip = new();
+
     private readonly bool _dark;
     private readonly Workspace _workspace;
     private readonly Dictionary<FolderTab, ExplorerHost> _hosts = [];
     private bool _isRefreshing;
     private FolderTab? _shownTab;
+    private FolderTab? _middlePressedTab;
 
     public MainWindow(bool dark, Workspace workspace)
     {
@@ -46,15 +50,6 @@ public partial class MainWindow : Window
     }
 
     private void OnWorkspaceChanged(object? sender, EventArgs e) => Refresh();
-
-    // 너비는 창 크기와 함께 바뀌어 창 쪽에서 이미 맞춘다.
-    private void OnChromeSizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        if (e.HeightChanged)
-        {
-            FitFrame();
-        }
-    }
 
     // 모델은 속성·목록 단위 알림을 내지 않으므로 변경 알림마다 화면 전체를 모델에 맞춘다.
     private void Refresh()
@@ -130,31 +125,92 @@ public partial class MainWindow : Window
 
     private void OnGroupChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_isRefreshing && GroupList.SelectedItem is TabGroup group)
+        if (_isRefreshing)
+        {
+            return;
+        }
+
+        if (GroupList.SelectedItem is TabGroup group)
         {
             _workspace.ActivateGroup(group);
+        }
+        else
+        {
+            // Ctrl+클릭은 목록의 선택을 풀지만 모델에는 활성 그룹이 항상 있다.
+            Refresh();
         }
     }
 
     private void OnTabChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_isRefreshing && TabList.SelectedItem is FolderTab tab)
+        if (_isRefreshing)
+        {
+            return;
+        }
+
+        if (TabList.SelectedItem is FolderTab tab)
         {
             _workspace.ActivateTab(tab);
         }
+        else
+        {
+            Refresh();
+        }
     }
 
-    private void OnAddGroup(object sender, RoutedEventArgs e)
-    {
-        var colors = Enum.GetValues<GroupColor>();
-        _workspace.AddGroup($"그룹 {_workspace.Groups.Count + 1}", colors[_workspace.Groups.Count % colors.Length]);
-    }
-
-    private void OnRemoveGroup(object sender, RoutedEventArgs e) => _workspace.RemoveGroup(_workspace.ActiveGroup);
+    private void OnAddGroup(object sender, RoutedEventArgs e) => _workspace.AddGroup();
 
     private void OnAddTab(object sender, RoutedEventArgs e) => _workspace.AddTab(_workspace.ActiveGroup);
 
-    private void OnCloseTab(object sender, RoutedEventArgs e) => _workspace.CloseTab(_workspace.ActiveGroup.ActiveTab);
+    private void OnTabCloseCommand(object sender, ExecutedRoutedEventArgs e)
+    {
+        if (TabAt(e.OriginalSource) is { } tab)
+        {
+            CloseFromStrip(tab);
+        }
+    }
+
+    private void OnTabMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Middle)
+        {
+            _middlePressedTab = TabAt(e.OriginalSource);
+        }
+    }
+
+    private void OnTabMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Middle)
+        {
+            return;
+        }
+
+        // 누른 탭 위에서 놓았을 때만 닫는다. 놓은 자리만 보면 누른 채 옮겨 간 다른 탭이 닫힌다.
+        var pressed = _middlePressedTab;
+        _middlePressedTab = null;
+        if (pressed is not null && pressed == TabAt(e.OriginalSource))
+        {
+            CloseFromStrip(pressed);
+        }
+    }
+
+    // 탭 줄에서 닫는 조작은 모두 여기를 거친다. 고정된 탭은 이 조작으로 닫히지 않는다(docs/wiki/design.md).
+    private void CloseFromStrip(FolderTab tab)
+    {
+        if (!tab.IsPinned)
+        {
+            _workspace.CloseTab(tab);
+        }
+    }
+
+    // 요소의 데이터 컨텍스트로 찾으면 안 된다. 닫기 버튼의 글리프처럼 자기 내용을 데이터 컨텍스트로 갖는 요소가 있다.
+    private FolderTab? TabAt(object source) =>
+        source is DependencyObject element && ItemsControl.ContainerFromElement(TabList, element) is ListBoxItem { Content: FolderTab tab }
+            ? tab
+            : null;
+
+    // 탭 줄 밖에서 놓은 가운데 버튼은 여기로 오지 않는다. 누른 탭을 남겨 두면 나중에 밖에서 누르고 그 탭에서 놓을 때 닫힌다.
+    private void OnTabMouseLeave(object sender, MouseEventArgs e) => _middlePressedTab = null;
 
     private void OnBack(object sender, RoutedEventArgs e) => ActiveHost?.Go(Native.SBSP_NAVIGATEBACK);
 

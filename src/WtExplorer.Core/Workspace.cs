@@ -13,7 +13,7 @@ public sealed class Workspace
 
     public Workspace(WorkspaceDefaults defaults, WorkspaceState? state = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(defaults.GroupName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(defaults.GroupNamePrefix);
         ArgumentException.ThrowIfNullOrWhiteSpace(defaults.TabPath);
         ArgumentNullException.ThrowIfNull(defaults.TabTitle);
         RequireDefined(defaults.GroupColor);
@@ -21,7 +21,13 @@ public sealed class Workspace
         _groups = [.. (state?.Groups ?? []).Select(CreateGroup)];
         if (_groups.Count == 0)
         {
-            _groups.Add(CreateDefaultGroup(defaults.GroupName, defaults.GroupColor));
+            _groups.Add(CreateDefaultGroup(NextGroupName(), defaults.GroupColor));
+        }
+
+        // 빈 이름에는 다른 그룹의 이름이 모두 정해진 뒤에 번호를 매겨야 겹치지 않는다.
+        foreach (var group in _groups.Where(group => string.IsNullOrWhiteSpace(group.Name)))
+        {
+            group.Name = NextGroupName();
         }
 
         Groups = _groups.AsReadOnly();
@@ -169,11 +175,9 @@ public sealed class Workspace
         RaiseChanged();
     }
 
-    public TabGroup AddGroup(string name, GroupColor color)
+    public TabGroup AddGroup()
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        RequireDefined(color);
-        var group = CreateDefaultGroup(name, color);
+        var group = CreateDefaultGroup(NextGroupName(), NextGroupColor());
         _groups.Add(group);
         ActiveGroup = group;
         RaiseChanged();
@@ -255,6 +259,29 @@ public sealed class Workspace
         }
     }
 
+    // 그룹 수로 번호를 매기면 그룹을 지운 뒤에 이름이 겹치므로 비어 있는 가장 작은 번호를 쓴다.
+    private string NextGroupName()
+    {
+        for (var number = 1; ; number++)
+        {
+            var name = $"{_defaults.GroupNamePrefix} {number}";
+            if (_groups.All(group => group.Name != name))
+            {
+                return name;
+            }
+        }
+    }
+
+    // 이웃한 그룹과 구분되도록 마지막 그룹의 다음 색부터 아직 쓰지 않은 색을 고른다. 모두 썼으면 다음 색을 쓴다.
+    private GroupColor NextGroupColor()
+    {
+        var colors = Enum.GetValues<GroupColor>();
+        var next = Array.IndexOf(colors, _groups[^1].Color) + 1;
+        return Enumerable.Range(next, colors.Length)
+            .Select(index => colors[index % colors.Length])
+            .FirstOrDefault(color => _groups.All(group => group.Color != color), colors[next % colors.Length]);
+    }
+
     private static void RequireDefined(GroupColor color)
     {
         if (!Enum.IsDefined(color))
@@ -300,12 +327,12 @@ public sealed class Workspace
         }
     }
 
-    // 저장된 상태의 값은 여기서만 보정한다. 유효한 이름·경로의 기준은 연산이 거절하는 기준과 같다.
+    // 저장된 상태의 값은 만들 때만 보정한다(빈 그룹 이름은 생성자가 채운다). 유효한 이름·경로의 기준은 연산이 거절하는 기준과 같다.
     private TabGroup CreateGroup(GroupState state)
     {
         var tabs = state.Tabs.Count > 0 ? state.Tabs : [DefaultTab()];
         return new TabGroup(
-            string.IsNullOrWhiteSpace(state.Name) ? _defaults.GroupName : state.Name,
+            state.Name,
             Enum.IsDefined(state.Color) ? state.Color : _defaults.GroupColor,
             state.IsPinned,
             tabs.Select(tab => new FolderTab(string.IsNullOrWhiteSpace(tab.Path) ? DefaultTab() with { IsPinned = tab.IsPinned } : tab)),
