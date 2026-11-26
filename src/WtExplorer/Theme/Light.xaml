@@ -1,0 +1,19 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- 내장 탐색기 뷰가 그리는 배경과 같아야 뷰와 틀 사이에 이음매가 보이지 않는다. -->
+    <SolidColorBrush x:Key="Surface.Body" Color="#FFFFFF" />
+
+    <SolidColorBrush x:Key="Text.Primary" Color="#E4000000" />
+    <SolidColorBrush x:Key="Text.Secondary" Color="#9E000000" />
+    <SolidColorBrush x:Key="Border.Subtle" Color="#0F000000" />
+
+    <SolidColorBrush x:Key="Group.Gray" Color="#7A7A7A" />
+    <SolidColorBrush x:Key="Group.Red" Color="#D13438" />
+    <SolidColorBrush x:Key="Group.Orange" Color="#CA5010" />
+    <SolidColorBrush x:Key="Group.Yellow" Color="#EAA300" />
+    <SolidColorBrush x:Key="Group.Green" Color="#107C10" />
+    <SolidColorBrush x:Key="Group.Teal" Color="#038387" />
+    <SolidColorBrush x:Key="Group.Blue" Color="#0078D4" />
+    <SolidColorBrush x:Key="Group.Purple" Color="#8764B8" />
+    <SolidColorBrush x:Key="Group.Pink" Color="#E3008C" />
+</ResourceDictionary>

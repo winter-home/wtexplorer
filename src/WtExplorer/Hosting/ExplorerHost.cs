@@ -4,22 +4,20 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using WtExplorer.Interop;
 
-namespace WtExplorer;
+namespace WtExplorer.Hosting;
 
 internal sealed class ExplorerHost : HwndHost
 {
     private readonly string _initialPath;
-    private readonly bool _showFrames;
     private readonly bool _dark;
     private readonly Sink _sink;
     private IntPtr _hwnd;
     private IExplorerBrowser? _browser;
     private uint _cookie;
 
-    public ExplorerHost(string initialPath, bool showFrames, bool dark)
+    public ExplorerHost(string initialPath, bool dark)
     {
         _initialPath = initialPath;
-        _showFrames = showFrames;
         _dark = dark;
         _sink = new Sink(this);
     }
@@ -65,7 +63,7 @@ internal sealed class ExplorerHost : HwndHost
         Native.AllowDarkModeForWindow(_hwnd, _dark);
 
         _browser = (IExplorerBrowser)Activator.CreateInstance(Type.GetTypeFromCLSID(Native.CLSID_ExplorerBrowser)!)!;
-        _browser.SetOptions(_showFrames ? Native.EBO_SHOWFRAMES : Native.EBO_NOBORDER);
+        _browser.SetOptions(Native.EBO_NOBORDER);
 
         var rect = new RECT();
         var settings = new FOLDERSETTINGS { ViewMode = Native.FVM_DETAILS };

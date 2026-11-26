@@ -58,7 +58,6 @@ internal static class Native
 {
     public static readonly Guid CLSID_ExplorerBrowser = new("71f96385-ddd6-48d3-a0c1-ae06e8b055fb");
 
-    public const uint EBO_SHOWFRAMES = 0x02;
     public const uint EBO_NOBORDER = 0x40;
 
     public const uint FVM_DETAILS = 4;
@@ -115,9 +114,6 @@ internal static class Native
 
     [DllImport("uxtheme.dll", EntryPoint = "#136")]
     public static extern void FlushMenuThemes();
-
-    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
-    public static extern int SetWindowTheme(IntPtr hwnd, string? subAppName, string? subIdList);
 
     [StructLayout(LayoutKind.Sequential)]
     public struct MARGINS
