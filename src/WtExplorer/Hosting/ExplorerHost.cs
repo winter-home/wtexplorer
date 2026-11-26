@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using WtExplorer.Core;
 using WtExplorer.Interop;
 
@@ -29,6 +30,9 @@ internal sealed class ExplorerHost : HwndHost
 
     // 탐색이 끝날 때마다 경로와 표시 이름을 알린다. 경로 문자열이 없는 위치에서는 경로가 null이다.
     public event Action<string?, string>? Navigated;
+
+    // 지금 위치의 아이콘이다. 첫 탐색을 마치기 전에는 없다.
+    public ImageSource? Icon { get; private set; }
 
     public bool CanGoBack => _history.CanGoBack;
 
@@ -248,7 +252,20 @@ internal sealed class ExplorerHost : HwndHost
             var title = Native.NameOf(pidlFolder, Native.SIGDN_NORMALDISPLAY) ?? path ?? "";
 
             // 이 콜백에서 난 예외는 COM 경계에서 사라진다. 구독자의 실패가 묻히지 않도록 창의 메시지 처리로 넘겨 알린다.
-            owner.Dispatcher.BeginInvoke(() => owner.Navigated?.Invoke(path, title));
+            // 아이콘을 구하다 실패해도 경로·제목의 알림은 나가야 한다. 그때는 아이콘이 없는 것으로 알린다.
+            ImageSource? icon = null;
+            try
+            {
+                icon = ShellIcons.Of(pidlFolder);
+            }
+            finally
+            {
+                owner.Dispatcher.BeginInvoke(() =>
+                {
+                    owner.Icon = icon;
+                    owner.Navigated?.Invoke(path, title);
+                });
+            }
 
             return 0;
         }

@@ -101,10 +101,7 @@ public partial class MainWindow : Window
                 entry.Update();
             }
 
-            foreach (var entry in _tabEntries)
-            {
-                entry.Update(_workspace.CanCloseTab(entry.Tab));
-            }
+            UpdateTabEntries();
 
             GroupList.SelectedItem = _groupEntries.First(entry => entry.Group == _workspace.ActiveGroup);
             TabList.SelectedItem = _tabEntries.First(entry => entry.Tab == _workspace.ActiveGroup.ActiveTab);
@@ -153,6 +150,14 @@ public partial class MainWindow : Window
         Status.Text = $"그룹 {_workspace.Groups.Count} · 탭 {open.Count} · 생성된 뷰 {_hosts.Count}";
     }
 
+    private void UpdateTabEntries()
+    {
+        foreach (var entry in _tabEntries)
+        {
+            entry.Update(_workspace.CanCloseTab(entry.Tab), _hosts.GetValueOrDefault(entry.Tab)?.Icon);
+        }
+    }
+
     private ExplorerHost CreateHost(FolderTab tab)
     {
         var host = new ExplorerHost(tab.Path, _dark);
@@ -169,6 +174,9 @@ public partial class MainWindow : Window
             {
                 _workspace.UpdateTabLocation(tab, path, title);
             }
+
+            // 세션에서 되살린 탭의 첫 탐색처럼 모델이 달라지지 않는 탐색에는 변경 알림이 없다. 아이콘은 여기서 맞춘다.
+            UpdateTabEntries();
 
             // 같은 위치로 다시 이동하면 변경 알림이 없으므로, 제출한 주소를 확정된 경로로 바꾸고 탐색 버튼을 맞추려면 여기서 해야 한다.
             if (tab == _workspace.ActiveGroup.ActiveTab)

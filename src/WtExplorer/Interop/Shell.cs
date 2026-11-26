@@ -289,6 +289,27 @@ internal static class Native
     [DllImport("shell32.dll")]
     public static extern int SHGetStockIconInfo(int id, uint flags, ref SHSTOCKICONINFO info);
 
+    public const uint SHGFI_ICON = 0x100;
+    public const uint SHGFI_SMALLICON = 0x1;
+    public const uint SHGFI_PIDL = 0x8;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct SHFILEINFO
+    {
+        public IntPtr Icon;
+        public int IconIndex;
+        public uint Attributes;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string DisplayName;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)]
+        public string TypeName;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr SHGetFileInfo(IntPtr pidl, uint attributes, ref SHFILEINFO info, uint size, uint flags);
+
     [DllImport("user32.dll")]
     public static extern bool DestroyIcon(IntPtr icon);
 

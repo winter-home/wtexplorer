@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Windows.Media;
 using WtExplorer.Core;
+using WtExplorer.Interop;
 
 namespace WtExplorer.WindowFrame;
 
@@ -56,10 +58,13 @@ internal sealed class TabEntry(FolderTab tab) : StripEntry
 
     public bool CanClose { get; private set => Set(ref field, value); }
 
-    public void Update(bool canClose)
+    public ImageSource? Icon { get; private set => Set(ref field, value); }
+
+    public void Update(bool canClose, ImageSource? icon)
     {
         Title = Tab.Title;
         IsPinned = Tab.IsPinned;
         CanClose = canClose;
+        Icon = icon ?? ShellIcons.Folder;
     }
 }

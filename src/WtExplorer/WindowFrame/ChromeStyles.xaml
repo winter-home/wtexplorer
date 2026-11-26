@@ -1,6 +1,5 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                    xmlns:interop="clr-namespace:WtExplorer.Interop"
                     xmlns:local="clr-namespace:WtExplorer.WindowFrame">
     <!--
         그룹 줄과 탭 줄은 제목 표시줄 자리에 놓인다. 눌러 쓰는 요소의 스타일은 WindowChrome.IsHitTestVisibleInChrome을 켠다.
@@ -192,7 +191,7 @@
             </DataTemplate>
             <DataTemplate DataType="{x:Type local:TabEntry}">
                 <DockPanel>
-                    <Image Source="{x:Static interop:StockIcons.Folder}" Width="{StaticResource Chrome.IconSize}" Height="{StaticResource Chrome.IconSize}"
+                    <Image Source="{Binding Icon}" Width="{StaticResource Chrome.IconSize}" Height="{StaticResource Chrome.IconSize}"
                            Margin="{StaticResource Chrome.LeadingSpacing}" VerticalAlignment="Center" />
                     <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                 </DockPanel>
@@ -228,7 +227,7 @@
                                 <ColumnDefinition />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <Image Source="{x:Static interop:StockIcons.Folder}" Width="{StaticResource Chrome.IconSize}" Height="{StaticResource Chrome.IconSize}"
+                            <Image Source="{Binding Icon}" Width="{StaticResource Chrome.IconSize}" Height="{StaticResource Chrome.IconSize}"
                                    Margin="{StaticResource Chrome.LeadingSpacing}" VerticalAlignment="Center" />
                             <TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                             <TextBlock x:Name="Pin" Grid.Column="2" Style="{StaticResource Chrome.PinMark}" />
