@@ -37,7 +37,9 @@ internal interface IExplorerBrowser
     void BrowseToObject([MarshalAs(UnmanagedType.IUnknown)] object punk, uint uFlags);
     void FillFromObject([MarshalAs(UnmanagedType.IUnknown)] object punk, uint dwFlags);
     void RemoveAll();
-    void GetCurrentView(ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object ppv);
+
+    // 뷰가 없으면(탐색에 실패한 탭) 실패한다. 그것은 예외로 다룰 일이 아니다.
+    [PreserveSig] int GetCurrentView(ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object? ppv);
 }
 
 [ComImport, Guid("361bbdc7-e6ee-4e13-be58-58e2240c810f"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -47,6 +49,20 @@ internal interface IExplorerBrowserEvents
     [PreserveSig] int OnViewCreated([MarshalAs(UnmanagedType.IUnknown)] object psv);
     [PreserveSig] int OnNavigationComplete(IntPtr pidlFolder);
     [PreserveSig] int OnNavigationFailed(IntPtr pidlFolder);
+}
+
+// 새로 고침까지만 선언한다. 그 뒤의 메서드는 쓰지 않는다.
+[ComImport, Guid("000214e3-0000-0000-c000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IShellView
+{
+    void GetWindow(out IntPtr hwnd);
+    void ContextSensitiveHelp([MarshalAs(UnmanagedType.Bool)] bool enterMode);
+    [PreserveSig] int TranslateAccelerator(ref MSG msg);
+    void EnableModeless([MarshalAs(UnmanagedType.Bool)] bool enable);
+    void UIActivate(uint state);
+
+    // 보던 폴더가 없어진 뒤 등에는 실패할 수 있다. 예외로 받으면 새로 고침 한 번이 앱을 끝낸다.
+    [PreserveSig] int Refresh();
 }
 
 [ComImport, Guid("68284faa-6a48-11d0-8c78-00c04fd918b4"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -67,8 +83,6 @@ internal static class Native
 
     public const uint SBSP_ABSOLUTE = 0x0000;
     public const uint SBSP_PARENT = 0x2000;
-    public const uint SBSP_NAVIGATEBACK = 0x4000;
-    public const uint SBSP_NAVIGATEFORWARD = 0x8000;
 
     public const uint SIGDN_NORMALDISPLAY = 0x00000000;
     public const uint SIGDN_DESKTOPABSOLUTEPARSING = 0x80028000;
@@ -113,6 +127,13 @@ internal static class Native
     [DllImport("shell32.dll")]
     public static extern int SHGetNameFromIDList(IntPtr pidl, uint sigdn, out IntPtr name);
 
+    [DllImport("shell32.dll")]
+    public static extern uint ILGetSize(IntPtr pidl);
+
+    [DllImport("shell32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool ILIsEqual(byte[] pidl1, byte[] pidl2);
+
     // 다크 모드용 uxtheme 함수는 이름 없이 서수로만 노출된다(비공개 API).
     [DllImport("uxtheme.dll", EntryPoint = "#135")]
     public static extern int SetPreferredAppMode(int mode);
@@ -151,6 +172,10 @@ internal static class Native
     public const int WM_NCCALCSIZE = 0x0083;
     public const int WM_NCHITTEST = 0x0084;
     public const int WM_SETFOCUS = 0x0007;
+    public const int WM_APPCOMMAND = 0x0319;
+    public const int APPCOMMAND_BROWSER_BACKWARD = 1;
+    public const int APPCOMMAND_BROWSER_FORWARD = 2;
+    public const int APPCOMMAND_BROWSER_REFRESH = 3;
     public const int WM_KEYDOWN = 0x0100;
     public const long KF_PREVIOUSLY_DOWN = 1L << 30;
     public const int VK_ESCAPE = 0x1B;
@@ -266,6 +291,15 @@ internal static class Native
 
     [DllImport("user32.dll")]
     public static extern bool DestroyIcon(IntPtr icon);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hwnd, [Out] char[] name, int capacity);
+
+    public static string ClassNameOf(IntPtr hwnd)
+    {
+        var name = new char[256];
+        return new string(name, 0, GetClassName(hwnd, name, name.Length));
+    }
 
     public static string? NameOf(IntPtr pidl, uint sigdn)
     {

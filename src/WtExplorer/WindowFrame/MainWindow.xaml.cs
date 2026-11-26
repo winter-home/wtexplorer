@@ -6,7 +6,6 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using WtExplorer.Core;
 using WtExplorer.Hosting;
-using WtExplorer.Interop;
 
 namespace WtExplorer.WindowFrame;
 
@@ -49,6 +48,7 @@ public partial class MainWindow : Window
         var hwnd = new WindowInteropHelper(this).Handle;
         AttachFrame(hwnd);
         HwndSource.FromHwnd(hwnd)!.AddHook(FocusProc);
+        HwndSource.FromHwnd(hwnd)!.AddHook(TravelProc);
         RestorePlacement(hwnd);
     }
 
@@ -149,6 +149,7 @@ public partial class MainWindow : Window
             }
         }
 
+        UpdateTravelButtons();
         Status.Text = $"그룹 {_workspace.Groups.Count} · 탭 {open.Count} · 생성된 뷰 {_hosts.Count}";
     }
 
@@ -163,12 +164,21 @@ public partial class MainWindow : Window
                 return;
             }
 
-            _workspace.UpdateTabLocation(tab, path, title);
+            // 경로 문자열이 없는 위치는 모델에 적지 않는다. 적어도 다음 실행에서 그 탭을 다시 열 수 없다.
+            if (path is not null)
+            {
+                _workspace.UpdateTabLocation(tab, path, title);
+            }
 
-            // 같은 위치로 다시 이동하면 변경 알림이 없으므로, 제출한 주소를 확정된 경로로 바꾸려면 여기서 써야 한다.
+            // 같은 위치로 다시 이동하면 변경 알림이 없으므로, 제출한 주소를 확정된 경로로 바꾸고 탐색 버튼을 맞추려면 여기서 해야 한다.
             if (tab == _workspace.ActiveGroup.ActiveTab)
             {
-                PathBox.Text = path;
+                if (path is not null)
+                {
+                    PathBox.Text = path;
+                }
+
+                UpdateTravelButtons();
             }
         };
         _hosts.Add(tab, host);
@@ -271,12 +281,6 @@ public partial class MainWindow : Window
 
     // 탭 줄 밖에서 놓은 가운데 버튼은 여기로 오지 않는다. 누른 탭을 남겨 두면 나중에 밖에서 누르고 그 탭에서 놓을 때 닫힌다.
     private void OnTabMouseLeave(object sender, MouseEventArgs e) => _middlePressedTab = null;
-
-    private void OnBack(object sender, RoutedEventArgs e) => ActiveHost?.Go(Native.SBSP_NAVIGATEBACK);
-
-    private void OnForward(object sender, RoutedEventArgs e) => ActiveHost?.Go(Native.SBSP_NAVIGATEFORWARD);
-
-    private void OnUp(object sender, RoutedEventArgs e) => ActiveHost?.Go(Native.SBSP_PARENT);
 
     private void OnPathKeyDown(object sender, KeyEventArgs e)
     {

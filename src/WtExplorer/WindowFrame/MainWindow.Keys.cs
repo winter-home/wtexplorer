@@ -18,7 +18,7 @@ public partial class MainWindow
             // 되풀이는 키 메시지의 이전 키 상태로 본다. e.IsRepeat는 다른 키를 놓으면 풀려서,
             // Ctrl+Shift+T를 누른 채 Shift만 놓으면 되풀이되는 T가 새로 누른 Ctrl+T가 된다.
             var isRepeat = ((long)ComponentDispatcher.CurrentKeyboardMessage.lParam & Native.KF_PREVIOUSLY_DOWN) != 0;
-            e.Handled = RunShortcut(e.Key, Keyboard.Modifiers, isRepeat);
+            e.Handled = RunShortcut(e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers, isRepeat);
         }
     }
 
@@ -70,6 +70,22 @@ public partial class MainWindow
                     _workspace.ReopenClosedTab();
                 }
 
+                return true;
+            case (ModifierKeys.Alt, Key.Left):
+                ActiveHost?.GoBack();
+                return true;
+            case (ModifierKeys.Alt, Key.Right):
+                ActiveHost?.GoForward();
+                return true;
+            case (ModifierKeys.Alt, Key.Up):
+                ActiveHost?.GoUp();
+                return true;
+            // 내장 뷰는 Backspace로 상위 폴더에 간다. 탐색기에서는 뒤로다. 뷰 안에서 이름을 고치는 중이면 글자를 지우는 키라 받지 않는다.
+            case (ModifierKeys.None, Key.Back) when ActiveHost is { HasListFocus: true } host:
+                host.GoBack();
+                return true;
+            case (ModifierKeys.None, Key.F5):
+                ActiveHost?.Reload();
                 return true;
             default:
                 return false;

@@ -1,0 +1,51 @@
+using WtExplorer.Core;
+
+namespace WtExplorer.Core.Tests;
+
+public class TravelHistoryTests
+{
+    [Fact]
+    public void 뒤로_간_뒤_새로_이동하면_앞으로_갈_곳이_없어진다()
+    {
+        var history = new TravelHistory<string>((a, b) => a == b);
+        history.Arrive("A");
+        history.Arrive("B");
+        history.Arrive("C");
+
+        Travel(history, -1, "B");
+        Assert.True(history.CanGoBack);
+        Assert.True(history.CanGoForward);
+
+        // 같은 곳에 다시 닿은 것(같은 주소를 다시 입력)은 이력을 바꾸지 않는다.
+        history.Arrive("B");
+        Assert.True(history.CanGoForward);
+
+        history.Arrive("D");
+        Assert.False(history.CanGoForward);
+        Travel(history, -1, "B");
+
+        // 앞으로 가려다 다른 곳에 닿으면 새 이동이다. 가는 중에는 다른 이동을 받지 않는다.
+        Assert.True(history.TryTarget(1, out var ahead));
+        Assert.Equal("D", ahead);
+        Assert.False(history.TryTarget(-1, out _));
+        history.Arrive("E");
+        Assert.False(history.CanGoForward);
+
+        // 실패한 이동은 버린다. 그 뒤에 가려던 곳에 닿아도 새 이동이라 앞으로 갈 곳이 남지 않는다.
+        Assert.True(history.TryTarget(-1, out _));
+        history.Abandon();
+        history.Arrive("B");
+        Assert.False(history.CanGoForward);
+        Travel(history, -1, "E");
+        Travel(history, -1, "B");
+        Travel(history, -1, "A");
+        Assert.False(history.TryTarget(-1, out _));
+    }
+
+    private static void Travel(TravelHistory<string> history, int step, string expected)
+    {
+        Assert.True(history.TryTarget(step, out var location));
+        Assert.Equal(expected, location);
+        history.Arrive(location);
+    }
+}

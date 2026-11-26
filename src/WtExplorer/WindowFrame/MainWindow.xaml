@@ -52,10 +52,16 @@
         <Border Background="{DynamicResource Surface.Body}">
             <DockPanel>
                 <DockPanel DockPanel.Dock="Top" Margin="8,6">
-                    <Button DockPanel.Dock="Left" Content="←" Width="36" Margin="0,0,4,0" Click="OnBack" />
-                    <Button DockPanel.Dock="Left" Content="→" Width="36" Margin="0,0,4,0" Click="OnForward" />
-                    <Button DockPanel.Dock="Left" Content="↑" Width="36" Margin="0,0,8,0" Click="OnUp" />
-                    <TextBox x:Name="PathBox" KeyDown="OnPathKeyDown" />
+                    <!-- 탐색 버튼은 포커스를 받지 않는다. 누른 뒤에도 키 입력이 뷰로 간다. 키보드로는 단축키를 쓴다. -->
+                    <Button x:Name="BackButton" DockPanel.Dock="Left" Style="{StaticResource Chrome.IconButton}" Content="&#xE72B;" Focusable="False"
+                            AutomationProperties.Name="뒤로" ToolTip="뒤로 (Alt+왼쪽 화살표)" Click="OnBack" />
+                    <Button x:Name="ForwardButton" DockPanel.Dock="Left" Style="{StaticResource Chrome.IconButton}" Content="&#xE72A;" Focusable="False"
+                            AutomationProperties.Name="앞으로" ToolTip="앞으로 (Alt+오른쪽 화살표)" Click="OnForward" />
+                    <Button x:Name="UpButton" DockPanel.Dock="Left" Style="{StaticResource Chrome.IconButton}" Content="&#xE74A;" Focusable="False"
+                            AutomationProperties.Name="위로" ToolTip="위로 (Alt+위쪽 화살표)" Click="OnUp" />
+                    <Button DockPanel.Dock="Left" Style="{StaticResource Chrome.IconButton}" Content="&#xE72C;" Focusable="False"
+                            AutomationProperties.Name="새로 고침" ToolTip="새로 고침 (F5)" Click="OnReload" />
+                    <TextBox x:Name="PathBox" Margin="{StaticResource Chrome.TrailingSpacing}" KeyDown="OnPathKeyDown" />
                 </DockPanel>
                 <TextBlock x:Name="Status" DockPanel.Dock="Bottom" Margin="12,4" />
                 <Grid x:Name="ViewArea" />

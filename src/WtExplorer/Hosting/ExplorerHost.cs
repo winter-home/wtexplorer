@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
+using WtExplorer.Core;
 using WtExplorer.Interop;
 
 namespace WtExplorer.Hosting;
@@ -10,6 +11,9 @@ internal sealed class ExplorerHost : HwndHost
 {
     private readonly string _initialPath;
     private readonly Sink _sink;
+
+    // 위치는 PIDL 바이트로 적는다. 경로 문자열이 없는 가상 폴더도 그대로 돌아갈 수 있다.
+    private readonly TravelHistory<byte[]> _history = new(Native.ILIsEqual);
     private bool _dark;
     private IntPtr _hwnd;
     private IExplorerBrowser? _browser;
@@ -23,7 +27,14 @@ internal sealed class ExplorerHost : HwndHost
         _sink = new Sink(this);
     }
 
-    public event Action<string, string>? Navigated;
+    // 탐색이 끝날 때마다 경로와 표시 이름을 알린다. 경로 문자열이 없는 위치에서는 경로가 null이다.
+    public event Action<string?, string>? Navigated;
+
+    public bool CanGoBack => _history.CanGoBack;
+
+    public bool CanGoForward => _history.CanGoForward;
+
+    public bool CanGoUp { get; private set; }
 
     public void SetDark(bool dark)
     {
@@ -52,7 +63,50 @@ internal sealed class ExplorerHost : HwndHost
         }
     }
 
-    public void Go(uint sbsp) => _browser?.BrowseToIDList(IntPtr.Zero, sbsp);
+    // 뷰의 목록이 키를 받는 중인지. 뷰 안의 이름 편집 칸에 포커스가 있으면 아니다.
+    public bool HasListFocus => HasFocusWithinCore() && Native.ClassNameOf(Native.GetFocus()) != "Edit";
+
+    public void GoBack() => Travel(-1);
+
+    public void GoForward() => Travel(1);
+
+    public void GoUp()
+    {
+        if (CanGoUp)
+        {
+            _browser?.BrowseToIDList(IntPtr.Zero, Native.SBSP_PARENT);
+        }
+    }
+
+    public void Reload()
+    {
+        var iid = typeof(IShellView).GUID;
+        if (_browser is not null && _browser.GetCurrentView(ref iid, out var view) == 0)
+        {
+            ((IShellView)view!).Refresh();
+        }
+    }
+
+    private void Travel(int step)
+    {
+        if (_browser is null || !_history.TryTarget(step, out var location))
+        {
+            return;
+        }
+
+        var target = GCHandle.Alloc(location, GCHandleType.Pinned);
+        try
+        {
+            if (_browser.BrowseToIDList(target.AddrOfPinnedObject(), Native.SBSP_ABSOLUTE) != 0)
+            {
+                _history.Abandon();
+            }
+        }
+        finally
+        {
+            target.Free();
+        }
+    }
 
     // 키 입력이 이 탭의 뷰로 가게 한다. 포커스는 이 창이 받아 뷰로 넘긴다.
     // 뷰가 아직 없으면(첫 탐색이 끝나기 전이거나 탐색에 실패한 탭) 이 창에 맡겨 두고, 뷰가 생길 때 넘긴다.
@@ -178,18 +232,31 @@ internal sealed class ExplorerHost : HwndHost
                 owner.ActivateView();
             }
 
-            var path = Native.NameOf(pidlFolder, Native.SIGDN_DESKTOPABSOLUTEPARSING);
-            if (!string.IsNullOrWhiteSpace(path))
-            {
-                var title = Native.NameOf(pidlFolder, Native.SIGDN_NORMALDISPLAY) ?? path;
+            var location = new byte[Native.ILGetSize(pidlFolder)];
+            Marshal.Copy(pidlFolder, location, 0, location.Length);
+            owner._history.Arrive(location);
 
-                // 이 콜백에서 난 예외는 COM 경계에서 사라진다. 구독자의 실패가 묻히지 않도록 창의 메시지 처리로 넘겨 알린다.
-                owner.Dispatcher.BeginInvoke(() => owner.Navigated?.Invoke(path, title));
+            // 바탕 화면(이름 공간의 뿌리)의 PIDL은 끝 표시뿐이다.
+            owner.CanGoUp = location.Length > sizeof(ushort);
+
+            var path = Native.NameOf(pidlFolder, Native.SIGDN_DESKTOPABSOLUTEPARSING);
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                path = null;
             }
+
+            var title = Native.NameOf(pidlFolder, Native.SIGDN_NORMALDISPLAY) ?? path ?? "";
+
+            // 이 콜백에서 난 예외는 COM 경계에서 사라진다. 구독자의 실패가 묻히지 않도록 창의 메시지 처리로 넘겨 알린다.
+            owner.Dispatcher.BeginInvoke(() => owner.Navigated?.Invoke(path, title));
 
             return 0;
         }
 
-        public int OnNavigationFailed(IntPtr pidlFolder) => 0;
+        public int OnNavigationFailed(IntPtr pidlFolder)
+        {
+            owner._history.Abandon();
+            return 0;
+        }
     }
 }

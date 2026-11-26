@@ -33,6 +33,11 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.4" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <!-- 포커스를 받지 않아 그룹 이름을 고치는 중에 눌러도 편집이 이어진다. -->
@@ -41,11 +46,6 @@
         <Setter Property="FontSize" Value="10" />
         <Setter Property="Focusable" Value="False" />
         <Setter Property="Visibility" Value="Collapsed" />
-        <Style.Triggers>
-            <Trigger Property="IsEnabled" Value="False">
-                <Setter Property="Opacity" Value="0.4" />
-            </Trigger>
-        </Style.Triggers>
     </Style>
 
     <Style TargetType="local:StripList">
