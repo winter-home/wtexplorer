@@ -14,6 +14,9 @@ public partial class MainWindow
     // 읽은 자리를 남겨 둔다. 종료할 때의 저장은 창이 닫힌 뒤에 실행되어 그때는 창에서 읽을 수 없다.
     public WindowPlacement? CapturePlacement() => _placement = ReadPlacement() ?? _placement;
 
+    // 열에 정해 둔 너비(기본값이거나 사용자가 끈 값)다. 창이 좁아 줄여 보이는 동안에도 이 값을 돌려준다.
+    public int ReadTreeWidth() => (int)Math.Round(TreeColumn.Width.Value);
+
     private WindowPlacement? ReadPlacement()
     {
         var hwnd = new WindowInteropHelper(this).Handle;

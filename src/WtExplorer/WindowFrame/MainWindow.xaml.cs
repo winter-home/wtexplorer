@@ -27,12 +27,17 @@ public partial class MainWindow : Window
     private FolderTab? _middlePressedTab;
     private bool _dark;
 
-    public MainWindow(bool dark, Workspace workspace, WindowPlacement? placement)
+    public MainWindow(bool dark, Workspace workspace, WindowPlacement? placement, int? treeWidth)
     {
         _dark = dark;
         _placement = placement;
         _workspace = workspace;
         InitializeComponent();
+        if (treeWidth is { } width)
+        {
+            TreeColumn.Width = new GridLength(width);
+        }
+
         Tree.SetDark(dark);
         AttachTree();
         _pathInput = new FrameInput(this, PathBox, ShowPathEdit, HidePathEdit);

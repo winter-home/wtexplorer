@@ -14,7 +14,10 @@
     <sys:Double x:Key="Chrome.ButtonSize">28</sys:Double>
     <sys:Double x:Key="Chrome.CrumbHeight">24</sys:Double>
     <sys:Double x:Key="Chrome.SearchWidth">220</sys:Double>
-    <sys:Double x:Key="Chrome.TreeWidth">220</sys:Double>
+    <GridLength x:Key="Chrome.TreeWidth">220</GridLength>
+    <sys:Double x:Key="Chrome.TreeMinWidth">120</sys:Double>
+    <sys:Double x:Key="Chrome.ViewMinWidth">200</sys:Double>
+    <GridLength x:Key="Chrome.SplitterWidth">5</GridLength>
 
     <Thickness x:Key="Chrome.TabTopGap">0,4,0,0</Thickness>
     <sys:Double x:Key="Chrome.TabMinWidth">96</sys:Double>

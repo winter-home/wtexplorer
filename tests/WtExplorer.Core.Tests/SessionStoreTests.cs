@@ -22,7 +22,7 @@ public sealed class SessionStoreTests : IDisposable
     }
 
     private static SessionState State(string path) =>
-        new(new([new GroupState("작업", GroupColor.Red, true, [new TabState(path, "제목", true), new TabState("b", "b", false)], 1)], 0), new(10, 20, 800, 600, true));
+        new(new([new GroupState("작업", GroupColor.Red, true, [new TabState(path, "제목", true), new TabState("b", "b", false)], 1)], 0), new(10, 20, 800, 600, true), 240);
 
     private string[] SetAside() => [.. _directory.GetFiles("*.unreadable-*").Select(file => File.ReadAllText(file.FullName))];
 

@@ -15,19 +15,22 @@ public class SessionFormatTests
             0);
         var window = new WindowPlacement(-1200, 40, 900, 600, true);
 
-        var parsed = SessionFormat.Parse(SessionFormat.Serialize(new SessionState(state, window)));
+        var parsed = SessionFormat.Parse(SessionFormat.Serialize(new SessionState(state, window, 310)));
 
         Assert.Equal(0, parsed!.Workspace.ActiveGroupIndex);
         var group = Assert.Single(parsed.Workspace.Groups);
         Assert.Equal(("작업", GroupColor.Red, true, 1), (group.Name, group.Color, group.IsPinned, group.ActiveTabIndex));
         Assert.Equal(state.Groups[0].Tabs, group.Tabs);
         Assert.Equal(window, parsed.Window);
+        Assert.Equal(310, parsed.TreeWidth);
 
-        Assert.Null(SessionFormat.Parse(SessionFormat.Serialize(new SessionState(state, null)))!.Window);
-        Assert.Equal(SessionFormat.Serialize(new SessionState(state, null)), SessionFormat.Serialize(new SessionState(state, window with { Height = 0 })));
+        Assert.Null(SessionFormat.Parse(SessionFormat.Serialize(new SessionState(state, null, null)))!.Window);
+        Assert.Equal(SessionFormat.Serialize(new SessionState(state, null, null)), SessionFormat.Serialize(new SessionState(state, window with { Height = 0 }, 0)));
         Assert.Null(SessionFormat.Parse("""{ "version": 2, "workspace": { "groups": [], "activeGroupIndex": 0 }, "window": { "left": 2147483647, "top": 0, "width": 800, "height": 600, "isMaximized": false } }"""u8)!.Window);
 
-        Assert.Throws<ArgumentException>(() => SessionFormat.Serialize(new SessionState(new WorkspaceState(new GroupState[1], 0), null)));
+        Assert.Null(SessionFormat.Parse("""{ "version": 4, "workspace": { "groups": [], "activeGroupIndex": 0 }, "window": null, "treeWidth": -5 }"""u8)!.TreeWidth);
+
+        Assert.Throws<ArgumentException>(() => SessionFormat.Serialize(new SessionState(new WorkspaceState(new GroupState[1], 0), null, null)));
     }
 
     [Theory]
@@ -50,7 +53,7 @@ public class SessionFormatTests
     }
 
     [Fact]
-    public void 이전_버전_파일과_모르는_색_이름은_거절하지_않고_읽는다()
+    public void 이전_버전_파일과_모르는_이름과_읽지_못하는_정렬_기준은_거절하지_않고_읽는다()
     {
         const string content = """{ "version": 1, "workspace": { "groups": [ { "name": "g", "color": "Magenta", "isPinned": false, "tabs": [ { "path": "a", "title": "A", "isPinned": true } ], "activeTabIndex": 0 } ], "activeGroupIndex": 0 } }""";
 
@@ -66,5 +69,6 @@ public class SessionFormatTests
 
         var unknown = SessionFormat.Parse("""{ "version": 3, "workspace": { "groups": [ { "name": "g", "color": "Red", "isPinned": false, "tabs": [ { "path": "a", "title": "A", "isPinned": false, "view": "Filmstrip", "sort": { "column": "{b725f130} 12", "isDescending": true } } ], "activeTabIndex": 0 } ], "activeGroupIndex": 0 }, "window": null }"""u8);
         Assert.Equal(new TabState("a", "A", false, ViewKind.Details, null), new Workspace(Defaults, unknown!.Workspace).ToState().Groups[0].Tabs[0]);
+        Assert.Null(unknown.TreeWidth);
     }
 }

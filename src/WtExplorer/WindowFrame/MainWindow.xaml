@@ -205,9 +205,26 @@
                     <TextBlock x:Name="SelectionStatus" Margin="16,0" VerticalAlignment="Center" Foreground="{DynamicResource Text.Secondary}"
                                TextTrimming="CharacterEllipsis" />
                 </DockPanel>
-                <hosting:TreeHost x:Name="Tree" DockPanel.Dock="Left" Width="{StaticResource Chrome.TreeWidth}" />
-                <Border DockPanel.Dock="Left" Width="1" Background="{DynamicResource Border.Subtle}" />
-                <Grid x:Name="ViewArea" />
+                <local:PaneGrid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition x:Name="TreeColumn" Width="{StaticResource Chrome.TreeWidth}" MinWidth="{StaticResource Chrome.TreeMinWidth}" />
+                        <ColumnDefinition Width="{StaticResource Chrome.SplitterWidth}" />
+                        <ColumnDefinition MinWidth="{StaticResource Chrome.ViewMinWidth}" />
+                    </Grid.ColumnDefinitions>
+                    <hosting:TreeHost x:Name="Tree" />
+                    <!-- 양쪽이 내장 창이라 그 위에 겹쳐 둘 수 없다. 잡을 자리를 따로 차지하고 가운데에 선만 그린다. 포커스는 받지 않는다. 끈 뒤의 키 입력이 있던 곳에 남는다. -->
+                    <GridSplitter Grid.Column="1" MinWidth="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                                  ResizeBehavior="PreviousAndNext" Focusable="False" AutomationProperties.Name="탐색 창 너비">
+                        <GridSplitter.Template>
+                            <ControlTemplate TargetType="GridSplitter">
+                                <Border Background="Transparent">
+                                    <Border Width="1" HorizontalAlignment="Center" Background="{DynamicResource Border.Subtle}" SnapsToDevicePixels="True" />
+                                </Border>
+                            </ControlTemplate>
+                        </GridSplitter.Template>
+                    </GridSplitter>
+                    <Grid x:Name="ViewArea" Grid.Column="2" />
+                </local:PaneGrid>
             </DockPanel>
         </Border>
     </DockPanel>
