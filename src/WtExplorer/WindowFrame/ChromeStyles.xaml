@@ -57,11 +57,33 @@
         </Style.Triggers>
     </Style>
 
-    <!-- 명령 모음에서 글자를 보이는 버튼이다. 메뉴를 띄우므로 글리프의 글꼴은 내용에 준다(Chrome.CrumbArrow의 설명). -->
+    <!--
+        명령 모음에서 글자를 보이며 메뉴를 띄우는 버튼이다. 앞의 글리프는 Tag로, 글자는 Content로 준다.
+        메뉴를 띄우므로 글리프의 글꼴은 내용에 준다(Chrome.CrumbArrow의 설명).
+    -->
     <Style x:Key="Chrome.CommandButton" TargetType="Button" BasedOn="{StaticResource Chrome.FlatButton}">
         <Setter Property="Height" Value="{StaticResource Chrome.ButtonSize}" />
         <Setter Property="Padding" Value="{StaticResource Chrome.ItemPadding}" />
         <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
+        <Setter Property="ContentTemplate">
+            <Setter.Value>
+                <DataTemplate>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}" FontFamily="Segoe Fluent Icons"
+                                   VerticalAlignment="Center" Margin="{StaticResource Chrome.LeadingSpacing}" />
+                        <TextBlock Text="{Binding}" VerticalAlignment="Center" />
+                        <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons" FontSize="8" VerticalAlignment="Center"
+                                   Margin="{StaticResource Chrome.TrailingSpacing}" />
+                    </StackPanel>
+                </DataTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="Chrome.CommandSeparator" TargetType="Border">
+        <Setter Property="Width" Value="1" />
+        <Setter Property="Margin" Value="6" />
+        <Setter Property="Background" Value="{DynamicResource Border.Subtle}" />
     </Style>
 
     <!-- 주소 줄의 경로 단계다. 탐색 버튼처럼 포커스를 받지 않는다. -->

@@ -4,7 +4,7 @@
         xmlns:hosting="clr-namespace:WtExplorer.Hosting"
         xmlns:interop="clr-namespace:WtExplorer.Interop"
         xmlns:local="clr-namespace:WtExplorer.WindowFrame"
-        Title="wtexplorer" Width="1100" Height="720" MinWidth="480" Background="Transparent">
+        Title="wtexplorer" Width="1100" Height="720" MinWidth="520" Background="Transparent">
     <!-- 최소 너비보다 좁아지면 캡션 버튼·추가 버튼·스크롤 버튼을 뺀 그룹 줄에 그룹이 설 자리가 없다. -->
     <Window.Resources>
         <ResourceDictionary>
@@ -33,6 +33,20 @@
                         <VirtualizingStackPanel />
                     </ItemsPanelTemplate>
                 </ContextMenu.ItemsPanel>
+            </ContextMenu>
+            <!--
+                열 때마다 새로 만든다. 여는 쪽이 항목의 머리글(글자)을 표시가 든 것으로 바꿔 끼우므로 다시 쓰면 두 번째부터 글자를 읽지 못한다.
+                닫혀 있는 메뉴는 창의 트리 밖이라 실행 중에 바뀐 모드의 색도 받지 못한다.
+            -->
+            <ContextMenu x:Key="ViewMenu" x:Shared="False" Placement="Bottom" MenuItem.Click="OnViewKindClick">
+                <MenuItem Header="아주 큰 아이콘" Tag="{x:Static hosting:ViewKind.ExtraLargeIcons}" />
+                <MenuItem Header="큰 아이콘" Tag="{x:Static hosting:ViewKind.LargeIcons}" />
+                <MenuItem Header="보통 아이콘" Tag="{x:Static hosting:ViewKind.MediumIcons}" />
+                <MenuItem Header="작은 아이콘" Tag="{x:Static hosting:ViewKind.SmallIcons}" />
+                <MenuItem Header="목록" Tag="{x:Static hosting:ViewKind.List}" />
+                <MenuItem Header="자세히" Tag="{x:Static hosting:ViewKind.Details}" />
+                <MenuItem Header="타일" Tag="{x:Static hosting:ViewKind.Tiles}" />
+                <MenuItem Header="내용" Tag="{x:Static hosting:ViewKind.Content}" />
             </ContextMenu>
         </ResourceDictionary>
     </Window.Resources>
@@ -159,16 +173,9 @@
                 </Grid>
                 <!-- 명령 모음의 버튼도 포커스를 받지 않는다. 명령은 뷰의 선택에 걸리고, 누른 뒤의 키 입력이 뷰에 남는다. -->
                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,0,8,6">
-                    <Button x:Name="NewButton" Style="{StaticResource Chrome.CommandButton}" Focusable="False"
-                            AutomationProperties.Name="새로 만들기" ToolTip="새로 만들기" Click="OnNewClick">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="&#xECC8;" FontFamily="Segoe Fluent Icons" VerticalAlignment="Center" Margin="{StaticResource Chrome.LeadingSpacing}" />
-                            <TextBlock Text="새로 만들기" VerticalAlignment="Center" />
-                            <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons" FontSize="8" VerticalAlignment="Center"
-                                       Margin="{StaticResource Chrome.TrailingSpacing}" />
-                        </StackPanel>
-                    </Button>
-                    <Border Width="1" Margin="6" Background="{DynamicResource Border.Subtle}" />
+                    <Button x:Name="NewButton" Style="{StaticResource Chrome.CommandButton}" Content="새로 만들기" Tag="&#xECC8;" Focusable="False"
+                            AutomationProperties.Name="새로 만들기" ToolTip="새로 만들기" Click="OnNewClick" />
+                    <Border Style="{StaticResource Chrome.CommandSeparator}" />
                     <Button x:Name="CutButton" Style="{StaticResource Chrome.IconButton}" Content="&#xE8C6;" Focusable="False"
                             Tag="{x:Static hosting:ViewActions.Cut}" AutomationProperties.Name="잘라내기" ToolTip="잘라내기 (Ctrl+X)" Click="OnCommandClick" />
                     <Button x:Name="CopyButton" Style="{StaticResource Chrome.IconButton}" Content="&#xE8C8;" Focusable="False"
@@ -179,13 +186,20 @@
                             Tag="{x:Static hosting:ViewActions.Rename}" AutomationProperties.Name="이름 바꾸기" ToolTip="이름 바꾸기 (F2)" Click="OnCommandClick" />
                     <Button x:Name="DeleteButton" Style="{StaticResource Chrome.IconButton}" Content="&#xE74D;" Focusable="False"
                             Tag="{x:Static hosting:ViewActions.Delete}" AutomationProperties.Name="삭제" ToolTip="삭제 (Delete)" Click="OnCommandClick" />
+                    <Border Style="{StaticResource Chrome.CommandSeparator}" />
+                    <Button x:Name="SortButton" Style="{StaticResource Chrome.CommandButton}" Content="정렬" Tag="&#xE8CB;" Focusable="False"
+                            AutomationProperties.Name="정렬" ToolTip="정렬" Click="OnSortClick" />
+                    <Button x:Name="ViewButton" Style="{StaticResource Chrome.CommandButton}" Content="보기" Tag="&#xE8A9;" Focusable="False"
+                            AutomationProperties.Name="보기" ToolTip="보기" Click="OnViewClick" />
                 </StackPanel>
                 <DockPanel DockPanel.Dock="Bottom" Margin="12,2,8,2">
                     <!-- 탐색 버튼처럼 포커스를 받지 않는다. 누른 뒤의 키 입력이 뷰에 남는다. -->
                     <ToggleButton x:Name="LargeIconsButton" DockPanel.Dock="Right" Style="{StaticResource Chrome.IconToggle}" Content="&#xF0E2;" Focusable="False"
-                                  AutomationProperties.Name="큰 아이콘" ToolTip="큰 아이콘 (Ctrl+Shift+2)" Click="OnLargeIconsClick" />
+                                  Tag="{x:Static hosting:ViewKind.LargeIcons}" AutomationProperties.Name="큰 아이콘" ToolTip="큰 아이콘 (Ctrl+Shift+2)"
+                                  Click="OnViewKindClick" />
                     <ToggleButton x:Name="DetailsButton" DockPanel.Dock="Right" Style="{StaticResource Chrome.IconToggle}" Content="&#xE8FD;" Focusable="False"
-                                  AutomationProperties.Name="자세히" ToolTip="자세히 (Ctrl+Shift+6)" Click="OnDetailsClick" />
+                                  Tag="{x:Static hosting:ViewKind.Details}" AutomationProperties.Name="자세히" ToolTip="자세히 (Ctrl+Shift+6)"
+                                  Click="OnViewKindClick" />
                     <TextBlock x:Name="Status" VerticalAlignment="Center" Foreground="{DynamicResource Text.Secondary}" />
                     <TextBlock x:Name="SelectionStatus" Margin="16,0" VerticalAlignment="Center" Foreground="{DynamicResource Text.Secondary}"
                                TextTrimming="CharacterEllipsis" />

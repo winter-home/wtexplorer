@@ -6,12 +6,14 @@ using WtExplorer.Interop;
 namespace WtExplorer.Hosting;
 
 // 셸 메뉴의 항목 하나다. Text의 「&」는 셸의 표기 그대로다.
-internal sealed record ShellMenuItem(uint Id, string Text, ImageSource? Icon, bool IsEnabled);
+internal sealed record ShellMenuItem(uint Id, string Text, ImageSource? Icon, bool IsEnabled, bool IsChecked);
 
 // 뷰가 내주는 선택이나 바탕(빈 곳)의 셸 메뉴다. 화면에 띄우지 않고 항목을 읽거나 실행하는 데만 쓴다.
 internal sealed class ShellMenu : IDisposable
 {
     public const string NewFolder = "NewFolder";
+
+    private const string SortAscending = "sortascending";
 
     private const uint FirstId = 1;
     private const uint LastId = 0x7fff;
@@ -71,27 +73,11 @@ internal sealed class ShellMenu : IDisposable
 
     public bool IsOf(object view) => ReferenceEquals(_view, view);
 
-    // 바탕 메뉴에서 「새로 만들기」 하위 메뉴의 항목이다. 구분선은 null이다. 찾지 못하면 비어 있다.
-    public IReadOnlyList<ShellMenuItem?> NewItems()
-    {
-        for (uint at = 0; at < Native.GetMenuItemCount(_handle); at++)
-        {
-            if (Info(_handle, at) is not { SubMenu: not 0 } parent)
-            {
-                continue;
-            }
+    // 바탕 메뉴에서 「새로 만들기」 하위 메뉴의 항목이다.
+    public IReadOnlyList<ShellMenuItem?> NewItems() => ItemsBeside(NewFolder);
 
-            // 하위 메뉴는 열릴 때 채워진다. 띄우지 않으므로 열린 것으로 알려 채운다. 알릴 길이 없는 메뉴는 이미 채워 둔 것을 읽는다.
-            (_menu as IContextMenu2)?.HandleMenuMsg(Native.WM_INITMENUPOPUP, parent.SubMenu, (IntPtr)at);
-            var items = Items(parent.SubMenu);
-            if (items.Exists(item => item is not null && VerbOf(item.Id) == NewFolder))
-            {
-                return items;
-            }
-        }
-
-        return [];
-    }
+    // 바탕 메뉴에서 「정렬 기준」 하위 메뉴의 항목이다. 기준 열에는 동작 이름이 없어 번호로만 시킬 수 있다.
+    public IReadOnlyList<ShellMenuItem?> SortItems() => ItemsBeside(SortAscending);
 
     public void Dispose()
     {
@@ -103,6 +89,28 @@ internal sealed class ShellMenu : IDisposable
         // 메뉴와 뷰가 서로를 붙잡은 채 남지 않게 한다.
         (_menu as IObjectWithSite)?.SetSite(null);
         Marshal.ReleaseComObject(_menu);
+    }
+
+    // 그 동작을 가진 하위 메뉴의 항목이다. 구분선은 null이다. 찾지 못하면 비어 있다.
+    private IReadOnlyList<ShellMenuItem?> ItemsBeside(string verb)
+    {
+        for (uint at = 0; at < Native.GetMenuItemCount(_handle); at++)
+        {
+            if (Info(_handle, at) is not { SubMenu: not 0 } parent)
+            {
+                continue;
+            }
+
+            // 하위 메뉴는 열릴 때 채워진다. 띄우지 않으므로 열린 것으로 알려 채운다. 알릴 길이 없는 메뉴는 이미 채워 둔 것을 읽는다.
+            (_menu as IContextMenu2)?.HandleMenuMsg(Native.WM_INITMENUPOPUP, parent.SubMenu, (IntPtr)at);
+            var items = Items(parent.SubMenu);
+            if (items.Exists(item => item is not null && VerbOf(item.Id) == verb))
+            {
+                return items;
+            }
+        }
+
+        return [];
     }
 
     private void Invoke(IntPtr verb)
@@ -134,7 +142,12 @@ internal sealed class ShellMenu : IDisposable
             }
             else if (info.Id is >= FirstId and <= LastId && Native.GetMenuString(menu, at, text, text.Capacity, Native.MF_BYPOSITION) > 0)
             {
-                items.Add(new ShellMenuItem(info.Id, text.ToString(), ShellIcons.OfMenuBitmap(info.Bitmap), (info.State & Native.MFS_DISABLED) == 0));
+                items.Add(new ShellMenuItem(
+                    info.Id,
+                    text.ToString(),
+                    ShellIcons.OfMenuBitmap(info.Bitmap),
+                    (info.State & Native.MFS_DISABLED) == 0,
+                    (info.State & Native.MFS_CHECKED) != 0));
             }
         }
 

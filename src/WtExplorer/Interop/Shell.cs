@@ -191,7 +191,11 @@ internal static partial class Native
 
     public const uint FWF_NOHEADERINALLVIEWS = 0x01000000;
     public const uint FVM_ICON = 1;
+    public const uint FVM_SMALLICON = 2;
+    public const uint FVM_LIST = 3;
     public const uint FVM_DETAILS = 4;
+    public const uint FVM_TILE = 6;
+    public const uint FVM_CONTENT = 8;
 
     public const uint SVGIO_BACKGROUND = 0;
     public const uint SVGIO_SELECTION = 1;

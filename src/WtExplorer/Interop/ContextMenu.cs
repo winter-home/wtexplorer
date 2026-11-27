@@ -76,6 +76,7 @@ internal static partial class Native
     public const uint MIIM_FTYPE = 0x100;
     public const uint MFT_SEPARATOR = 0x800;
     public const uint MFS_DISABLED = 0x03;
+    public const uint MFS_CHECKED = 0x08;
     public const uint MF_BYPOSITION = 0x400;
 
     [DllImport("user32.dll")]

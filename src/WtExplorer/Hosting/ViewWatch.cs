@@ -18,7 +18,7 @@ internal enum ViewActions
 
 // SelectedBytes는 선택한 것이 모두 크기를 가진 파일일 때만 있다.
 // Actions는 선택한 항목 모두에 할 수 있는 명령이다. 위치에 달린 명령(붙여넣기, 새로 만들기)은 들어 있지 않다.
-internal readonly record struct ViewStatus(int ItemCount, int SelectedCount, long? SelectedBytes, ViewActions Actions, uint Mode, int IconSize);
+internal readonly record struct ViewStatus(int ItemCount, int SelectedCount, long? SelectedBytes, ViewActions Actions, ViewKind? Kind);
 
 internal sealed class ViewWatch : IDisposable
 {
@@ -94,10 +94,14 @@ internal sealed class ViewWatch : IDisposable
             ReadSelection(out bytes, out actions);
         }
 
-        return new ViewStatus(items, selected, bytes, actions, mode, iconSize);
+        return new ViewStatus(items, selected, bytes, actions, ViewKinds.Of(mode, iconSize));
     }
 
-    public void SetMode(uint mode, int iconSize) => _view.SetViewModeAndIconSize(mode, iconSize);
+    public void Show(ViewKind kind)
+    {
+        var (mode, iconSize) = kind.ShellValue();
+        _view.SetViewModeAndIconSize(mode, iconSize);
+    }
 
     // 실패는 셸이 알린다. owner는 셸이 띄우는 창(확인, 진행)의 부모다.
     public void Run(ViewActions action, IntPtr owner)
@@ -113,9 +117,9 @@ internal sealed class ViewWatch : IDisposable
         }
     }
 
-    // 「새로 만들기」 항목을 읽을 바탕 메뉴다. 쓰고 나면 닫아야 한다.
+    // 하위 메뉴(새로 만들기, 정렬 기준)의 항목을 읽을 바탕 메뉴다. 쓰고 나면 닫아야 한다.
     // 셸은 하위 메뉴를 뒤에서 마저 채울 수 있다. 한 번 읽어 옮겨 보이므로 다 채운 것을 달라고 한다.
-    public ShellMenu? OpenNewMenu(IntPtr owner) =>
+    public ShellMenu? OpenMenu(IntPtr owner) =>
         ShellMenu.Open((IShellView)_view, Native.SVGIO_BACKGROUND, Native.CMF_SYNCCASCADEMENU, owner);
 
     public bool Shows(ShellMenu menu) => menu.IsOf(_view);

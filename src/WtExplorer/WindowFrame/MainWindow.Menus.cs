@@ -92,24 +92,8 @@ public partial class MainWindow
             GroupFill.SetColor(dot, color);
             var name = GroupFill.NameOf(color);
 
-            // 지금 색의 표시는 머리글 안에 직접 그린다. 체크할 수 있는 항목으로 만들면 UI 자동화가 토글로 내보내, 토글로 고르면 체크만 바뀌고 색은 바뀌지 않는다.
-            var mark = new TextBlock
-            {
-                Style = (Style)FindResource("Chrome.CheckMark"),
-                Visibility = group.Color == color ? Visibility.Visible : Visibility.Hidden,
-            };
-            var item = GroupMenuItem(
-                new StackPanel { Orientation = Orientation.Horizontal, Children = { mark, dot, new TextBlock { Text = name } } },
-                group,
-                () => _workspace.SetGroupColor(group, color));
-            AutomationProperties.SetName(item, name);
-
-            // 머리글 안의 표시는 화면에만 보인다. 화면을 읽어 주는 도구에는 상태로 알린다.
-            if (group.Color == color)
-            {
-                AutomationProperties.SetItemStatus(item, "현재 색");
-            }
-
+            var item = GroupMenuItem(name, group, () => _workspace.SetGroupColor(group, color));
+            Mark(item, group.Color == color, name, "현재 색", dot, new TextBlock { Text = name });
             colors.Items.Add(item);
         }
 
@@ -146,11 +130,11 @@ public partial class MainWindow
     private MenuItem TabMenuItem(string header, FolderTab tab, Action action, bool isEnabled = true) =>
         Item(header, () => _workspace.Contains(tab), action, isEnabled);
 
-    private MenuItem GroupMenuItem(object header, TabGroup group, Action action, bool isEnabled = true) =>
+    private MenuItem GroupMenuItem(string header, TabGroup group, Action action, bool isEnabled = true) =>
         Item(header, () => _workspace.Contains(group), action, isEnabled);
 
     // 메뉴가 떠 있는 동안에도 모델은 바뀔 수 있다. 없어진 탭·그룹에 대한 연산은 모델이 예외로 거절하므로 실행 직전에 확인한다.
-    private static MenuItem Item(object header, Func<bool> isPresent, Action action, bool isEnabled)
+    private static MenuItem Item(string header, Func<bool> isPresent, Action action, bool isEnabled)
     {
         var item = new MenuItem { Header = header, IsEnabled = isEnabled };
         item.Click += (_, _) =>
@@ -161,6 +145,30 @@ public partial class MainWindow
             }
         };
         return item;
+    }
+
+    // 지금 값을 고르는 메뉴의 항목에 표시 자리를 두고, 지금 값이면 표시한다.
+    // 표시는 머리글 안에 직접 그린다. 체크할 수 있는 항목으로 만들면 UI 자동화가 토글로 내보내, 토글로 고르면 체크만 바뀌고 명령은 실행되지 않는다.
+    // 머리글 안의 표시는 화면에만 보인다. 화면을 읽어 주는 도구에는 이름과 상태로 알린다.
+    private void Mark(MenuItem item, bool isCurrent, string name, string status, params UIElement[] label)
+    {
+        var header = new StackPanel { Orientation = Orientation.Horizontal };
+        header.Children.Add(new TextBlock
+        {
+            Style = (Style)FindResource("Chrome.CheckMark"),
+            Visibility = isCurrent ? Visibility.Visible : Visibility.Hidden,
+        });
+        foreach (var part in label)
+        {
+            header.Children.Add(part);
+        }
+
+        item.Header = header;
+        AutomationProperties.SetName(item, name);
+        if (isCurrent)
+        {
+            AutomationProperties.SetItemStatus(item, status);
+        }
     }
 
     // 메뉴는 머리글의 밑줄을 액세스 키 표시로 읽는다. 사용자가 지은 이름은 밑줄을 겹쳐 써서 그대로 보이게 한다.

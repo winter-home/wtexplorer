@@ -49,15 +49,42 @@ public partial class MainWindow
 
     private void OnNewClick(object sender, RoutedEventArgs e)
     {
-        if (ActiveHost is not { } host || host.OpenNewMenu() is not { } shell)
+        if (ActiveHost is { } host && host.OpenNewMenu() is { } shell && !ShowShellItems(NewButton, host, shell, shell.NewItems()))
         {
-            return;
+            host.Run(ViewActions.Create);
+        }
+    }
+
+    private void OnSortClick(object sender, RoutedEventArgs e)
+    {
+        if (ActiveHost is { } host && host.OpenSortMenu() is { } shell)
+        {
+            ShowShellItems(SortButton, host, shell, shell.SortItems());
+        }
+    }
+
+    private void OnViewClick(object sender, RoutedEventArgs e)
+    {
+        var menu = (ContextMenu)FindResource("ViewMenu");
+        var kind = ActiveHost?.Status?.Kind;
+        foreach (MenuItem item in menu.Items)
+        {
+            var name = (string)item.Header;
+            Mark(item, (ViewKind)item.Tag == kind, name, "현재 보기", new TextBlock { Text = name });
         }
 
-        var menu = new ContextMenu { PlacementTarget = NewButton, Placement = PlacementMode.Bottom };
+        menu.PlacementTarget = ViewButton;
+        menu.IsOpen = true;
+    }
+
+    // 셸 메뉴에서 읽은 항목을 버튼 아래에 띄운다. 띄울 항목이 없으면 셸 메뉴를 닫고 false를 준다.
+    private bool ShowShellItems(Button button, ExplorerHost host, ShellMenu shell, IReadOnlyList<ShellMenuItem?> items)
+    {
+        var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom };
         var iconSize = (double)FindResource("Chrome.IconSize");
         var isChosen = false;
-        foreach (var item in shell.NewItems())
+        var hasCurrent = items.Any(item => item is { IsChecked: true });
+        foreach (var item in items)
         {
             if (item is null)
             {
@@ -67,21 +94,25 @@ public partial class MainWindow
 
             var entry = new MenuItem
             {
-                // 셸은 바로 가기 글자를 「&」로, WPF는 「_」로 적는다.
-                Header = MenuText(item.Text).Replace("&&", "\0").Replace('&', '_').Replace("\0", "&"),
+                Header = Keyed(MenuText(item.Text), "_"),
                 Icon = item.Icon is null ? null : new Image { Source = item.Icon, Width = iconSize, Height = iconSize },
                 IsEnabled = item.IsEnabled,
             };
+            if (hasCurrent)
+            {
+                Mark(entry, item.IsChecked, Keyed(item.Text, ""), "현재 값", new AccessText { Text = (string)entry.Header });
+            }
+
             entry.Click += (_, _) =>
             {
-                // 셸이 만드는 도중에 창을 띄우면(권한 확인 등) 그동안에도 이 스레드의 예약된 일이 돈다. 셸 메뉴는 만들기가 끝난 뒤에 닫는다.
+                // 셸이 실행하는 도중에 창을 띄우면(권한 확인 등) 그동안에도 이 스레드의 예약된 일이 돈다. 셸 메뉴는 실행이 끝난 뒤에 닫는다.
                 isChosen = true;
                 try
                 {
-                    // 그 사이 보이는 탭이 바뀌었으면 만들지 않는다. 가려진 탭의 폴더에 만들게 된다.
+                    // 그 사이 보이는 탭이 바뀌었으면 하지 않는다. 가려진 탭의 폴더에 걸린다.
                     if (host == ActiveHost)
                     {
-                        host.Create(shell, item);
+                        host.Run(shell, item);
                     }
                 }
                 finally
@@ -95,8 +126,7 @@ public partial class MainWindow
         if (menu.Items.Count == 0)
         {
             shell.Dispose();
-            host.Run(ViewActions.Create);
-            return;
+            return false;
         }
 
         // 항목의 Click은 메뉴가 닫힌 뒤에 온다. 고르지 않고 닫은 메뉴만 여기서 닫는다.
@@ -108,5 +138,9 @@ public partial class MainWindow
             }
         });
         menu.IsOpen = true;
+        return true;
     }
+
+    // 셸은 바로 가기 글자를 「&」로, WPF는 「_」로 적는다. 「&&」는 글자 「&」다.
+    private static string Keyed(string shellText, string key) => shellText.Replace("&&", "\0").Replace("&", key).Replace("\0", "&");
 }

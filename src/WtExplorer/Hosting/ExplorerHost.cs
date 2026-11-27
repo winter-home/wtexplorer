@@ -81,7 +81,7 @@ internal sealed class ExplorerHost : HwndHost
         }
     }
 
-    public void SetViewMode(uint mode, int iconSize) => _watch?.SetMode(mode, iconSize);
+    public void Show(ViewKind kind) => _watch?.Show(kind);
 
     // 지금 할 수 있는 편집 명령이다. 붙여넣기는 위치가 받을 수 있는지만 본다. 붙여넣을 것이 있는지는 여기서 모른다.
     public ViewActions Actions => Status is { } status ? status.Actions | _placeActions : ViewActions.None;
@@ -104,10 +104,13 @@ internal sealed class ExplorerHost : HwndHost
 
     // 셸의 「새로 만들기」 항목을 읽을 메뉴다. 만들 수 없는 위치이면 null이다. 쓰고 나면 닫아야 한다.
     public ShellMenu? OpenNewMenu() =>
-        Actions.HasFlag(ViewActions.Create) ? _watch?.OpenNewMenu(_hwnd) : null;
+        Actions.HasFlag(ViewActions.Create) ? _watch?.OpenMenu(_hwnd) : null;
 
-    // 그 메뉴에서 고른 항목을 만든다. 메뉴를 연 뒤 뷰가 바뀌었으면 만들지 않는다. 그 메뉴는 앞 뷰의 것이라 앞 폴더에 만든다.
-    public void Create(ShellMenu menu, ShellMenuItem item)
+    // 셸의 「정렬 기준」 항목을 읽을 메뉴다. 쓰고 나면 닫아야 한다.
+    public ShellMenu? OpenSortMenu() => _watch?.OpenMenu(_hwnd);
+
+    // 그 메뉴에서 고른 항목을 실행한다. 메뉴를 연 뒤 뷰가 바뀌었으면 하지 않는다. 그 메뉴는 앞 뷰의 것이라 앞 폴더에 걸린다.
+    public void Run(ShellMenu menu, ShellMenuItem item)
     {
         if (_watch is { } watch && watch.Shows(menu))
         {
@@ -251,7 +254,7 @@ internal sealed class ExplorerHost : HwndHost
 
         var rect = new RECT();
         // 열 머리글은 탐색기처럼 자세히 보기에서만 보인다. 이 표시가 없으면 내장 뷰는 아이콘 보기에도 머리글을 둔다.
-        var settings = new FOLDERSETTINGS { ViewMode = Native.FVM_DETAILS, Flags = Native.FWF_NOHEADERINALLVIEWS };
+        var settings = new FOLDERSETTINGS { ViewMode = ViewKind.Details.ShellValue().Mode, Flags = Native.FWF_NOHEADERINALLVIEWS };
         _browser.Initialize(_hwnd, ref rect, ref settings);
         _browser.Advise(_sink, out _cookie);
         // 탐색은 메시지를 펌프하는데, 이 메서드는 WPF 레이아웃 도중(디스패처 일시 중단 상태)에 불려 예외가 난다.
