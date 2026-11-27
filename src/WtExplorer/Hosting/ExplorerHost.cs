@@ -73,10 +73,10 @@ internal sealed class ExplorerHost : HwndHost
     // 뷰가 그 폴더를 보이고 있는지다. 다른 곳으로 가는 중이면 가는 곳으로 답한다. 그 폴더에서 검색한 결과를 보는 중이면 아니다.
     public bool IsAt(byte[] idList) => (_pending ?? (_search is null ? _location : null)) is { } place && Native.ILIsEqual(place, idList);
 
-    // 그 위치로 떠나기 시작했다.
-    public event Action<byte[]>? Leaving;
+    // 다른 곳으로 떠나기 시작했다. Browse로 시킨 탐색은 시키는 때에, 그 밖의 탐색(뷰 안에서 시작한 것, 일반 폴더의 위로 가기)은 셸이 알리는 때에 알린다.
+    public event Action? Leaving;
 
-    // 시작한 탐색이 실패했다.
+    // 탐색을 시작하지 못했거나 시작한 탐색이 실패했다.
     public event Action? Failed;
 
     public bool CanGoBack => _history.CanGoBack;
@@ -240,10 +240,13 @@ internal sealed class ExplorerHost : HwndHost
             return false;
         }
 
-        // 가는 곳은 시키기 전에 적는다. 셸의 시작 알림이 늦으면 그때까지 IsAt이 떠나는 폴더로 답한다.
-        // 시작하지 못했으면 되돌린다. 실패 알림 없이 돌아오면 가지 않는 곳이 가는 곳으로 남는다.
+        // 가는 곳은 시키기 전에 적고 알린다. 셸의 시작 알림은 호출이 돌아온 뒤에 온다(뷰의 첫 탐색만 호출 안에서 온다).
+        // 그때까지 IsAt이 떠나는 폴더로 답하고, 그때 알리면 그 사이에 처리된 입력과 순서가 어긋난다.
+        // 시작하지 못했으면 되돌리고 알린다. 실패 알림 없이 돌아오면 가지 않는 곳이 가는 곳으로 남고, 떠난다고 들은 쪽은 떠나지 않은 것을 모른다.
+        // 그 알림은 셸이 알린 실패처럼 넘겨서 한다. 부른 쪽이 이력과 검색 목록을 되돌린 뒤에 받게 한다.
         var pending = _pending;
         _pending = location;
+        Leaving?.Invoke();
         var target = GCHandle.Alloc(location, GCHandleType.Pinned);
         try
         {
@@ -253,6 +256,7 @@ internal sealed class ExplorerHost : HwndHost
             }
 
             _pending = pending;
+            Dispatcher.BeginInvoke(() => Failed?.Invoke());
             return false;
         }
         finally
@@ -440,8 +444,14 @@ internal sealed class ExplorerHost : HwndHost
         {
             var pending = new byte[Native.ILGetSize(pidlFolder)];
             Marshal.Copy(pidlFolder, pending, 0, pending.Length);
-            owner._pending = pending;
-            owner.Dispatcher.BeginInvoke(() => owner.Leaving?.Invoke(pending));
+
+            // Browse로 시킨 탐색은 시킬 때 적고 알렸다. 그 밖의 탐색만 여기서 적고 알린다.
+            if (owner._pending is not { } asked || !Native.ILIsEqual(asked, pending))
+            {
+                owner._pending = pending;
+                owner.Dispatcher.BeginInvoke(() => owner.Leaving?.Invoke());
+            }
+
             return 0;
         }
 

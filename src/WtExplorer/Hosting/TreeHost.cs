@@ -10,6 +10,12 @@ namespace WtExplorer.Hosting;
 // 탐색 창이다. 탐색기의 탐색 창이 쓰는 트리 컨트롤을 내장한다. 항목의 구성과 갱신은 그 컨트롤이 한다.
 internal sealed class TreeHost : HwndHost
 {
+    // 선택이 일으킨 넣기가 이만큼(ms) 끊기면 끝난 것으로 본다. 트리는 넣기가 끝났다고 알리지 않는다.
+    private const int RevealQuiet = 2000;
+
+    // 넣기가 끊기지 않아도 선택을 옮기고 이만큼(ms)이 지나면 끝난 것으로 본다. 다른 프로그램이 펼쳐 둔 폴더에 항목을 계속 만들면 넣기가 끊기지 않는다.
+    private const int RevealLimit = 10000;
+
     // 뷰의 자세히 보기에서 한 줄의 높이다. 탐색기는 탐색 창의 줄도 그만큼 높이는데, 그 일은 컨트롤이 아니라 탐색기의 창이 한다.
     private const double RowHeight = 28;
 
@@ -31,13 +37,18 @@ internal sealed class TreeHost : HwndHost
     // 그 선택이 나타내는 폴더다. 즐겨찾기로 고정한 항목이면 가리키는 폴더이고, 그 폴더를 찾지 못했으면 없다.
     private byte[]? _place;
 
-    // 고른 것을 알려 보이는 탭이 떠나기 시작한 폴더다. 탭이 그리로 떠난다고 알려 오면 트리에서 고른 이동이다(Leave).
-    // _place로 가리지 않는다. 검색 결과를 보는 탭에서는 _place가 검색한 폴더라, 그리로 돌아가는 뒤로 가기도 _place로 가는 이동이다.
-    private byte[]? _chosen;
+    // 프로그램이 옮긴 선택을 보이는 자리에 두는 때의 끝이다(Environment.TickCount64). 트리는 선택할 항목까지의 경로만 먼저 넣어 선택하고 각 단계의 나머지 항목을 뒤늦게 넣는다.
+    // 그 넣기가 트리의 자리 맞추기보다 늦으면 선택이 그 뒤에 들어온 줄 수만큼 아래로 밀려 화면 밖에 남는다.
+    // 넣기가 이어지는 동안 늘리고, 사용자가 트리를 만지거나(누름, 굴림, 키) 프로그램이 시키지 않은 펼침이 오면 끝낸다.
+    // 끝난 뒤에 들어오는 항목(파일 시스템의 변화, 끌어 온 것이 머물러 펼쳐진 폴더)은 사용자가 보던 자리를 옮기지 않는다.
+    private long _revealsUntil;
+    private long _revealsNoLaterThan;
+    private bool _isRevealQueued;
+    private bool _isSelecting;
+    private bool _awaitsPlace;
 
     // 사용자가 트리에서 고른 위치(누름, 키보드로 옮긴 선택)와 그 위치를 열 때 가는 폴더다. 폴더를 찾지 못했으면 null이다.
-    // 받는 쪽은 보이는 탭이 그리로 떠나기 시작했는지를 돌려준다.
-    public event Func<ShellLocation, byte[]?, bool>? Chosen;
+    public event Action<ShellLocation, byte[]?>? Chosen;
 
     // 새 탭으로 열라고 누른 위치(가운데 버튼, Ctrl+누름)와 가는 폴더다.
     public event Action<ShellLocation, byte[]?>? Opened;
@@ -58,25 +69,49 @@ internal sealed class TreeHost : HwndHost
     // 사용자가 옮기고 아직 알려지지 않은 선택은 앞 탭에서 고른 것이라 버린다. 두면 그 알림이 새로 보이는 탭을 옮긴다.
     public void Show(byte[]? place)
     {
-        _chosen = null;
         Settle(place, keepsUnnoticed: false);
+
+        // 위치를 아직 모르는 탭이면 첫 위치를 받을 때 한다.
+        _awaitsPlace = place is null;
+        if (place is not null)
+        {
+            Reshow(place);
+        }
     }
 
     // 보이는 탭의 위치가 바뀌었다. 사용자가 옮기고 아직 알려지지 않은 선택이 있으면 그것을 둔다. 곧 그 선택으로 탭이 이동한다.
-    public void Follow(byte[] place) => Settle(place, keepsUnnoticed: true);
-
-    // 보이는 탭이 place로 떠나기 시작했다. 사용자가 옮기고 아직 알려지지 않은 선택은 그보다 앞선 조작이라 버린다.
-    // 두면 그 알림이 뒤에 한 이동(뒤로 가기 등)을 되돌린다.
-    // 트리에서 고른 이동이면 둔다. 그 선택은 이동을 시킨 뒤에 옮긴 것이다.
-    public void Leave(byte[] place)
+    public void Follow(byte[] place)
     {
-        var isChosen = IsSame(_chosen, place);
-        _chosen = null;
-        if (!isChosen)
+        Settle(place, keepsUnnoticed: true);
+        if (_awaitsPlace)
         {
-            Settle(null, keepsUnnoticed: false);
+            _awaitsPlace = false;
+            Reshow(place);
         }
     }
+
+    // 탭을 바꿔 온 폴더다. 선택이 이미 그 폴더를 나타내 옮기지 않았어도 보이는 자리에 두고, 이어지는 넣기도 다시 기다린다.
+    // 같은 폴더를 보이던 앞 탭에서 사용자가 굴려 두었거나, 그 굴림이 넣기가 끝나기 전이었을 수 있다.
+    private void Reshow(byte[] place)
+    {
+        if (IsSame(_place, place))
+        {
+            Arm();
+            ShowSelection();
+        }
+    }
+
+    private void Arm()
+    {
+        var now = Environment.TickCount64;
+        _revealsUntil = now + RevealQuiet;
+        _revealsNoLaterThan = now + RevealLimit;
+    }
+
+    // 보이는 탭이 다른 곳으로 떠나기 시작했다. 사용자가 옮기고 아직 알려지지 않은 선택은 그보다 앞선 조작이라 버린다.
+    // 두면 그 알림이 뒤에 한 이동(뒤로 가기 등)을 되돌린다.
+    // 트리에서 고른 이동이면 버릴 것이 없다. 그 이동을 시키는 호출 안에서 알려 오고, 고른 선택은 그 전에 받아들였다.
+    public void Leave() => Settle(null, keepsUnnoticed: false);
 
     private void Settle(byte[]? place, bool keepsUnnoticed)
     {
@@ -99,10 +134,65 @@ internal sealed class TreeHost : HwndHost
 
         // 선택이 이미 그 폴더를 나타내면 둔다. 고정한 항목을 골라 간 폴더는 트리의 다른 자리(내 PC 아래)에도 있어, 옮기면 선택이 고른 항목을 떠난다.
         // 트리에 나오지 않는 위치면 선택은 앞서의 자리에 남는다.
-        if (place is not null && !IsSame(_place, place) && Select(place))
+        if (place is null || IsSame(_place, place))
+        {
+            return;
+        }
+
+        // 넣기는 선택하는 호출 안에서도 온다. 그 호출이 오래 걸려도(느린 폴더) 뒤의 넣기를 기다리게, 선택한 뒤에 다시 연다.
+        Arm();
+        if (Select(place))
         {
             _settled = Selected();
             _place = place;
+            Arm();
+        }
+        else
+        {
+            _revealsUntil = 0;
+        }
+    }
+
+    private void Reveal()
+    {
+        _isRevealQueued = false;
+
+        // 때가 지났는지는 보지 않는다. 때 안에 들어온 항목의 몫이고, 기기가 바쁘면 여기까지 오는 데 그보다 오래 걸린다.
+        if (_revealsUntil != 0)
+        {
+            ShowSelection();
+        }
+    }
+
+    private void ShowSelection()
+    {
+        var iid = typeof(IShellItem2).GUID;
+        if (_tree is null || _settled is null || Native.SHCreateItemFromIDList(_settled, ref iid, out var item) != 0 || item is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _tree.EnsureItemVisible(item);
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(item);
+        }
+    }
+
+    // 마우스 버튼과 휠(WM_LBUTTONDOWN부터 WM_MOUSEHWHEEL까지), 스크롤 막대를 누름, 키다.
+    // WPF의 키 처리보다 먼저 본다(ThreadFilterMessage). 뒤에 보면 트리에 포커스를 두고 누른 창 단축키(탭 전환)가 연 때를 그 키가 끝낸다.
+    private void WatchTouch(ref MSG msg, ref bool handled)
+    {
+        if (_list != IntPtr.Zero && msg.hwnd == _list
+            && msg.message is Native.WM_KEYDOWN or Native.WM_NCLBUTTONDOWN or (>= Native.WM_LBUTTONDOWN and <= Native.WM_MOUSEHWHEEL))
+        {
+            _revealsUntil = 0;
+
+            // 탭의 첫 위치를 기다리는 사이에 굴린 자리도 둔다.
+            _awaitsPlace = false;
         }
     }
 
@@ -115,12 +205,14 @@ internal sealed class TreeHost : HwndHost
             return false;
         }
 
+        _isSelecting = true;
         try
         {
             return _tree.SetItemState(item, Native.NSTCIS_SELECTED, Native.NSTCIS_SELECTED) == 0;
         }
         finally
         {
+            _isSelecting = false;
             Marshal.ReleaseComObject(item);
         }
     }
@@ -178,7 +270,7 @@ internal sealed class TreeHost : HwndHost
         var target = ShellPath.Target(location);
         _settled = selected;
         _place = target;
-        _chosen = Chosen?.Invoke(location, target) == true ? target : null;
+        Chosen?.Invoke(location, target);
     }
 
     private void Unmark()
@@ -235,6 +327,7 @@ internal sealed class TreeHost : HwndHost
         ApplyMode();
         FitRows();
         _tree.TreeAdvise(new Sink(this), out _cookie);
+        ComponentDispatcher.ThreadFilterMessage += WatchTouch;
 
         // 뿌리를 넣으면 트리가 그 아래를 열거한다. 열거가 메시지를 펌프하면, 이 메서드는 WPF 레이아웃 도중(디스패처 일시 중단 상태)에 불려 예외가 난다.
         Dispatcher.BeginInvoke(() =>
@@ -288,6 +381,7 @@ internal sealed class TreeHost : HwndHost
     protected override void DestroyWindowCore(HandleRef hwnd)
     {
         // 알림을 먼저 끊는다. 창이 없어지는 동안 오는 알림이 닫히는 창에 닿지 않는다.
+        ComponentDispatcher.ThreadFilterMessage -= WatchTouch;
         _tree?.TreeUnadvise(_cookie);
         Native.DestroyWindow(hwnd.Handle);
         if (_tree is not null)
@@ -390,7 +484,15 @@ internal sealed class TreeHost : HwndHost
             return NotHandled;
         }
 
-        public int OnBeforeExpand(IntPtr item) => Done;
+        public int OnBeforeExpand(IntPtr item)
+        {
+            if (!owner._isSelecting)
+            {
+                owner._revealsUntil = 0;
+            }
+
+            return Done;
+        }
 
         public int OnAfterExpand(IntPtr item) => Done;
 
@@ -402,7 +504,23 @@ internal sealed class TreeHost : HwndHost
 
         public int OnBeforeItemDelete(IntPtr item) => NotImplemented;
 
-        public int OnItemAdded(IntPtr item, int isRoot) => NotImplemented;
+        public int OnItemAdded(IntPtr item, int isRoot)
+        {
+            var now = Environment.TickCount64;
+            if (now <= owner._revealsUntil)
+            {
+                owner._revealsUntil = Math.Min(now + RevealQuiet, owner._revealsNoLaterThan);
+
+                // 한꺼번에 들어오는 항목마다 옮기지 않고, 들어온 것을 처리한 뒤 한 번 옮긴다.
+                if (!owner._isRevealQueued)
+                {
+                    owner._isRevealQueued = true;
+                    owner.Dispatcher.BeginInvoke(owner.Reveal);
+                }
+            }
+
+            return NotImplemented;
+        }
 
         public int OnItemDeleted(IntPtr item, int isRoot) => NotImplemented;
 

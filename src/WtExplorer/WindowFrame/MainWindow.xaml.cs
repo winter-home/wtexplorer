@@ -208,16 +208,17 @@ public partial class MainWindow : Window
                 }
             }
         };
-        host.Leaving += place =>
+        host.Leaving += () =>
         {
             if (host == ActiveHost)
             {
-                Tree.Leave(place);
+                Tree.Leave();
             }
         };
         host.Failed += () =>
         {
-            // 트리에서 고른 곳으로 가지 못했으면 선택이 그 항목에 남아 있다.
+            // 떠난다고 들은 탐색 창이 떠나지 않은 것을 알게 한다. 트리에서 고른 곳으로 가지 못했으면 선택이 그 항목에 남아 있고,
+            // 다른 탐색이었으면 떠날 때 받아들인(알려지지 않았던) 선택이 남아 있다.
             if (host == ActiveHost)
             {
                 FollowTree();

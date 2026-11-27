@@ -19,7 +19,7 @@ internal interface INameSpaceTreeControl2
     [PreserveSig] int GetSelectedItems(out IShellItemArray? items);
     void GetItemCustomState();
     void SetItemCustomState();
-    void EnsureItemVisible();
+    [PreserveSig] int EnsureItemVisible(IShellItem2 item);
     void SetTheme();
     void GetNextItem();
     void HitTest();

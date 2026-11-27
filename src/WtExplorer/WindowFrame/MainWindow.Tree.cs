@@ -12,20 +12,17 @@ public partial class MainWindow
     }
 
     // 포커스는 트리에 둔다. 화살표 키로 선택을 이어 옮길 수 있어야 한다.
-    private bool OnTreeChosen(ShellLocation location, byte[]? target)
+    private void OnTreeChosen(ShellLocation location, byte[]? target)
     {
-        if (ActiveHost is not { } host || (target is not null && host.IsAt(target)))
+        if (ActiveHost is not { } host)
         {
-            return false;
+            return;
         }
 
-        if (target is not null && host.Navigate(new ShellLocation(location.Name, target)))
+        if (target is null || !(host.IsAt(target) || host.Navigate(new ShellLocation(location.Name, target))))
         {
-            return true;
+            TellTreeFailure(location);
         }
-
-        TellTreeFailure(location);
-        return false;
     }
 
     private void OnTreeOpened(ShellLocation location, byte[]? target)
