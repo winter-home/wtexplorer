@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using WtExplorer.Hosting;
 using WtExplorer.Interop;
 
 namespace WtExplorer.WindowFrame;
@@ -68,6 +69,14 @@ public partial class MainWindow
                 if (!isRepeat)
                 {
                     _workspace.ReopenClosedTab();
+                }
+
+                return true;
+            // 내장 뷰는 새 폴더 단축키를 받지 않는다. 탐색기에서는 창이 받는다.
+            case (ControlShift, Key.N):
+                if (!isRepeat)
+                {
+                    ActiveHost?.Run(ViewActions.Create);
                 }
 
                 return true;

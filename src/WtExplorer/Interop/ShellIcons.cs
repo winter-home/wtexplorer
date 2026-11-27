@@ -25,6 +25,38 @@ internal static class ShellIcons
         return Native.SHGetStockIconInfo(Native.SIID_FOLDER, Native.SHGSI_ICON | Native.SHGSI_SMALLICON, ref info) == 0 ? Take(info.Icon) : null;
     }
 
+    // 셸 메뉴 항목의 비트맵이다. 메뉴의 것이라 없애지 않는다. 비트맵이 아닌 표시 값이면 null이다.
+    public static ImageSource? OfMenuBitmap(IntPtr bitmap)
+    {
+        // 작은 값과 -1은 비트맵이 아니라 시스템이 그리는 표시를 가리키는 번호다.
+        if ((long)bitmap is >= -1 and <= 11)
+        {
+            return null;
+        }
+
+        try
+        {
+            var source = Imaging.CreateBitmapSourceFromHBitmap(bitmap, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            if (source.Format != PixelFormats.Bgr32)
+            {
+                source.Freeze();
+                return source;
+            }
+
+            // 셸은 알파가 든 32비트 비트맵을 주는데 위 호출은 알파가 없는 형식으로 읽는다. 같은 바이트를 알파가 있는 형식으로 다시 읽는다.
+            var stride = source.PixelWidth * 4;
+            var pixels = new byte[stride * source.PixelHeight];
+            source.CopyPixels(pixels, stride, 0);
+            var image = BitmapSource.Create(source.PixelWidth, source.PixelHeight, 96, 96, PixelFormats.Pbgra32, null, pixels, stride);
+            image.Freeze();
+            return image;
+        }
+        catch (Exception e) when (e is COMException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
     // 셸이 준 아이콘은 사본이라 받은 쪽이 없애야 한다.
     private static ImageSource Take(IntPtr icon)
     {

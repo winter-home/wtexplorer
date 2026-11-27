@@ -47,6 +47,11 @@ internal interface IFolderView2
     void InvokeVerbOnSelection();
     [PreserveSig] int SetViewModeAndIconSize(uint mode, int iconSize);
     [PreserveSig] int GetViewModeAndIconSize(out uint mode, out int iconSize);
+    void SetGroupSubsetCount();
+    void GetGroupSubsetCount();
+    void SetRedraw();
+    void IsMoveInSameFolder();
+    [PreserveSig] int DoRename();
 }
 
 [ComImport, Guid("b63ea76d-1f85-456f-a19c-48159efa858b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -55,7 +60,9 @@ internal interface IShellItemArray
     void BindToHandler();
     void GetPropertyStore();
     void GetPropertyDescriptionList();
-    void GetAttributes();
+
+    // 물은 속성 가운데 모든 항목에 있는 것만 낸다(how가 SIATTRIBFLAGS_AND일 때). 일부만 있으면 결과는 1(S_FALSE)이다.
+    [PreserveSig] int GetAttributes(int how, uint mask, out uint attributes);
     [PreserveSig] int GetCount(out uint count);
 
     // 내주는 것은 IShellItem이다. 셸 확장의 항목은 IShellItem2를 구현하지 않을 수 있어 받는 쪽에서 가려 쓴다.
@@ -84,4 +91,31 @@ internal interface IShellItem2
     void GetString();
     void GetUInt32();
     [PreserveSig] int GetUInt64(ref PROPERTYKEY key, out ulong value);
+}
+
+internal static partial class Native
+{
+    public const int SIATTRIBFLAGS_AND = 1;
+
+    [DllImport("shell32.dll")]
+    private static extern int SHCreateItemFromIDList(byte[] pidl, ref Guid riid, out IShellItem2? item);
+
+    // 물은 속성 가운데 그 위치에 있는 것이다. 위치를 열 수 없으면 없는 것으로 본다.
+    public static uint AttributesOf(byte[] pidl, uint mask)
+    {
+        var iid = typeof(IShellItem2).GUID;
+        if (SHCreateItemFromIDList(pidl, ref iid, out var item) != 0 || item is null)
+        {
+            return 0;
+        }
+
+        try
+        {
+            return item.GetAttributes(mask, out var attributes) >= 0 ? attributes & mask : 0;
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(item);
+        }
+    }
 }

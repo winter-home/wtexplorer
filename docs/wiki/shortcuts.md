@@ -13,6 +13,7 @@
 | Backspace | 뒤로 (파일 목록에 포커스가 있을 때) |
 | Alt+↑ | 상위 폴더 |
 | F5 | 새로 고침 |
+| Ctrl+Shift+N | 새 폴더 |
 | Alt+D, Ctrl+L | 주소 칸에서 경로 입력 |
 | Ctrl+E, Ctrl+F, F3 | 검색 칸에서 검색어 입력 |
 

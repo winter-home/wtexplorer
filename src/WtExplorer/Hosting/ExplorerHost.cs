@@ -29,6 +29,7 @@ internal sealed class ExplorerHost : HwndHost
     private uint _cookie;
     private bool _isFirstViewFitted;
     private ViewWatch? _watch;
+    private ViewActions _placeActions;
     private ViewStatus? _status;
     private bool _isStatusStale;
     private bool _isStatusQueued;
@@ -81,6 +82,39 @@ internal sealed class ExplorerHost : HwndHost
     }
 
     public void SetViewMode(uint mode, int iconSize) => _watch?.SetMode(mode, iconSize);
+
+    // 지금 할 수 있는 편집 명령이다. 붙여넣기는 위치가 받을 수 있는지만 본다. 붙여넣을 것이 있는지는 여기서 모른다.
+    public ViewActions Actions => Status is { } status ? status.Actions | _placeActions : ViewActions.None;
+
+    public void Run(ViewActions action)
+    {
+        if (_watch is not { } watch || !Actions.HasFlag(action))
+        {
+            return;
+        }
+
+        // 이름을 고치는 칸은 뷰 안에 생긴다. 포커스가 틀에 있으면(주소 칸, 방금 닫힌 메뉴) 뷰로 옮겨야 그 칸이 입력을 받는다. Create도 같다.
+        if (action is ViewActions.Rename or ViewActions.Create)
+        {
+            FocusView();
+        }
+
+        watch.Run(action, _hwnd);
+    }
+
+    // 셸의 「새로 만들기」 항목을 읽을 메뉴다. 만들 수 없는 위치이면 null이다. 쓰고 나면 닫아야 한다.
+    public ShellMenu? OpenNewMenu() =>
+        Actions.HasFlag(ViewActions.Create) ? _watch?.OpenNewMenu(_hwnd) : null;
+
+    // 그 메뉴에서 고른 항목을 만든다. 메뉴를 연 뒤 뷰가 바뀌었으면 만들지 않는다. 그 메뉴는 앞 뷰의 것이라 앞 폴더에 만든다.
+    public void Create(ShellMenu menu, ShellMenuItem item)
+    {
+        if (_watch is { } watch && watch.Shows(menu))
+        {
+            FocusView();
+            menu.Invoke(item);
+        }
+    }
 
     public void SetDark(bool dark)
     {
@@ -336,6 +370,16 @@ internal sealed class ExplorerHost : HwndHost
         }, IntPtr.Zero);
     }
 
+    // 파일 시스템의 폴더이면 새로 만들기가, 그 가운데 받을 수 있는 위치이면 붙여넣기가 된다.
+    // 압축 파일은 폴더로 열려 붙여넣기는 받지만 그 안에 새로 만들 수는 없다. 내 PC는 받는 위치로 나오지만 파일 시스템이 아니다.
+    private static ViewActions PlaceActions(byte[] location)
+    {
+        const uint Folder = Native.SFGAO_FILESYSTEM | Native.SFGAO_FOLDER;
+        var kinds = Native.AttributesOf(location, Folder | Native.SFGAO_DROPTARGET | Native.SFGAO_STREAM);
+        return (kinds & Folder) != Folder ? ViewActions.None
+            : ((kinds & Native.SFGAO_DROPTARGET) != 0 ? ViewActions.Paste : 0) | ((kinds & Native.SFGAO_STREAM) == 0 ? ViewActions.Create : 0);
+    }
+
     // 폴더(Origin)와 그 아래에서 글자(Query)로 찾은 검색이다. Results는 그 결과를 보이는 검색 폴더다.
     private sealed record FolderSearch(string Query, byte[] Origin, byte[] Results);
 
@@ -363,6 +407,8 @@ internal sealed class ExplorerHost : HwndHost
             Marshal.Copy(pidlFolder, location, 0, location.Length);
             owner._history.Arrive(location);
             owner._location = location;
+            owner._placeActions = PlaceActions(location);
+            owner.QueueStatus();
             var search = owner._searches.Find(search => Native.ILIsEqual(search.Results, location));
             owner._search = search;
 

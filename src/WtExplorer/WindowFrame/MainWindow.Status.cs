@@ -20,6 +20,7 @@ public partial class MainWindow
         DetailsButton.IsEnabled = LargeIconsButton.IsEnabled = status is not null;
         DetailsButton.IsChecked = status is { Mode: Native.FVM_DETAILS };
         LargeIconsButton.IsChecked = status is { Mode: Native.FVM_ICON, IconSize: LargeIconSize };
+        ShowCommands();
     }
 
     private void OnDetailsClick(object sender, RoutedEventArgs e) => SetViewMode(Native.FVM_DETAILS, DetailsIconSize);

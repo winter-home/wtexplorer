@@ -171,7 +171,7 @@ internal struct SYSTEMTIME
     public ushort Year, Month, DayOfWeek, Day, Hour, Minute, Second, Milliseconds;
 }
 
-internal static class Native
+internal static partial class Native
 {
     public static readonly Guid CLSID_ExplorerBrowser = new("71f96385-ddd6-48d3-a0c1-ae06e8b055fb");
     public static readonly Guid CLSID_QueryParserManager = new("5088b39a-29b4-4d9d-8245-4ee289222f66");
@@ -220,7 +220,13 @@ internal static class Native
     private const uint SHCONTF_INCLUDEHIDDEN = 0x80;
     private const uint SHCONTF_INCLUDESUPERHIDDEN = 0x10000;
     public const uint AllHiddenItemFlags = SHCONTF_INCLUDEHIDDEN | SHCONTF_INCLUDESUPERHIDDEN;
+    public const uint SFGAO_CANCOPY = 0x1;
+    public const uint SFGAO_CANMOVE = 0x2;
+    public const uint SFGAO_CANRENAME = 0x10;
+    public const uint SFGAO_CANDELETE = 0x20;
+    public const uint SFGAO_DROPTARGET = 0x100;
     public const uint SFGAO_STREAM = 0x00400000;
+    public const uint SFGAO_FILESYSTEM = 0x40000000;
     public const uint SFGAO_FOLDER = 0x20000000;
 
     public const uint SIGDN_NORMALDISPLAY = 0x00000000;

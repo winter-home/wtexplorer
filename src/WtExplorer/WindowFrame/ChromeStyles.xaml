@@ -57,6 +57,13 @@
         </Style.Triggers>
     </Style>
 
+    <!-- 명령 모음에서 글자를 보이는 버튼이다. 메뉴를 띄우므로 글리프의 글꼴은 내용에 준다(Chrome.CrumbArrow의 설명). -->
+    <Style x:Key="Chrome.CommandButton" TargetType="Button" BasedOn="{StaticResource Chrome.FlatButton}">
+        <Setter Property="Height" Value="{StaticResource Chrome.ButtonSize}" />
+        <Setter Property="Padding" Value="{StaticResource Chrome.ItemPadding}" />
+        <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
+    </Style>
+
     <!-- 주소 줄의 경로 단계다. 탐색 버튼처럼 포커스를 받지 않는다. -->
     <Style x:Key="Chrome.CrumbButton" TargetType="Button" BasedOn="{StaticResource Chrome.FlatButton}">
         <Setter Property="Height" Value="{StaticResource Chrome.CrumbHeight}" />

@@ -3,14 +3,38 @@ using WtExplorer.Interop;
 
 namespace WtExplorer.Hosting;
 
+// 뷰에 시킬 수 있는 편집 명령이다. 지금 할 수 있는 것을 알릴 때는 묶어서 쓴다.
+[Flags]
+internal enum ViewActions
+{
+    None = 0,
+    Cut = 1,
+    Copy = 2,
+    Rename = 4,
+    Delete = 8,
+    Paste = 16,
+    Create = 32,
+}
+
 // SelectedBytes는 선택한 것이 모두 크기를 가진 파일일 때만 있다.
-internal readonly record struct ViewStatus(int ItemCount, int SelectedCount, long? SelectedBytes, uint Mode, int IconSize);
+// Actions는 선택한 항목 모두에 할 수 있는 명령이다. 위치에 달린 명령(붙여넣기, 새로 만들기)은 들어 있지 않다.
+internal readonly record struct ViewStatus(int ItemCount, int SelectedCount, long? SelectedBytes, ViewActions Actions, uint Mode, int IconSize);
 
 internal sealed class ViewWatch : IDisposable
 {
     // 뷰가 내는 알림(DShellFolderViewEvents) 가운데 선택, 열거 끝, 보기 모드, 내용, 아이콘 크기, 선택한 항목 자체가 바뀐 것이다.
     private static readonly Guid Events = new("62112aa2-ebe4-11cf-a5fb-0020afe7292d");
     private static readonly int[] Changes = [200, 201, 205, 207, 215, 220];
+
+    // 셸 메뉴에 시킬 때의 동작 이름이다. 잘라내기·복사·삭제는 선택의 메뉴에, 붙여넣기와 새 폴더는 바탕의 메뉴에 있다.
+    private static readonly Dictionary<ViewActions, (uint Of, string Verb)> Verbs = new()
+    {
+        [ViewActions.Cut] = (Native.SVGIO_SELECTION, "cut"),
+        [ViewActions.Copy] = (Native.SVGIO_SELECTION, "copy"),
+        [ViewActions.Delete] = (Native.SVGIO_SELECTION, "delete"),
+        [ViewActions.Paste] = (Native.SVGIO_BACKGROUND, "paste"),
+        [ViewActions.Create] = (Native.SVGIO_BACKGROUND, ShellMenu.NewFolder),
+    };
 
     private readonly IFolderView2 _view;
 
@@ -54,14 +78,47 @@ internal sealed class ViewWatch : IDisposable
     }
 
     // 뷰가 답하지 않으면 null이다. 읽지 못한 것을 빈 폴더로 보이지 않는다.
-    public ViewStatus? Read() =>
-        _view.ItemCount(Native.SVGIO_ALLVIEW, out var items) == 0
-        && _view.ItemCount(Native.SVGIO_SELECTION, out var selected) == 0
-        && _view.GetViewModeAndIconSize(out var mode, out var iconSize) == 0
-            ? new ViewStatus(items, selected, selected > 0 ? SelectedBytes() : null, mode, iconSize)
-            : null;
+    public ViewStatus? Read()
+    {
+        if (_view.ItemCount(Native.SVGIO_ALLVIEW, out var items) != 0
+            || _view.ItemCount(Native.SVGIO_SELECTION, out var selected) != 0
+            || _view.GetViewModeAndIconSize(out var mode, out var iconSize) != 0)
+        {
+            return null;
+        }
+
+        long? bytes = null;
+        var actions = ViewActions.None;
+        if (selected > 0)
+        {
+            ReadSelection(out bytes, out actions);
+        }
+
+        return new ViewStatus(items, selected, bytes, actions, mode, iconSize);
+    }
 
     public void SetMode(uint mode, int iconSize) => _view.SetViewModeAndIconSize(mode, iconSize);
+
+    // 실패는 셸이 알린다. owner는 셸이 띄우는 창(확인, 진행)의 부모다.
+    public void Run(ViewActions action, IntPtr owner)
+    {
+        if (action == ViewActions.Rename)
+        {
+            _view.DoRename();
+        }
+        else if (Verbs.TryGetValue(action, out var target))
+        {
+            using var menu = ShellMenu.Open((IShellView)_view, target.Of, Native.CMF_NORMAL, owner);
+            menu?.Invoke(target.Verb);
+        }
+    }
+
+    // 「새로 만들기」 항목을 읽을 바탕 메뉴다. 쓰고 나면 닫아야 한다.
+    // 셸은 하위 메뉴를 뒤에서 마저 채울 수 있다. 한 번 읽어 옮겨 보이므로 다 채운 것을 달라고 한다.
+    public ShellMenu? OpenNewMenu(IntPtr owner) =>
+        ShellMenu.Open((IShellView)_view, Native.SVGIO_BACKGROUND, Native.CMF_SYNCCASCADEMENU, owner);
+
+    public bool Shows(ShellMenu menu) => menu.IsOf(_view);
 
     public void Dispose()
     {
@@ -71,47 +128,69 @@ internal sealed class ViewWatch : IDisposable
         }
     }
 
-    private long? SelectedBytes()
+    private void ReadSelection(out long? bytes, out ViewActions actions)
     {
+        bytes = null;
+        actions = ViewActions.None;
+
         // 선택이 그새 없어졌으면 빈 배열과 함께 1(S_FALSE)이 온다. 그 배열도 놓아야 한다.
         var found = _view.GetSelection(false, out var items);
         if (items is null)
         {
-            return null;
+            return;
         }
 
         // 선택 배열과 항목의 래퍼를 바로 놓는다. 수만 개를 고르면 수거될 때까지 그만큼 쌓인다.
         try
         {
-            if (found != 0 || items.GetCount(out var count) != 0)
+            if (found != 0)
             {
-                return null;
+                return;
             }
 
-            ulong total = 0;
-            for (uint at = 0; at < count; at++)
+            const uint Asked = Native.SFGAO_CANMOVE | Native.SFGAO_CANCOPY | Native.SFGAO_CANRENAME | Native.SFGAO_CANDELETE;
+            if (items.GetAttributes(Native.SIATTRIBFLAGS_AND, Asked, out var allowed) >= 0)
             {
-                if (items.GetItemAt(at, out var item) != 0 || item is null)
-                {
-                    return null;
-                }
-
-                var bytes = FileBytes(item);
-                Marshal.ReleaseComObject(item);
-                if (bytes is null)
-                {
-                    return null;
-                }
-
-                total += bytes.Value;
+                actions = ((allowed & Native.SFGAO_CANMOVE) != 0 ? ViewActions.Cut : 0)
+                    | ((allowed & Native.SFGAO_CANCOPY) != 0 ? ViewActions.Copy : 0)
+                    | ((allowed & Native.SFGAO_CANRENAME) != 0 ? ViewActions.Rename : 0)
+                    | ((allowed & Native.SFGAO_CANDELETE) != 0 ? ViewActions.Delete : 0);
             }
 
-            return (long)total;
+            bytes = TotalBytes(items);
         }
         finally
         {
             Marshal.ReleaseComObject(items);
         }
+    }
+
+    private static long? TotalBytes(IShellItemArray items)
+    {
+        if (items.GetCount(out var count) != 0)
+        {
+            return null;
+        }
+
+        ulong total = 0;
+        for (uint at = 0; at < count; at++)
+        {
+            if (items.GetItemAt(at, out var item) != 0 || item is null)
+            {
+                return null;
+            }
+
+            var bytes = FileBytes(item);
+            Marshal.ReleaseComObject(item);
+            if (bytes is null)
+            {
+                return null;
+            }
+
+            total += bytes.Value;
+        }
+
+        return (long)total;
     }
 
     // 폴더는 크기를 내주는 위치(휴지통)에서도 세지 않는다. 압축 파일은 폴더이면서 파일이라 센다.

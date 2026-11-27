@@ -1,6 +1,7 @@
 <Window x:Class="WtExplorer.WindowFrame.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:hosting="clr-namespace:WtExplorer.Hosting"
         xmlns:interop="clr-namespace:WtExplorer.Interop"
         xmlns:local="clr-namespace:WtExplorer.WindowFrame"
         Title="wtexplorer" Width="1100" Height="720" MinWidth="480" Background="Transparent">
@@ -156,6 +157,29 @@
                         </TextBlock>
                     </Grid>
                 </Grid>
+                <!-- 명령 모음의 버튼도 포커스를 받지 않는다. 명령은 뷰의 선택에 걸리고, 누른 뒤의 키 입력이 뷰에 남는다. -->
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,0,8,6">
+                    <Button x:Name="NewButton" Style="{StaticResource Chrome.CommandButton}" Focusable="False"
+                            AutomationProperties.Name="새로 만들기" ToolTip="새로 만들기" Click="OnNewClick">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xECC8;" FontFamily="Segoe Fluent Icons" VerticalAlignment="Center" Margin="{StaticResource Chrome.LeadingSpacing}" />
+                            <TextBlock Text="새로 만들기" VerticalAlignment="Center" />
+                            <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons" FontSize="8" VerticalAlignment="Center"
+                                       Margin="{StaticResource Chrome.TrailingSpacing}" />
+                        </StackPanel>
+                    </Button>
+                    <Border Width="1" Margin="6" Background="{DynamicResource Border.Subtle}" />
+                    <Button x:Name="CutButton" Style="{StaticResource Chrome.IconButton}" Content="&#xE8C6;" Focusable="False"
+                            Tag="{x:Static hosting:ViewActions.Cut}" AutomationProperties.Name="잘라내기" ToolTip="잘라내기 (Ctrl+X)" Click="OnCommandClick" />
+                    <Button x:Name="CopyButton" Style="{StaticResource Chrome.IconButton}" Content="&#xE8C8;" Focusable="False"
+                            Tag="{x:Static hosting:ViewActions.Copy}" AutomationProperties.Name="복사" ToolTip="복사 (Ctrl+C)" Click="OnCommandClick" />
+                    <Button x:Name="PasteButton" Style="{StaticResource Chrome.IconButton}" Content="&#xE77F;" Focusable="False"
+                            Tag="{x:Static hosting:ViewActions.Paste}" AutomationProperties.Name="붙여넣기" ToolTip="붙여넣기 (Ctrl+V)" Click="OnCommandClick" />
+                    <Button x:Name="RenameButton" Style="{StaticResource Chrome.IconButton}" Content="&#xE8AC;" Focusable="False"
+                            Tag="{x:Static hosting:ViewActions.Rename}" AutomationProperties.Name="이름 바꾸기" ToolTip="이름 바꾸기 (F2)" Click="OnCommandClick" />
+                    <Button x:Name="DeleteButton" Style="{StaticResource Chrome.IconButton}" Content="&#xE74D;" Focusable="False"
+                            Tag="{x:Static hosting:ViewActions.Delete}" AutomationProperties.Name="삭제" ToolTip="삭제 (Delete)" Click="OnCommandClick" />
+                </StackPanel>
                 <DockPanel DockPanel.Dock="Bottom" Margin="12,2,8,2">
                     <!-- 탐색 버튼처럼 포커스를 받지 않는다. 누른 뒤의 키 입력이 뷰에 남는다. -->
                     <ToggleButton x:Name="LargeIconsButton" DockPanel.Dock="Right" Style="{StaticResource Chrome.IconToggle}" Content="&#xF0E2;" Focusable="False"

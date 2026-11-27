@@ -53,6 +53,7 @@ public partial class MainWindow : Window
         AttachFrame(hwnd);
         HwndSource.FromHwnd(hwnd)!.AddHook(FocusProc);
         HwndSource.FromHwnd(hwnd)!.AddHook(TravelProc);
+        AttachClipboard(hwnd);
         RestorePlacement(hwnd);
     }
 
