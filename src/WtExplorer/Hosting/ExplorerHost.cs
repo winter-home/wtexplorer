@@ -28,6 +28,10 @@ internal sealed class ExplorerHost : HwndHost
     private IExplorerBrowser? _browser;
     private uint _cookie;
     private bool _isFirstViewFitted;
+    private ViewWatch? _watch;
+    private ViewStatus? _status;
+    private bool _isStatusStale;
+    private bool _isStatusQueued;
 
     public ExplorerHost(string initialPath, bool dark)
     {
@@ -56,6 +60,27 @@ internal sealed class ExplorerHost : HwndHost
     public bool CanGoForward => _history.CanGoForward;
 
     public bool CanGoUp { get; private set; }
+
+    // 뷰의 항목 수·선택·보기 모드가 바뀌면 알린다.
+    public event Action? StatusChanged;
+
+    // 뷰가 없거나 상태를 읽을 수 없는 뷰이면 null이다.
+    // 바뀐 뒤 처음 읽을 때 뷰에서 읽는다. 가려진 탭은 읽는 곳이 없어, 큰 선택의 크기를 알림마다 다시 세지 않는다.
+    public ViewStatus? Status
+    {
+        get
+        {
+            if (_isStatusStale)
+            {
+                _isStatusStale = false;
+                _status = _watch?.Read();
+            }
+
+            return _status;
+        }
+    }
+
+    public void SetViewMode(uint mode, int iconSize) => _watch?.SetMode(mode, iconSize);
 
     public void SetDark(bool dark)
     {
@@ -128,13 +153,12 @@ internal sealed class ExplorerHost : HwndHost
 
     public bool LeaveSearch() => _search is { } search && Browse(search.Origin);
 
-    public void Reload()
+    public void Reload() => CurrentView()?.Refresh();
+
+    private IShellView? CurrentView()
     {
         var iid = typeof(IShellView).GUID;
-        if (_browser is not null && _browser.GetCurrentView(ref iid, out var view) == 0)
-        {
-            ((IShellView)view!).Refresh();
-        }
+        return _browser is not null && _browser.GetCurrentView(ref iid, out var view) == 0 ? (IShellView)view! : null;
     }
 
     private bool Travel(int step)
@@ -192,7 +216,8 @@ internal sealed class ExplorerHost : HwndHost
         _browser.SetOptions(Native.EBO_NOBORDER);
 
         var rect = new RECT();
-        var settings = new FOLDERSETTINGS { ViewMode = Native.FVM_DETAILS };
+        // 열 머리글은 탐색기처럼 자세히 보기에서만 보인다. 이 표시가 없으면 내장 뷰는 아이콘 보기에도 머리글을 둔다.
+        var settings = new FOLDERSETTINGS { ViewMode = Native.FVM_DETAILS, Flags = Native.FWF_NOHEADERINALLVIEWS };
         _browser.Initialize(_hwnd, ref rect, ref settings);
         _browser.Advise(_sink, out _cookie);
         // 탐색은 메시지를 펌프하는데, 이 메서드는 WPF 레이아웃 도중(디스패처 일시 중단 상태)에 불려 예외가 난다.
@@ -222,6 +247,7 @@ internal sealed class ExplorerHost : HwndHost
 
     protected override void DestroyWindowCore(HandleRef hwnd)
     {
+        Watch(null);
         if (_browser is not null)
         {
             _browser.Unadvise(_cookie);
@@ -273,6 +299,33 @@ internal sealed class ExplorerHost : HwndHost
         (_browser as IInputObject)?.UIActivateIO(true, ref none);
     }
 
+    private void Watch(object? view)
+    {
+        // 앞 뷰의 연결을 먼저 비운다. 끊거나 새로 잇다가 실패하면 없어진 뷰를 계속 가리키게 된다.
+        var previous = _watch;
+        _watch = null;
+        QueueStatus();
+        previous?.Dispose();
+        _watch = view is null ? null : ViewWatch.Attach(view, QueueStatus);
+    }
+
+    private void QueueStatus()
+    {
+        // 한 번의 변화에 알림이 여럿 겹쳐 온다(선택과 포커스, 보기 모드와 내용). 한 번만 알린다.
+        _isStatusStale = true;
+        if (_isStatusQueued)
+        {
+            return;
+        }
+
+        _isStatusQueued = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            _isStatusQueued = false;
+            StatusChanged?.Invoke();
+        });
+    }
+
     private void ApplyTheme()
     {
         Native.EnumChildWindows(_hwnd, (child, _) =>
@@ -293,6 +346,7 @@ internal sealed class ExplorerHost : HwndHost
         public int OnViewCreated(object psv)
         {
             owner.ApplyTheme();
+            owner.Watch(psv);
             return 0;
         }
 
@@ -349,6 +403,9 @@ internal sealed class ExplorerHost : HwndHost
         public int OnNavigationFailed(IntPtr pidlFolder)
         {
             owner._history.Abandon();
+
+            // 뷰를 만든 뒤에 실패했으면 연결이 보이지 않는 뷰에 가 있다. 브라우저가 보이는 뷰에 다시 잇는다.
+            owner.Watch(owner.CurrentView());
             return 0;
         }
     }

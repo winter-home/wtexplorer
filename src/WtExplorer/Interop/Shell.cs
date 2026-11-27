@@ -51,7 +51,7 @@ internal interface IExplorerBrowserEvents
     [PreserveSig] int OnNavigationFailed(IntPtr pidlFolder);
 }
 
-// 새로 고침까지만 선언한다. 그 뒤의 메서드는 쓰지 않는다.
+// 쓰지 않는 메서드는 vtable의 자리만 둔다. 부르면 안 된다.
 [ComImport, Guid("000214e3-0000-0000-c000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IShellView
 {
@@ -63,6 +63,14 @@ internal interface IShellView
 
     // 보던 폴더가 없어진 뒤 등에는 실패할 수 있다. 예외로 받으면 새로 고침 한 번이 앱을 끝낸다.
     [PreserveSig] int Refresh();
+
+    void CreateViewWindow();
+    void DestroyViewWindow();
+    void GetCurrentInfo();
+    void AddPropertySheetPages();
+    void SaveViewState();
+    void SelectItem();
+    [PreserveSig] int GetItemObject(uint item, ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object? ppv);
 }
 
 [ComImport, Guid("000214f2-0000-0000-c000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -181,7 +189,29 @@ internal static class Native
 
     public const uint EBO_NOBORDER = 0x40;
 
+    public const uint FWF_NOHEADERINALLVIEWS = 0x01000000;
+    public const uint FVM_ICON = 1;
     public const uint FVM_DETAILS = 4;
+
+    public const uint SVGIO_BACKGROUND = 0;
+    public const uint SVGIO_SELECTION = 1;
+    public const uint SVGIO_ALLVIEW = 2;
+
+    public static readonly Guid IID_IDispatch = new("00020400-0000-0000-c000-000000000046");
+
+    // System.Size
+    public static readonly PROPERTYKEY PKEY_Size = new() { FormatId = new Guid("b725f130-47ef-101a-a5f1-02608c9eebac"), PropertyId = 12 };
+
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr StrFormatByteSizeW(long bytes, [Out] char[] text, uint capacity);
+
+    // 탐색기가 크기를 적는 것과 같은 글자다(「114바이트」, 「1.20KB」).
+    public static string FormatBytes(long bytes)
+    {
+        var text = new char[32];
+        StrFormatByteSizeW(bytes, text, (uint)text.Length);
+        return new string(text, 0, Math.Max(0, Array.IndexOf(text, '\0')));
+    }
 
     public const uint SBSP_ABSOLUTE = 0x0000;
     public const uint SBSP_PARENT = 0x2000;

@@ -9,6 +9,7 @@
 - `Border.Subtle`: 영역을 나누는 가는 선.
 - `Fill.Hover`: 그룹·탭 줄에서 포인터가 올라간 항목과 버튼의 배경.
 - `Fill.Selected`: 선택된 그룹 항목과 눌린 버튼의 배경. 선택된 탭은 본문과 이어지도록 `Surface.Body`를 쓴다.
+- `Fill.Checked`: 본문 영역에서 켜진 전환 버튼의 배경. `Fill.Selected`는 라이트 모드의 본문 배경 위에서 보이지 않는다.
 - `Group.*`: 그룹을 구분하는 색 팔레트.
 
 ## 치수

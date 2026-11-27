@@ -156,7 +156,16 @@
                         </TextBlock>
                     </Grid>
                 </Grid>
-                <TextBlock x:Name="Status" DockPanel.Dock="Bottom" Margin="12,4" />
+                <DockPanel DockPanel.Dock="Bottom" Margin="12,2,8,2">
+                    <!-- 탐색 버튼처럼 포커스를 받지 않는다. 누른 뒤의 키 입력이 뷰에 남는다. -->
+                    <ToggleButton x:Name="LargeIconsButton" DockPanel.Dock="Right" Style="{StaticResource Chrome.IconToggle}" Content="&#xF0E2;" Focusable="False"
+                                  AutomationProperties.Name="큰 아이콘" ToolTip="큰 아이콘 (Ctrl+Shift+2)" Click="OnLargeIconsClick" />
+                    <ToggleButton x:Name="DetailsButton" DockPanel.Dock="Right" Style="{StaticResource Chrome.IconToggle}" Content="&#xE8FD;" Focusable="False"
+                                  AutomationProperties.Name="자세히" ToolTip="자세히 (Ctrl+Shift+6)" Click="OnDetailsClick" />
+                    <TextBlock x:Name="Status" VerticalAlignment="Center" Foreground="{DynamicResource Text.Secondary}" />
+                    <TextBlock x:Name="SelectionStatus" Margin="16,0" VerticalAlignment="Center" Foreground="{DynamicResource Text.Secondary}"
+                               TextTrimming="CharacterEllipsis" />
+                </DockPanel>
                 <Grid x:Name="ViewArea" />
             </DockPanel>
         </Border>

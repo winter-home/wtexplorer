@@ -154,7 +154,7 @@ public partial class MainWindow : Window
         }
 
         UpdateTravelButtons();
-        Status.Text = $"그룹 {_workspace.Groups.Count} · 탭 {open.Count} · 생성된 뷰 {_hosts.Count}";
+        ShowStatus();
     }
 
     private void UpdateTabEntries()
@@ -195,6 +195,13 @@ public partial class MainWindow : Window
                 {
                     ShowSearch();
                 }
+            }
+        };
+        host.StatusChanged += () =>
+        {
+            if (host == ActiveHost)
+            {
+                ShowStatus();
             }
         };
         _hosts.Add(tab, host);

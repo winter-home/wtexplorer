@@ -8,6 +8,7 @@
     <SolidColorBrush x:Key="Border.Subtle" Color="#0F000000" />
     <SolidColorBrush x:Key="Fill.Hover" Color="#0A000000" />
     <SolidColorBrush x:Key="Fill.Selected" Color="#B3FFFFFF" />
+    <SolidColorBrush x:Key="Fill.Checked" Color="#0F000000" />
 
     <SolidColorBrush x:Key="Group.Gray" Color="#7A7A7A" />
     <SolidColorBrush x:Key="Group.Red" Color="#D13438" />

@@ -12,12 +12,16 @@
         <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
         <Setter Property="Padding" Value="0" />
         <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ButtonBase">
-                    <Border x:Name="Back" Background="Transparent" CornerRadius="{StaticResource Chrome.ItemCornerRadius}">
-                        <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <!-- 버튼의 배경(켜진 전환 버튼) 위에 포인터·눌림 표시를 겹친다. 한 겹이면 포인터가 올라간 동안 켜짐이 가려진다. -->
+                    <Border Background="{TemplateBinding Background}" CornerRadius="{StaticResource Chrome.ItemCornerRadius}">
+                        <Border x:Name="Back" Background="Transparent" CornerRadius="{StaticResource Chrome.ItemCornerRadius}">
+                            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
@@ -42,6 +46,15 @@
         <Setter Property="Width" Value="{StaticResource Chrome.ButtonSize}" />
         <Setter Property="Height" Value="{StaticResource Chrome.ButtonSize}" />
         <Setter Property="FontFamily" Value="Segoe Fluent Icons" />
+    </Style>
+
+    <Style x:Key="Chrome.IconToggle" TargetType="ToggleButton" BasedOn="{StaticResource Chrome.IconButton}">
+        <Style.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+                <Setter Property="Background" Value="{DynamicResource Fill.Checked}" />
+                <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <!-- 주소 줄의 경로 단계다. 탐색 버튼처럼 포커스를 받지 않는다. -->
