@@ -11,6 +11,9 @@ public partial class MainWindow
     // 입력을 시작할 때 칸에 보인 글자다. 그대로인지는 이것과 견준다. 입력하는 동안 앞서 시킨 탐색이 끝나 탭의 위치가 바뀔 수 있다.
     private string _pathShown = "";
 
+    // 그때 검색 결과를 보고 있었으면 그 글자가 가리키는 검색한 폴더다. 칸의 글자는 뷰가 보이는 곳이 아니라 이곳이다.
+    private ShellLocation? _pathShownFolder;
+
     private bool IsEditingPath => CrumbLayer.Visibility != Visibility.Visible;
 
     private void ShowAddress()
@@ -80,7 +83,9 @@ public partial class MainWindow
 
         // 파일 시스템 밖의 위치는 경로 이름이 「::{…}」 꼴이라, 탐색기처럼 표시 이름을 이어 보인다.
         var path = _workspace.ActiveGroup.ActiveTab.Path;
-        _pathShown = path.StartsWith("::", StringComparison.Ordinal) && ActiveHost is { Steps.Count: > 0 } host ? ShellPath.DisplayPath(host.Steps) : path;
+        var steps = ActiveHost?.PlaceSteps ?? [];
+        _pathShown = path.StartsWith("::", StringComparison.Ordinal) && steps.Count > 0 ? ShellPath.DisplayPath(steps) : path;
+        _pathShownFolder = ActiveHost?.SearchQuery is null ? null : steps.LastOrDefault();
         PathBox.Text = _pathShown;
 
         // 칸은 입력할 때마다 다시 쓰인다. 실행 취소 기록을 비우지 않으면 Ctrl+Z가 방금 채운 경로를 지우고 앞선 입력을 되살린다.
@@ -126,9 +131,11 @@ public partial class MainWindow
         e.Handled = true;
         var text = PathBox.Text;
 
-        // 고치지 않은 글자는 지금 위치다. 표시 이름을 이은 글자는 다시 찾지 못할 수 있어(뿌리의 목록에 없는 위치) 찾지 않는다.
+        // 고치지 않은 글자는 입력을 시작할 때의 탭의 위치다. 표시 이름을 이은 글자는 다시 찾지 못할 수 있어(뿌리의 목록에 없는 위치) 찾지 않는다.
+        // 그때 검색 결과를 보고 있었으면 뷰가 보이는 곳과 달라 그 폴더로 간다. 지금의 검색 상태로 정하지 않는다. 입력하는 동안 달라졌을 수 있다.
         // 빈 글자도 이동하지 않는다. 셸은 빈 글자를 내 PC로 푼다.
-        var stays = e.Key == Key.Escape || string.IsNullOrWhiteSpace(text) || text == _pathShown;
+        var shownFolder = text == _pathShown ? _pathShownFolder : null;
+        var stays = e.Key == Key.Escape || string.IsNullOrWhiteSpace(text) || (text == _pathShown && shownFolder is null);
 
         // 이동보다 먼저 입력을 끝낸다. 경로를 해석하는 동안 창이 비활성이 되면 칸이 포커스를 잃어도 입력이 끝나지 않고,
         // 돌아올 때 제출한 글자를 든 채 다시 입력 상태가 된다.
@@ -139,7 +146,7 @@ public partial class MainWindow
             return;
         }
 
-        if (!Travel(host => ShellPath.Find(text) is { } location && host.Navigate(location)))
+        if (!Travel(host => (shownFolder ?? ShellPath.Find(text)) is { } location && host.Navigate(location)))
         {
             ActiveHost?.FocusView();
             ConfirmDialog.Tell(this, "주소", $"이 위치를 열 수 없습니다.\n\n{text.Trim()}");

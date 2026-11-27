@@ -92,9 +92,92 @@ internal interface IInputObject
     [PreserveSig] int TranslateAcceleratorIO(ref MSG pMsg);
 }
 
+// 검색 조건이다. 만든 쪽에서 받아 쓰는 쪽에 넘기기만 한다.
+[ComImport, Guid("0fc988d4-c935-4b97-a973-46282ea175c8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface ICondition
+{
+}
+
+[ComImport, Guid("a879e3c4-af77-44fb-8f37-ebd1487cf920"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IQueryParserManager
+{
+    [PreserveSig] int CreateLoadedParser([MarshalAs(UnmanagedType.LPWStr)] string catalog, ushort langId, ref Guid riid, out IQueryParser? parser);
+    [PreserveSig] int InitializeOptions([MarshalAs(UnmanagedType.Bool)] bool naturalQuery, [MarshalAs(UnmanagedType.Bool)] bool autoWildcard, IQueryParser parser);
+}
+
+[ComImport, Guid("2ebdee67-3505-43f8-9946-ea44abc8e5b0"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IQueryParser
+{
+    [PreserveSig] int Parse([MarshalAs(UnmanagedType.LPWStr)] string input, IntPtr customProperties, out IQuerySolution? solution);
+    void SetOption();
+    void GetOption();
+    [PreserveSig] int SetMultiOption(int option, [MarshalAs(UnmanagedType.LPWStr)] string key, [In] ref TextVariant value);
+}
+
+// 글자 하나를 담은 PROPVARIANT다.
+[StructLayout(LayoutKind.Sequential)]
+internal struct TextVariant(string text)
+{
+    private const ushort VT_LPWSTR = 31;
+
+    public ushort Type = VT_LPWSTR;
+    public ushort Reserved1, Reserved2, Reserved3;
+
+    [MarshalAs(UnmanagedType.LPWStr)]
+    public string Text = text;
+
+    public IntPtr Unused;
+}
+
+// GetQuery 앞의 넷은 이 인터페이스가 물려받는 IConditionFactory의 자리다.
+[ComImport, Guid("d6ebc66b-8921-4193-afdd-a1789fb7ff57"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IQuerySolution
+{
+    void MakeNot();
+    void MakeAndOr();
+    void MakeLeaf();
+    [PreserveSig] int Resolve(ICondition condition, int options, ref SYSTEMTIME now, out ICondition? resolved);
+    [PreserveSig] int GetQuery(out ICondition? condition, IntPtr mainType);
+}
+
+[ComImport, Guid("a0ffbc28-5482-4366-be27-3e81e78e06c2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface ISearchFolderItemFactory
+{
+    [PreserveSig] int SetDisplayName([MarshalAs(UnmanagedType.LPWStr)] string name);
+    void SetFolderTypeID();
+    void SetFolderLogicalViewMode();
+    void SetIconSize();
+    void SetVisibleColumns();
+    void SetSortColumns();
+    void SetGroupColumn();
+    void SetStacks();
+    [PreserveSig] int SetScope(IntPtr shellItemArray);
+    [PreserveSig] int SetCondition(ICondition condition);
+    void GetShellItem();
+    [PreserveSig] int GetIDList(out IntPtr pidl);
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct SYSTEMTIME
+{
+    public ushort Year, Month, DayOfWeek, Day, Hour, Minute, Second, Milliseconds;
+}
+
 internal static class Native
 {
     public static readonly Guid CLSID_ExplorerBrowser = new("71f96385-ddd6-48d3-a0c1-ae06e8b055fb");
+    public static readonly Guid CLSID_QueryParserManager = new("5088b39a-29b4-4d9d-8245-4ee289222f66");
+    public static readonly Guid CLSID_SearchFolderItemFactory = new("14010e02-bbbd-41f0-88e3-eda371216584");
+
+    public const uint CLSCTX_INPROC_SERVER = 1;
+
+    // 만들지 못한 것을 결과로 받는다. Activator로 만들면 실패 코드마다 다른 예외가 난다(등록 없음, 거부, DLL 없음).
+    [DllImport("ole32.dll")]
+    public static extern int CoCreateInstance(ref Guid clsid, IntPtr outer, uint context, ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object? created);
+
+    public const ushort LOCALE_USER_DEFAULT = 0x0400;
+    public const int SQRO_DONT_SPLIT_WORDS = 0x40;
+    public const int SQMO_DEFAULT_PROPERTY = 1;
 
     public const uint EBO_NOBORDER = 0x40;
 
@@ -151,10 +234,13 @@ internal static class Native
     public static extern int SHParseDisplayName(string name, IntPtr bindCtx, out IntPtr pidl, uint sfgaoIn, out uint sfgaoOut);
 
     [DllImport("shell32.dll")]
-    public static extern int SHGetNameFromIDList(IntPtr pidl, uint sigdn, out IntPtr name);
+    private static extern int SHGetNameFromIDList(byte[] pidl, uint sigdn, out IntPtr name);
 
     [DllImport("shell32.dll")]
-    private static extern int SHGetNameFromIDList(byte[] pidl, uint sigdn, out IntPtr name);
+    public static extern int SHCreateShellItemArrayFromIDLists(uint count, ref IntPtr pidls, out IntPtr array);
+
+    [DllImport("kernel32.dll")]
+    public static extern void GetLocalTime(out SYSTEMTIME time);
 
     [DllImport("shell32.dll")]
     public static extern uint ILGetSize(IntPtr pidl);
@@ -374,8 +460,6 @@ internal static class Native
         var name = new char[256];
         return new string(name, 0, GetClassName(hwnd, name, name.Length));
     }
-
-    public static string? NameOf(IntPtr pidl, uint sigdn) => SHGetNameFromIDList(pidl, sigdn, out var name) == 0 ? TakeString(name) : null;
 
     public static string? NameOf(byte[] pidl, uint sigdn) => SHGetNameFromIDList(pidl, sigdn, out var name) == 0 ? TakeString(name) : null;
 

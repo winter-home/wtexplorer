@@ -85,6 +85,12 @@ public partial class MainWindow
                 PathBox.Focus();
                 PathBox.SelectAll();
                 return true;
+            case (ModifierKeys.Control, Key.E):
+            case (ModifierKeys.Control, Key.F):
+            case (ModifierKeys.None, Key.F3):
+                SearchBox.Focus();
+                SearchBox.SelectAll();
+                return true;
             // 내장 뷰는 Backspace로 상위 폴더에 간다. 탐색기에서는 뒤로다. 뷰 안에서 이름을 고치는 중이면 글자를 지우는 키라 받지 않는다.
             case (ModifierKeys.None, Key.Back) when ActiveHost is { HasListFocus: true } host:
                 host.GoBack();
@@ -140,10 +146,14 @@ public partial class MainWindow
                     return;
                 }
 
-                // 경로를 입력하다 다른 앱에 다녀온 것이면 입력으로 돌아간다. WPF가 되돌린 곳이 뷰 창이면 칸은 입력 상태인 채 포커스가 없다.
+                // 경로나 검색어를 입력하다 다른 앱에 다녀온 것이면 입력으로 돌아간다. WPF가 되돌린 곳이 뷰 창이면 칸은 입력 상태인 채 포커스가 없다.
                 if (IsEditingPath)
                 {
                     PathBox.Focus();
+                }
+                else if (IsEditingSearch)
+                {
+                    SearchBox.Focus();
                 }
                 else if (Keyboard.FocusedElement is null && ActiveHost is { } host && !((IKeyboardInputSink)host).HasFocusWithin())
                 {

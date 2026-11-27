@@ -14,7 +14,15 @@ internal sealed class ExplorerHost : HwndHost
     private readonly Sink _sink;
 
     // 위치는 PIDL 바이트로 적는다. 경로 문자열이 없는 가상 폴더도 그대로 돌아갈 수 있다.
+    // 검색 폴더도 PIDL만 적힌다. 그것이 어느 검색인지는 _searches가 안다.
     private readonly TravelHistory<byte[]> _history = new(Native.ILIsEqual);
+
+    // 이 탭에서 만든 검색 폴더다. 닿은 곳이 검색 결과인지와 어느 검색인지를 여기서 찾는다.
+    // 뒤로·앞으로나 주소 줄의 단계로 다시 닿을 수 있고, 탐색은 요청한 순서대로 끝난다는 보장이 없다.
+    // 셸의 비교로 찾는다. 뷰가 알리는 PIDL은 만든 것과 바이트가 다르다.
+    private readonly List<FolderSearch> _searches = [];
+    private byte[]? _location;
+    private FolderSearch? _search;
     private bool _dark;
     private IntPtr _hwnd;
     private IExplorerBrowser? _browser;
@@ -29,12 +37,19 @@ internal sealed class ExplorerHost : HwndHost
     }
 
     // 탐색이 끝날 때마다 경로와 표시 이름을 알린다. 경로 문자열이 없는 위치에서는 경로가 null이다.
+    // 검색 결과에서는 검색한 폴더의 것을 알린다. 검색 결과는 경로로 다시 열 수 없고, 탭의 위치는 검색한 폴더다.
     public event Action<string?, string>? Navigated;
+
+    // 검색 결과를 보는 중이면 그 검색어다. Steps와 같은 때에 바뀐다.
+    public string? SearchQuery { get; private set; }
 
     // 지금 위치의 아이콘과, 뿌리 쪽부터 그 위치까지의 단계다. 첫 탐색을 마치기 전에는 없다.
     public ImageSource? Icon { get; private set; }
 
     public IReadOnlyList<ShellLocation> Steps { get; private set; } = [];
+
+    // 탭의 위치(검색 결과에서는 검색한 폴더)까지의 단계다.
+    public IReadOnlyList<ShellLocation> PlaceSteps { get; private set; } = [];
 
     public bool CanGoBack => _history.CanGoBack;
 
@@ -63,7 +78,55 @@ internal sealed class ExplorerHost : HwndHost
 
     public bool GoForward() => Travel(1);
 
-    public bool GoUp() => CanGoUp && _browser?.BrowseToIDList(IntPtr.Zero, Native.SBSP_PARENT) == 0;
+    // 검색 결과의 위는 검색한 폴더다. 셸에서 검색 결과의 상위는 바탕 화면이다.
+    public bool GoUp() => _search is not null ? LeaveSearch() : CanGoUp && _browser?.BrowseToIDList(IntPtr.Zero, Native.SBSP_PARENT) == 0;
+
+    // 지금 폴더와 그 아래에서 찾는다. 검색 결과에서 다시 찾으면 범위는 처음 검색한 폴더다.
+    public bool SearchFor(string query)
+    {
+        if ((_search?.Origin ?? _location) is not { } origin)
+        {
+            return false;
+        }
+
+        // 셸은 검색 폴더를 표시 이름으로만 가린다. 이름이 같은 다른 폴더에서 한 같은 검색어의 검색은 번호로 이름을 갈라야
+        // 다시 닿았을 때 어느 폴더의 검색인지 알 수 있다.
+        var folder = Native.NameOf(origin, Native.SIGDN_NORMALDISPLAY);
+        for (var number = 1; ; number++)
+        {
+            var name = $"{query} - {folder}의 검색 결과" + (number > 1 ? $" ({number})" : "");
+            if (ShellSearch.Folder(origin, query, name) is not { } results)
+            {
+                return false;
+            }
+
+            // 같은 폴더의 같은 검색이면 새로 만든 것으로 바꾼다. 앞서 만든 것은 「오늘」 같은 상대 날짜가 그때의 시각으로 풀려 있다.
+            var named = _searches.Find(other => Native.ILIsEqual(other.Results, results));
+            if (named is not null && !(named.Query == query && Native.ILIsEqual(named.Origin, origin)))
+            {
+                continue;
+            }
+
+            // 탐색이 Browse 안에서 끝날 수도 있어 먼저 적는다. 시작하지 못했으면 되돌린다. 남기면 다음 검색이 그 이름을 피해 번호를 받는다.
+            var search = new FolderSearch(query, origin, results);
+            _searches.RemoveAll(other => other == named);
+            _searches.Add(search);
+            if (Browse(results))
+            {
+                return true;
+            }
+
+            _searches.Remove(search);
+            if (named is not null)
+            {
+                _searches.Add(named);
+            }
+
+            return false;
+        }
+    }
+
+    public bool LeaveSearch() => _search is { } search && Browse(search.Origin);
 
     public void Reload()
     {
@@ -220,6 +283,9 @@ internal sealed class ExplorerHost : HwndHost
         }, IntPtr.Zero);
     }
 
+    // 폴더(Origin)와 그 아래에서 글자(Query)로 찾은 검색이다. Results는 그 결과를 보이는 검색 폴더다.
+    private sealed record FolderSearch(string Query, byte[] Origin, byte[] Results);
+
     private sealed class Sink(ExplorerHost owner) : IExplorerBrowserEvents
     {
         public int OnNavigationPending(IntPtr pidlFolder) => 0;
@@ -242,17 +308,21 @@ internal sealed class ExplorerHost : HwndHost
             var location = new byte[Native.ILGetSize(pidlFolder)];
             Marshal.Copy(pidlFolder, location, 0, location.Length);
             owner._history.Arrive(location);
+            owner._location = location;
+            var search = owner._searches.Find(search => Native.ILIsEqual(search.Results, location));
+            owner._search = search;
 
             // 바탕 화면(이름 공간의 뿌리)의 PIDL은 끝 표시뿐이다.
             owner.CanGoUp = location.Length > sizeof(ushort);
 
-            var path = Native.NameOf(pidlFolder, Native.SIGDN_DESKTOPABSOLUTEPARSING);
+            var place = search?.Origin ?? location;
+            var path = Native.NameOf(place, Native.SIGDN_DESKTOPABSOLUTEPARSING);
             if (string.IsNullOrWhiteSpace(path))
             {
                 path = null;
             }
 
-            var title = Native.NameOf(pidlFolder, Native.SIGDN_NORMALDISPLAY) ?? path ?? "";
+            var title = Native.NameOf(place, Native.SIGDN_NORMALDISPLAY) ?? path ?? "";
 
             // 이 콜백에서 난 예외는 COM 경계에서 사라진다. 구독자의 실패가 묻히지 않도록 창의 메시지 처리로 넘겨 알린다.
             // 아이콘을 구하다 실패해도 경로·제목의 알림은 나가야 한다. 그때는 아이콘이 없는 것으로 알린다.
@@ -267,6 +337,8 @@ internal sealed class ExplorerHost : HwndHost
                 {
                     owner.Icon = icon;
                     owner.Steps = ShellPath.Steps(location);
+                    owner.PlaceSteps = search is null ? owner.Steps : ShellPath.Steps(search.Origin);
+                    owner.SearchQuery = search?.Query;
                     owner.Navigated?.Invoke(path, title);
                 });
             }

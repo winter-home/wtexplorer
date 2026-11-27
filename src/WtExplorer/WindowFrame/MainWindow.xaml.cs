@@ -136,8 +136,9 @@ public partial class MainWindow : Window
         {
             _shownTab = active;
 
-            // 입력하던 경로는 앞서 보이던 탭의 것이다. 창이 비활성인 동안 탭이 바뀌면 칸이 포커스를 잃는 일로는 입력이 끝나지 않는다.
+            // 입력하던 경로와 검색어는 앞서 보이던 탭의 것이다. 창이 비활성인 동안 탭이 바뀌면 칸이 포커스를 잃는 일로는 입력이 끝나지 않는다.
             EndPathEdit();
+            EndSearchEdit();
             ShowAddress();
 
             // 줄에서 고른 것이면 포커스를 줄에 둔다. 화살표 키로 줄 안을 옮겨 다닐 수 있어야 하고, 포인터로 고른 항목의 포커스는 버튼을 놓을 때 옮긴다.
@@ -184,6 +185,12 @@ public partial class MainWindow : Window
             {
                 ShowAddress();
                 UpdateTravelButtons();
+
+                // 검색어를 넣는 중이면 그 글자를 둔다. 앞서 시킨 탐색이 입력하는 동안 끝날 수 있다.
+                if (!IsEditingSearch)
+                {
+                    ShowSearch();
+                }
             }
         };
         _hosts.Add(tab, host);

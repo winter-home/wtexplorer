@@ -79,17 +79,26 @@
         </StackPanel>
         <Border Background="{DynamicResource Surface.Body}">
             <DockPanel>
-                <DockPanel DockPanel.Dock="Top" Margin="8,6">
+                <Grid DockPanel.Dock="Top" Margin="8,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <!-- 창이 좁으면 검색 칸도 주소 칸과 함께 줄어든다. 검색 칸의 폭을 고정하면 주소 칸에 지금 폴더의 이름을 보일 자리가 남지 않는다. -->
+                        <ColumnDefinition Width="3*" />
+                        <ColumnDefinition Width="*" MaxWidth="{StaticResource Chrome.SearchWidth}" />
+                    </Grid.ColumnDefinitions>
                     <!-- 탐색 버튼은 포커스를 받지 않는다. 키보드로는 단축키를 쓴다. -->
-                    <Button x:Name="BackButton" DockPanel.Dock="Left" Style="{StaticResource Chrome.IconButton}" Content="&#xE72B;" Focusable="False"
+                    <Button x:Name="BackButton" Grid.Column="0" Style="{StaticResource Chrome.IconButton}" Content="&#xE72B;" Focusable="False"
                             AutomationProperties.Name="뒤로" ToolTip="뒤로 (Alt+왼쪽 화살표)" Click="OnBack" />
-                    <Button x:Name="ForwardButton" DockPanel.Dock="Left" Style="{StaticResource Chrome.IconButton}" Content="&#xE72A;" Focusable="False"
+                    <Button x:Name="ForwardButton" Grid.Column="1" Style="{StaticResource Chrome.IconButton}" Content="&#xE72A;" Focusable="False"
                             AutomationProperties.Name="앞으로" ToolTip="앞으로 (Alt+오른쪽 화살표)" Click="OnForward" />
-                    <Button x:Name="UpButton" DockPanel.Dock="Left" Style="{StaticResource Chrome.IconButton}" Content="&#xE74A;" Focusable="False"
+                    <Button x:Name="UpButton" Grid.Column="2" Style="{StaticResource Chrome.IconButton}" Content="&#xE74A;" Focusable="False"
                             AutomationProperties.Name="위로" ToolTip="위로 (Alt+위쪽 화살표)" Click="OnUp" />
-                    <Button DockPanel.Dock="Left" Style="{StaticResource Chrome.IconButton}" Content="&#xE72C;" Focusable="False"
+                    <Button Grid.Column="3" Style="{StaticResource Chrome.IconButton}" Content="&#xE72C;" Focusable="False"
                             AutomationProperties.Name="새로 고침" ToolTip="새로 고침 (F5)" Click="OnReload" />
-                    <Grid Margin="{StaticResource Chrome.TrailingSpacing}">
+                    <Grid Grid.Column="4" Margin="{StaticResource Chrome.TrailingSpacing}">
                         <!-- 칸의 모양은 입력 칸이 그린다. 경로 단계는 그 위에 겹쳐 놓고, 단계가 보이는 동안 입력 칸의 글자는 비워 둔다. -->
                         <TextBox x:Name="PathBox" Style="{DynamicResource DefaultTextBoxBaseStyle}" AutomationProperties.Name="주소" KeyDown="OnPathKeyDown"
                                  GotKeyboardFocus="OnPathGotFocus" LostKeyboardFocus="OnPathLostFocus" />
@@ -131,7 +140,24 @@
                             </ItemsControl>
                         </DockPanel>
                     </Grid>
-                </DockPanel>
+                    <Grid Grid.Column="5" Margin="{StaticResource Chrome.TrailingSpacing}">
+                        <TextBox x:Name="SearchBox" Style="{DynamicResource DefaultTextBoxBaseStyle}" AutomationProperties.Name="검색" KeyDown="OnSearchKeyDown"
+                                 LostKeyboardFocus="OnSearchLostFocus" />
+                        <TextBlock Text="검색" Margin="{StaticResource Chrome.ItemPadding}" VerticalAlignment="Center" IsHitTestVisible="False"
+                                   Foreground="{DynamicResource Text.Secondary}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Text.Length, ElementName=SearchBox}" Value="0">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
+                </Grid>
                 <TextBlock x:Name="Status" DockPanel.Dock="Bottom" Margin="12,4" />
                 <Grid x:Name="ViewArea" />
             </DockPanel>

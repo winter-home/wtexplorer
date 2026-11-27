@@ -36,9 +36,10 @@ public partial class MainWindow
             return false;
         }
 
-        // 포커스를 옮기는 것만으로는 경로 입력이 끝나지 않을 수 있다. 이동하는 사이 셸이 창을 띄워 이 창이 비활성이 됐으면
+        // 포커스를 옮기는 것만으로는 경로나 검색어의 입력이 끝나지 않을 수 있다. 이동하는 사이 셸이 창을 띄워 이 창이 비활성이 됐으면
         // 칸은 포커스를 잃고도 입력 상태로 남고, 창이 돌아올 때 이동 전의 글자를 든 채 다시 입력을 받는다.
         EndPathEdit();
+        EndSearchEdit();
         host.FocusView();
         return true;
     }
