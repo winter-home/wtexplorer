@@ -22,6 +22,7 @@ internal sealed class ExplorerHost : HwndHost
     // 셸의 비교로 찾는다. 뷰가 알리는 PIDL은 만든 것과 바이트가 다르다.
     private readonly List<FolderSearch> _searches = [];
     private byte[]? _location;
+    private byte[]? _pending;
     private FolderSearch? _search;
     private bool _dark;
     private IntPtr _hwnd;
@@ -65,6 +66,18 @@ internal sealed class ExplorerHost : HwndHost
 
     // 탭의 위치(검색 결과에서는 검색한 폴더)까지의 단계다.
     public IReadOnlyList<ShellLocation> PlaceSteps { get; private set; } = [];
+
+    // 탭의 위치(검색 결과에서는 검색한 폴더)다. 첫 탐색을 마치기 전에는 없다.
+    public byte[]? Place => _search?.Origin ?? _location;
+
+    // 뷰가 그 폴더를 보이고 있는지다. 다른 곳으로 가는 중이면 가는 곳으로 답한다. 그 폴더에서 검색한 결과를 보는 중이면 아니다.
+    public bool IsAt(byte[] idList) => (_pending ?? (_search is null ? _location : null)) is { } place && Native.ILIsEqual(place, idList);
+
+    // 그 위치로 떠나기 시작했다.
+    public event Action<byte[]>? Leaving;
+
+    // 시작한 탐색이 실패했다.
+    public event Action? Failed;
 
     public bool CanGoBack => _history.CanGoBack;
 
@@ -152,7 +165,7 @@ internal sealed class ExplorerHost : HwndHost
     // 지금 폴더와 그 아래에서 찾는다. 검색 결과에서 다시 찾으면 범위는 처음 검색한 폴더다.
     public bool SearchFor(string query)
     {
-        if ((_search?.Origin ?? _location) is not { } origin)
+        if (Place is not { } origin)
         {
             return false;
         }
@@ -227,10 +240,20 @@ internal sealed class ExplorerHost : HwndHost
             return false;
         }
 
+        // 가는 곳은 시키기 전에 적는다. 셸의 시작 알림이 늦으면 그때까지 IsAt이 떠나는 폴더로 답한다.
+        // 시작하지 못했으면 되돌린다. 실패 알림 없이 돌아오면 가지 않는 곳이 가는 곳으로 남는다.
+        var pending = _pending;
+        _pending = location;
         var target = GCHandle.Alloc(location, GCHandleType.Pinned);
         try
         {
-            return _browser.BrowseToIDList(target.AddrOfPinnedObject(), Native.SBSP_ABSOLUTE) == 0;
+            if (_browser.BrowseToIDList(target.AddrOfPinnedObject(), Native.SBSP_ABSOLUTE) == 0)
+            {
+                return true;
+            }
+
+            _pending = pending;
+            return false;
         }
         finally
         {
@@ -413,7 +436,14 @@ internal sealed class ExplorerHost : HwndHost
 
     private sealed class Sink(ExplorerHost owner) : IExplorerBrowserEvents
     {
-        public int OnNavigationPending(IntPtr pidlFolder) => 0;
+        public int OnNavigationPending(IntPtr pidlFolder)
+        {
+            var pending = new byte[Native.ILGetSize(pidlFolder)];
+            Marshal.Copy(pidlFolder, pending, 0, pending.Length);
+            owner._pending = pending;
+            owner.Dispatcher.BeginInvoke(() => owner.Leaving?.Invoke(pending));
+            return 0;
+        }
 
         public int OnViewCreated(object psv)
         {
@@ -435,6 +465,7 @@ internal sealed class ExplorerHost : HwndHost
             Marshal.Copy(pidlFolder, location, 0, location.Length);
             owner._history.Arrive(location);
             owner._location = location;
+            owner._pending = null;
             owner._placeActions = PlaceActions(location);
             owner.QueueStatus();
             var search = owner._searches.Find(search => Native.ILIsEqual(search.Results, location));
@@ -444,12 +475,7 @@ internal sealed class ExplorerHost : HwndHost
             owner.CanGoUp = location.Length > sizeof(ushort);
 
             var place = search?.Origin ?? location;
-            var path = Native.NameOf(place, Native.SIGDN_DESKTOPABSOLUTEPARSING);
-            if (string.IsNullOrWhiteSpace(path))
-            {
-                path = null;
-            }
-
+            var path = ShellPath.PathOf(place);
             var title = Native.NameOf(place, Native.SIGDN_NORMALDISPLAY) ?? path ?? "";
 
             // 이 콜백에서 난 예외는 COM 경계에서 사라진다. 구독자의 실패가 묻히지 않도록 창의 메시지 처리로 넘겨 알린다.
@@ -477,9 +503,11 @@ internal sealed class ExplorerHost : HwndHost
         public int OnNavigationFailed(IntPtr pidlFolder)
         {
             owner._history.Abandon();
+            owner._pending = null;
 
             // 뷰를 만든 뒤에 실패했으면 연결이 보이지 않는 뷰에 가 있다. 브라우저가 보이는 뷰에 다시 잇는다.
             owner.Watch(owner.CurrentView(), isNew: false);
+            owner.Dispatcher.BeginInvoke(() => owner.Failed?.Invoke());
             return 0;
         }
     }

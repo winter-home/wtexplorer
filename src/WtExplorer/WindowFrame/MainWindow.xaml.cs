@@ -34,6 +34,7 @@ public partial class MainWindow : Window
         _workspace = workspace;
         InitializeComponent();
         Tree.SetDark(dark);
+        AttachTree();
         _pathInput = new FrameInput(this, PathBox, ShowPathEdit, HidePathEdit);
         _searchInput = new FrameInput(this, SearchBox, null, ShowSearch);
         GroupList.ItemsSource = _groupEntries;
@@ -152,6 +153,7 @@ public partial class MainWindow : Window
             _wasTreeFocused = false;
             ShowAddress();
             ShowSearch();
+            Tree.Show(current.Place);
 
             // 줄에서 고른 것이면 포커스를 줄에 둔다. 화살표 키로 줄 안을 옮겨 다닐 수 있어야 하고, 포인터로 고른 항목의 포커스는 버튼을 놓을 때 옮긴다.
             // 줄 밖에서 바꾼 것(단축키·메뉴)은 포커스가 줄에 있었더라도 옮긴다. 그대로 두면 포커스가 선택되지 않은 항목에 남는다.
@@ -197,12 +199,28 @@ public partial class MainWindow : Window
             {
                 ShowAddress();
                 UpdateTravelButtons();
+                FollowTree();
 
                 // 검색어를 넣는 중이면 그 글자를 둔다. 앞서 시킨 탐색이 입력하는 동안 끝날 수 있다.
                 if (!_searchInput.IsEditing)
                 {
                     ShowSearch();
                 }
+            }
+        };
+        host.Leaving += place =>
+        {
+            if (host == ActiveHost)
+            {
+                Tree.Leave(place);
+            }
+        };
+        host.Failed += () =>
+        {
+            // 트리에서 고른 곳으로 가지 못했으면 선택이 그 항목에 남아 있다.
+            if (host == ActiveHost)
+            {
+                FollowTree();
             }
         };
         host.StatusChanged += () =>

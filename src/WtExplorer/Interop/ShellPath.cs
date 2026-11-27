@@ -207,5 +207,23 @@ internal static class ShellPath
         }
     }
 
+    // 탐색 창의 항목의 위치다. 뿌리 바로 아래에 놓였는데 이름이 경로인 항목은 가리키는 항목으로 준다.
+    // 즐겨찾기로 고정한 폴더가 탐색 창에 그렇게 나온다. 그 PIDL로 가면 상위 단계가 없는 「이름」이라는 위치가 된다.
+    // 바탕 화면에 놓인 폴더도 이 조건에 맞지만(뷰는 그것을 PIDL 그대로 연다: Children의 주석) 탐색 창은 「고정된 것만」 보여 그런 항목이 고정한 폴더뿐이다.
+    // 탐색 창 밖의 PIDL에는 쓰지 않는다.
+    public static ShellLocation At(byte[] idList)
+    {
+        var first = BitConverter.ToUInt16(idList, 0);
+        var isRootChild = first > 0 && BitConverter.ToUInt16(idList, first) == 0;
+        return Location(idList) with
+        {
+            PointsElsewhere = isRootChild && System.IO.Path.IsPathFullyQualified(Native.NameOf(idList, Native.SIGDN_DESKTOPABSOLUTEPARSING) ?? ""),
+        };
+    }
+
+    // 탭의 경로로 적는 글자다. 경로 문자열이 없는 위치면 null이다. Parse로 다시 풀린다.
+    public static string? PathOf(byte[] idList) =>
+        Native.NameOf(idList, Native.SIGDN_DESKTOPABSOLUTEPARSING) is { } path && !string.IsNullOrWhiteSpace(path) ? path : null;
+
     private static ShellLocation Location(byte[] idList) => new(Native.NameOf(idList, Native.SIGDN_NORMALDISPLAY) ?? "", idList);
 }
