@@ -260,6 +260,18 @@ internal static partial class Native
     [DllImport("user32.dll")]
     public static extern IntPtr SetFocus(IntPtr hwnd);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string? title);
+
+    [DllImport("user32.dll")]
+    public static extern bool TranslateMessage(ref MSG msg);
+
+    [DllImport("user32.dll", EntryPoint = "DispatchMessageW")]
+    public static extern IntPtr DispatchMessage(ref MSG msg);
+
+    [DllImport("user32.dll")]
+    public static extern bool IsChild(IntPtr parent, IntPtr hwnd);
+
     [DllImport("user32.dll")]
     public static extern IntPtr GetFocus();
 
@@ -320,7 +332,25 @@ internal static partial class Native
 
     [DllImport("uxtheme.dll", EntryPoint = "#133")]
     [return: MarshalAs(UnmanagedType.I1)]
-    public static extern bool AllowDarkModeForWindow(IntPtr hwnd, [MarshalAs(UnmanagedType.I1)] bool allow);
+    private static extern bool AllowDarkModeForWindow(IntPtr hwnd, [MarshalAs(UnmanagedType.I1)] bool allow);
+
+    // 창과 그 아래의 창들이 프로세스의 모드를 따르게 한다. 내장한 셸 컨트롤은 테마가 바뀌었다는 알림을 받을 때 이 표시를 읽어 다시 그린다.
+    public static void SetDarkMode(IntPtr hwnd, bool dark)
+    {
+        // 창이 없으면 아래의 열거가 화면의 모든 최상위 창을 돈다.
+        if (hwnd == IntPtr.Zero)
+        {
+            return;
+        }
+
+        AllowDarkModeForWindow(hwnd, dark);
+        EnumChildWindows(hwnd, (child, _) =>
+        {
+            AllowDarkModeForWindow(child, dark);
+            SendMessage(child, WM_THEMECHANGED, IntPtr.Zero, IntPtr.Zero);
+            return true;
+        }, IntPtr.Zero);
+    }
 
     [DllImport("uxtheme.dll", EntryPoint = "#136")]
     public static extern void FlushMenuThemes();
@@ -351,13 +381,18 @@ internal static partial class Native
 
     public const int WM_NCCALCSIZE = 0x0083;
     public const int WM_NCHITTEST = 0x0084;
+    public const int WM_ACTIVATE = 0x0006;
+    public const int WA_INACTIVE = 0;
     public const int WM_SETFOCUS = 0x0007;
     public const int WM_APPCOMMAND = 0x0319;
     public const int APPCOMMAND_BROWSER_BACKWARD = 1;
     public const int APPCOMMAND_BROWSER_FORWARD = 2;
     public const int APPCOMMAND_BROWSER_REFRESH = 3;
     public const int WM_KEYDOWN = 0x0100;
+    public const int WM_LBUTTONDOWN = 0x0201;
+    public const int WM_RBUTTONDOWN = 0x0204;
     public const long KF_PREVIOUSLY_DOWN = 1L << 30;
+    public const int VK_TAB = 0x09;
     public const int VK_ESCAPE = 0x1B;
 
     public const int HTCLIENT = 1;

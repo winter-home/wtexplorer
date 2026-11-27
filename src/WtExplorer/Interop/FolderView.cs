@@ -107,7 +107,7 @@ internal static partial class Native
     public const int SIATTRIBFLAGS_AND = 1;
 
     [DllImport("shell32.dll")]
-    private static extern int SHCreateItemFromIDList(byte[] pidl, ref Guid riid, out IShellItem2? item);
+    public static extern int SHCreateItemFromIDList(byte[] pidl, ref Guid riid, out IShellItem2? item);
 
     // 물은 속성 가운데 그 위치에 있는 것이다. 위치를 열 수 없으면 없는 것으로 본다.
     public static uint AttributesOf(byte[] pidl, uint mask)

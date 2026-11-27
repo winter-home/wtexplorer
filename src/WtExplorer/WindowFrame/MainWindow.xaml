@@ -205,6 +205,8 @@
                     <TextBlock x:Name="SelectionStatus" Margin="16,0" VerticalAlignment="Center" Foreground="{DynamicResource Text.Secondary}"
                                TextTrimming="CharacterEllipsis" />
                 </DockPanel>
+                <hosting:TreeHost x:Name="Tree" DockPanel.Dock="Left" Width="{StaticResource Chrome.TreeWidth}" />
+                <Border DockPanel.Dock="Left" Width="1" Background="{DynamicResource Border.Subtle}" />
                 <Grid x:Name="ViewArea" />
             </DockPanel>
         </Border>

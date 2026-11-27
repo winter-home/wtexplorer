@@ -132,11 +132,7 @@ internal sealed class ExplorerHost : HwndHost
     public void SetDark(bool dark)
     {
         _dark = dark;
-        if (_hwnd != IntPtr.Zero)
-        {
-            Native.AllowDarkModeForWindow(_hwnd, dark);
-            ApplyTheme();
-        }
+        Native.SetDarkMode(_hwnd, dark);
     }
 
     // 가리키는 폴더를 찾지 못했거나 셸이 이동을 받지 않으면 false다.
@@ -257,7 +253,7 @@ internal sealed class ExplorerHost : HwndHost
         _hwnd = Native.CreateWindowEx(0, "static", "",
             Native.WS_CHILD | Native.WS_VISIBLE | Native.WS_CLIPCHILDREN | Native.WS_CLIPSIBLINGS,
             0, 0, 0, 0, hwndParent.Handle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-        Native.AllowDarkModeForWindow(_hwnd, _dark);
+        Native.SetDarkMode(_hwnd, _dark);
 
         _browser = (IExplorerBrowser)Activator.CreateInstance(Type.GetTypeFromCLSID(Native.CLSID_ExplorerBrowser)!)!;
         _browser.SetOptions(Native.EBO_NOBORDER);
@@ -402,16 +398,6 @@ internal sealed class ExplorerHost : HwndHost
         });
     }
 
-    private void ApplyTheme()
-    {
-        Native.EnumChildWindows(_hwnd, (child, _) =>
-        {
-            Native.AllowDarkModeForWindow(child, _dark);
-            Native.SendMessage(child, Native.WM_THEMECHANGED, IntPtr.Zero, IntPtr.Zero);
-            return true;
-        }, IntPtr.Zero);
-    }
-
     // 파일 시스템의 폴더이면 새로 만들기가, 그 가운데 받을 수 있는 위치이면 붙여넣기가 된다.
     // 압축 파일은 폴더로 열려 붙여넣기는 받지만 그 안에 새로 만들 수는 없다. 내 PC는 받는 위치로 나오지만 파일 시스템이 아니다.
     private static ViewActions PlaceActions(byte[] location)
@@ -431,14 +417,14 @@ internal sealed class ExplorerHost : HwndHost
 
         public int OnViewCreated(object psv)
         {
-            owner.ApplyTheme();
+            Native.SetDarkMode(owner._hwnd, owner._dark);
             owner.Watch(psv, isNew: true);
             return 0;
         }
 
         public int OnNavigationComplete(IntPtr pidlFolder)
         {
-            owner.ApplyTheme();
+            Native.SetDarkMode(owner._hwnd, owner._dark);
             owner.FitFirstView();
             if (owner.IsVisible && Native.GetFocus() == owner._hwnd)
             {

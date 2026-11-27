@@ -90,6 +90,7 @@ public partial class App : Application
         _colors = colors;
 
         // 창은 프로세스의 모드를 바꾼 뒤에 맞춘다. 내장 뷰는 다시 그릴 때 프로세스의 모드를 읽는다.
+        // 색 사전도 먼저 바뀌어 있어야 한다. 탐색 창은 이때 색 토큰을 읽어 트리에 넣는다.
         _window?.ApplyMode(dark);
     }
 

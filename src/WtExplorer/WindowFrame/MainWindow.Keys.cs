@@ -10,6 +10,10 @@ namespace WtExplorer.WindowFrame;
 
 public partial class MainWindow
 {
+    private bool _wasTreeFocused;
+    private bool _isFocusFixPending;
+    private HwndHost? _pressedHost;
+
     // 내장 뷰에 포커스가 있을 때도 키는 뷰보다 먼저 여기를 지난다. 뷰가 같은 키를 쓰더라도 창의 단축키가 앞선다.
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
@@ -140,25 +144,53 @@ public partial class MainWindow
         }
     });
 
-    // 최상위 창은 탭을 바꾸는 도중(새 뷰의 첫 탐색 중)과 확인 창을 닫고 돌아올 때 포커스를 받는다.
+    // 최상위 창은 탭을 바꾸는 도중(새 뷰의 첫 탐색 중)과 확인 창을 닫거나 다른 앱에서 돌아올 때 포커스를 받는다.
     // 그때 WPF는 전에 포커스를 넘겨받았던 자식 창으로 되돌리는데, 그 창이 지금은 가려진 탭의 뷰 창일 수 있다. 되돌린 뒤에 보이는 뷰로 다시 옮긴다.
+    // WPF가 기억하는 자식 창은 최상위 창에서 포커스를 넘겨받은 것뿐이다. 뷰와 탐색 창 사이를 곧바로 옮긴 포커스는 모르므로, 창을 떠날 때 탐색 창에 있었는지는 따로 적는다.
+    // 뷰나 탐색 창을 눌러 돌아와 그 창이 포커스를 가져갔으면 옮기지 않는다. 그 누름은 아래에서 미룬 처리보다 먼저 처리된다.
+    // 눌러 돌아온 것인지는 활성화 알림으로 알 수 없다. 탐색 창을 누르면 「눌러서 활성화」가 아니라 보통의 활성화로 온다.
+    // 미룬 처리는 하나만 기다린다. 둘이 기다리면 뒤의 것이 앞의 것이 지운 기록을 읽어, 탐색 창으로 돌려준 포커스를 뷰로 옮긴다.
     private IntPtr FocusProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == Native.WM_SETFOCUS)
+        if (msg == Native.WM_ACTIVATE && ((long)wParam & 0xFFFF) == Native.WA_INACTIVE)
         {
+            _wasTreeFocused = ((IKeyboardInputSink)Tree).HasFocusWithin();
+            _pressedHost = null;
+        }
+        else if (msg == Native.WM_SETFOCUS && !_isFocusFixPending)
+        {
+            _isFocusFixPending = true;
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
             {
+                _isFocusFixPending = false;
                 if (!IsActive)
                 {
                     return;
                 }
 
+                var toTree = _wasTreeFocused;
+                var pressed = _pressedHost;
+                _wasTreeFocused = false;
+                _pressedHost = null;
+
+                // 입력하던 칸은 창 안에서 다른 곳을 누른 때처럼 입력을 끝낸다. 두면 다음에 돌아올 때 칸이 포커스를 가져간다.
+                if (pressed is IKeyboardInputSink sink && sink.HasFocusWithin())
+                {
+                    EndInputs();
+                    return;
+                }
+
                 // 경로나 검색어를 입력하다 다른 앱에 다녀온 것이면 입력으로 돌아간다. WPF가 되돌린 곳이 뷰 창이면 칸은 입력 상태인 채 포커스가 없다.
-                if (!_pathInput.Resume()
-                    && !_searchInput.Resume()
-                    && Keyboard.FocusedElement is null
-                    && ActiveHost is { } host
-                    && !((IKeyboardInputSink)host).HasFocusWithin())
+                if (_pathInput.Resume() || _searchInput.Resume() || Keyboard.FocusedElement is not null)
+                {
+                    return;
+                }
+
+                if (toTree)
+                {
+                    Tree.FocusTree();
+                }
+                else if (ActiveHost is { } host && !((IKeyboardInputSink)host).HasFocusWithin())
                 {
                     host.FocusView();
                 }
@@ -166,5 +198,22 @@ public partial class MainWindow
         }
 
         return IntPtr.Zero;
+    }
+
+    // 뷰나 탐색 창의 누름은 최상위 창을 거치지 않으므로 스레드가 메시지를 꺼낼 때 본다.
+    // 돌아오는 누름은 창이 아직 뒤에 있을 때(탐색 창은 누름을 처리하면서 창을 앞으로 가져온다)나 보정을 기다리는 동안(뷰는 창이 먼저 앞으로 오고 누름이 뒤따른다) 꺼내진다.
+    private void WatchPress(ref MSG msg, ref bool handled)
+    {
+        if (msg.message is Native.WM_LBUTTONDOWN or Native.WM_RBUTTONDOWN && (_isFocusFixPending || !IsActive))
+        {
+            if (Native.IsChild(Tree.Handle, msg.hwnd))
+            {
+                _pressedHost = Tree;
+            }
+            else if (ActiveHost is { } host && Native.IsChild(host.Handle, msg.hwnd))
+            {
+                _pressedHost = host;
+            }
+        }
     }
 }

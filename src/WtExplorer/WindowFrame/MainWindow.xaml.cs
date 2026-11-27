@@ -33,6 +33,7 @@ public partial class MainWindow : Window
         _placement = placement;
         _workspace = workspace;
         InitializeComponent();
+        Tree.SetDark(dark);
         _pathInput = new FrameInput(this, PathBox, ShowPathEdit, HidePathEdit);
         _searchInput = new FrameInput(this, SearchBox, null, ShowSearch);
         GroupList.ItemsSource = _groupEntries;
@@ -52,6 +53,7 @@ public partial class MainWindow : Window
         var hwnd = new WindowInteropHelper(this).Handle;
         AttachFrame(hwnd);
         HwndSource.FromHwnd(hwnd)!.AddHook(FocusProc);
+        ComponentDispatcher.ThreadPreprocessMessage += WatchPress;
         HwndSource.FromHwnd(hwnd)!.AddHook(TravelProc);
         AttachClipboard(hwnd);
         RestorePlacement(hwnd);
@@ -71,6 +73,7 @@ public partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _workspace.Changed -= OnWorkspaceChanged;
+        ComponentDispatcher.ThreadPreprocessMessage -= WatchPress;
         base.OnClosed(e);
     }
 
@@ -80,6 +83,7 @@ public partial class MainWindow : Window
     {
         _dark = dark;
         ApplyFrameMode();
+        Tree.SetDark(dark);
         foreach (var host in _hosts.Values)
         {
             host.SetDark(dark);
@@ -143,6 +147,9 @@ public partial class MainWindow : Window
 
             // 입력하던 경로와 검색어는 앞서 보이던 탭의 것이다. 창이 비활성인 동안 탭이 바뀌면 칸이 포커스를 잃는 일로는 입력이 끝나지 않는다.
             EndInputs();
+
+            // 창을 떠날 때 탐색 창에 있던 포커스도 앞서 보이던 탭에서의 것이다. 떠나 있는 동안 탭이 바뀌었으면 돌아와서 뷰로 간다.
+            _wasTreeFocused = false;
             ShowAddress();
             ShowSearch();
 
