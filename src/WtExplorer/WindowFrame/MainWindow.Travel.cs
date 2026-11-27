@@ -6,23 +6,41 @@ namespace WtExplorer.WindowFrame;
 
 public partial class MainWindow
 {
-    private void OnBack(object sender, RoutedEventArgs e) => Travel(host => host.GoBack());
+    private void OnBack(object sender, RoutedEventArgs e) => GoBack();
 
-    private void OnForward(object sender, RoutedEventArgs e) => Travel(host => host.GoForward());
+    private void OnForward(object sender, RoutedEventArgs e) => GoForward();
 
-    private void OnUp(object sender, RoutedEventArgs e) => Travel(host => host.GoUp());
+    private void OnUp(object sender, RoutedEventArgs e) => GoUp();
 
-    private void OnReload(object sender, RoutedEventArgs e) => Travel(host => host.Reload());
+    private void OnReload(object sender, RoutedEventArgs e) =>
+        Travel(host =>
+        {
+            host.Reload();
+            return true;
+        });
+
+    private void GoBack() => Travel(host => host.GoBack());
+
+    private void GoForward() => Travel(host => host.GoForward());
+
+    private void GoUp() => Travel(host => host.GoUp());
 
     // 틀에서 이동을 시킨 뒤의 키 입력은 뷰로 간다. 틀의 버튼은 포커스를 받지 않아 포커스가 있던 자리에 남는다.
     // 그룹 이름이나 경로를 고치던 중이면 뒤이은 키 입력이 그 칸에 들어가므로 뷰로 옮긴다.
-    private void Travel(Action<ExplorerHost> go)
+    // 이동을 시작하지 못했으면(go가 false) 아무것도 하지 않는다. 단축키와 마우스 버튼은 버튼처럼 꺼져 있지 않아 갈 수 없을 때도 온다.
+    // 그때 포커스만 옮기면 고치던 경로나 그룹 이름, 뷰 안에서 고치던 파일 이름이 이동 없이 끝난다.
+    private bool Travel(Func<ExplorerHost, bool> go)
     {
-        if (ActiveHost is { } host)
+        if (ActiveHost is not { } host || !go(host))
         {
-            go(host);
-            host.FocusView();
+            return false;
         }
+
+        // 포커스를 옮기는 것만으로는 경로 입력이 끝나지 않을 수 있다. 이동하는 사이 셸이 창을 띄워 이 창이 비활성이 됐으면
+        // 칸은 포커스를 잃고도 입력 상태로 남고, 창이 돌아올 때 이동 전의 글자를 든 채 다시 입력을 받는다.
+        EndPathEdit();
+        host.FocusView();
+        return true;
     }
 
     private void UpdateTravelButtons()
@@ -45,10 +63,10 @@ public partial class MainWindow
         switch ((int)((long)lParam >> 16) & 0x0FFF)
         {
             case Native.APPCOMMAND_BROWSER_BACKWARD:
-                ActiveHost?.GoBack();
+                GoBack();
                 break;
             case Native.APPCOMMAND_BROWSER_FORWARD:
-                ActiveHost?.GoForward();
+                GoForward();
                 break;
             case Native.APPCOMMAND_BROWSER_REFRESH:
                 ActiveHost?.Reload();

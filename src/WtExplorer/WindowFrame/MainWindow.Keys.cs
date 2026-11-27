@@ -72,13 +72,18 @@ public partial class MainWindow
 
                 return true;
             case (ModifierKeys.Alt, Key.Left):
-                ActiveHost?.GoBack();
+                GoBack();
                 return true;
             case (ModifierKeys.Alt, Key.Right):
-                ActiveHost?.GoForward();
+                GoForward();
                 return true;
             case (ModifierKeys.Alt, Key.Up):
-                ActiveHost?.GoUp();
+                GoUp();
+                return true;
+            case (ModifierKeys.Alt, Key.D):
+            case (ModifierKeys.Control, Key.L):
+                PathBox.Focus();
+                PathBox.SelectAll();
                 return true;
             // 내장 뷰는 Backspace로 상위 폴더에 간다. 탐색기에서는 뒤로다. 뷰 안에서 이름을 고치는 중이면 글자를 지우는 키라 받지 않는다.
             case (ModifierKeys.None, Key.Back) when ActiveHost is { HasListFocus: true } host:

@@ -139,10 +139,9 @@ public partial class MainWindow
             return;
         }
 
-        var opened = false;
-        Travel(host => opened = ShellPath.Find(text) is { } location && host.Navigate(location));
-        if (!opened)
+        if (!Travel(host => ShellPath.Find(text) is { } location && host.Navigate(location)))
         {
+            ActiveHost?.FocusView();
             ConfirmDialog.Tell(this, "주소", $"이 위치를 열 수 없습니다.\n\n{text.Trim()}");
         }
     }

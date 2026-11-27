@@ -58,17 +58,12 @@ internal sealed class ExplorerHost : HwndHost
     // 뷰의 목록이 키를 받는 중인지. 뷰 안의 이름 편집 칸에 포커스가 있으면 아니다.
     public bool HasListFocus => HasFocusWithinCore() && Native.ClassNameOf(Native.GetFocus()) != "Edit";
 
-    public void GoBack() => Travel(-1);
+    // 뒤로·앞으로·위로는 이동을 시작했는지를 돌려준다. 뒤로·앞으로는 갈 곳이 있어도 앞선 뒤로·앞으로가 끝나지 않았으면 시작하지 않는다.
+    public bool GoBack() => Travel(-1);
 
-    public void GoForward() => Travel(1);
+    public bool GoForward() => Travel(1);
 
-    public void GoUp()
-    {
-        if (CanGoUp)
-        {
-            _browser?.BrowseToIDList(IntPtr.Zero, Native.SBSP_PARENT);
-        }
-    }
+    public bool GoUp() => CanGoUp && _browser?.BrowseToIDList(IntPtr.Zero, Native.SBSP_PARENT) == 0;
 
     public void Reload()
     {
@@ -79,12 +74,20 @@ internal sealed class ExplorerHost : HwndHost
         }
     }
 
-    private void Travel(int step)
+    private bool Travel(int step)
     {
-        if (_history.TryTarget(step, out var location) && !Browse(location))
+        if (!_history.TryTarget(step, out var location))
         {
-            _history.Abandon();
+            return false;
         }
+
+        if (Browse(location))
+        {
+            return true;
+        }
+
+        _history.Abandon();
+        return false;
     }
 
     private bool Browse(byte[] location)
