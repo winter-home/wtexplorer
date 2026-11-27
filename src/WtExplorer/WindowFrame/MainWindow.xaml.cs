@@ -19,6 +19,8 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<GroupEntry> _groupEntries = [];
     private readonly ObservableCollection<TabEntry> _tabEntries = [];
     private readonly Dictionary<FolderTab, ExplorerHost> _hosts = [];
+    private readonly FrameInput _pathInput;
+    private readonly FrameInput _searchInput;
     private bool _isRefreshing;
     private bool _isStripSelection;
     private FolderTab? _shownTab;
@@ -31,6 +33,8 @@ public partial class MainWindow : Window
         _placement = placement;
         _workspace = workspace;
         InitializeComponent();
+        _pathInput = new FrameInput(this, PathBox, ShowPathEdit, HidePathEdit);
+        _searchInput = new FrameInput(this, SearchBox, null, ShowSearch);
         GroupList.ItemsSource = _groupEntries;
         TabList.ItemsSource = _tabEntries;
         AttachDrag();
@@ -137,9 +141,9 @@ public partial class MainWindow : Window
             _shownTab = active;
 
             // 입력하던 경로와 검색어는 앞서 보이던 탭의 것이다. 창이 비활성인 동안 탭이 바뀌면 칸이 포커스를 잃는 일로는 입력이 끝나지 않는다.
-            EndPathEdit();
-            EndSearchEdit();
+            EndInputs();
             ShowAddress();
+            ShowSearch();
 
             // 줄에서 고른 것이면 포커스를 줄에 둔다. 화살표 키로 줄 안을 옮겨 다닐 수 있어야 하고, 포인터로 고른 항목의 포커스는 버튼을 놓을 때 옮긴다.
             // 줄 밖에서 바꾼 것(단축키·메뉴)은 포커스가 줄에 있었더라도 옮긴다. 그대로 두면 포커스가 선택되지 않은 항목에 남는다.
@@ -187,7 +191,7 @@ public partial class MainWindow : Window
                 UpdateTravelButtons();
 
                 // 검색어를 넣는 중이면 그 글자를 둔다. 앞서 시킨 탐색이 입력하는 동안 끝날 수 있다.
-                if (!IsEditingSearch)
+                if (!_searchInput.IsEditing)
                 {
                     ShowSearch();
                 }

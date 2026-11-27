@@ -59,13 +59,12 @@ public partial class MainWindow
 
     private void OnGroupListLostFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
-        // 칸 자신의 편집 메뉴(붙여넣기 등)가 포커스를 가져간 것은 편집을 끝낸 것이 아니다.
-        if (!IsNameBox(e.OriginalSource) || (e.NewFocus is ContextMenu menu && menu.PlacementTarget == e.OriginalSource))
+        if (!IsNameBox(e.OriginalSource) || FrameInput.IsOwnMenu(e.OriginalSource, e))
         {
             return;
         }
 
-        // 다른 곳을 누르면 탐색기의 이름 바꾸기처럼 입력한 이름을 적용한다.
+        // 다른 곳을 누르면 탐색기의 이름 바꾸기처럼 입력한 이름을 적용한다. 다른 앱으로 간 것도 그렇다(주소·검색 칸은 입력을 이어 간다).
         EndRename(apply: true);
     }
 

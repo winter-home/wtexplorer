@@ -100,8 +100,7 @@
                             AutomationProperties.Name="새로 고침" ToolTip="새로 고침 (F5)" Click="OnReload" />
                     <Grid Grid.Column="4" Margin="{StaticResource Chrome.TrailingSpacing}">
                         <!-- 칸의 모양은 입력 칸이 그린다. 경로 단계는 그 위에 겹쳐 놓고, 단계가 보이는 동안 입력 칸의 글자는 비워 둔다. -->
-                        <TextBox x:Name="PathBox" Style="{DynamicResource DefaultTextBoxBaseStyle}" AutomationProperties.Name="주소" KeyDown="OnPathKeyDown"
-                                 GotKeyboardFocus="OnPathGotFocus" LostKeyboardFocus="OnPathLostFocus" />
+                        <TextBox x:Name="PathBox" Style="{DynamicResource DefaultTextBoxBaseStyle}" AutomationProperties.Name="주소" KeyDown="OnPathKeyDown" />
                         <DockPanel x:Name="CrumbLayer" Background="Transparent" MouseLeftButtonDown="OnCrumbLayerMouseDown">
                             <Image x:Name="AddressIcon" DockPanel.Dock="Left" Width="{StaticResource Chrome.IconSize}" Height="{StaticResource Chrome.IconSize}"
                                    Margin="{StaticResource Chrome.ItemPadding}" VerticalAlignment="Center" />
@@ -141,8 +140,7 @@
                         </DockPanel>
                     </Grid>
                     <Grid Grid.Column="5" Margin="{StaticResource Chrome.TrailingSpacing}">
-                        <TextBox x:Name="SearchBox" Style="{DynamicResource DefaultTextBoxBaseStyle}" AutomationProperties.Name="검색" KeyDown="OnSearchKeyDown"
-                                 LostKeyboardFocus="OnSearchLostFocus" />
+                        <TextBox x:Name="SearchBox" Style="{DynamicResource DefaultTextBoxBaseStyle}" AutomationProperties.Name="검색" KeyDown="OnSearchKeyDown" />
                         <TextBlock Text="검색" Margin="{StaticResource Chrome.ItemPadding}" VerticalAlignment="Center" IsHitTestVisible="False"
                                    Foreground="{DynamicResource Text.Secondary}">
                             <TextBlock.Style>

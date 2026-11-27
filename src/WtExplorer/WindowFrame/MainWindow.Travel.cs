@@ -1,4 +1,5 @@
 using System.Windows;
+using WtExplorer.Dialogs;
 using WtExplorer.Hosting;
 using WtExplorer.Interop;
 
@@ -38,10 +39,33 @@ public partial class MainWindow
 
         // 포커스를 옮기는 것만으로는 경로나 검색어의 입력이 끝나지 않을 수 있다. 이동하는 사이 셸이 창을 띄워 이 창이 비활성이 됐으면
         // 칸은 포커스를 잃고도 입력 상태로 남고, 창이 돌아올 때 이동 전의 글자를 든 채 다시 입력을 받는다.
-        EndPathEdit();
-        EndSearchEdit();
+        EndInputs();
         host.FocusView();
         return true;
+    }
+
+    private void EndInputs()
+    {
+        _pathInput.End();
+        _searchInput.End();
+    }
+
+    // Enter·Esc로 입력을 끝낸 뒤의 키 입력은 뷰로 간다. go가 null이면 이동 없이 끝낸다(Esc, 고치지 않은 글자).
+    private void Submit(FrameInput input, Func<ExplorerHost, bool>? go, string title, string failure)
+    {
+        // 이동보다 먼저 입력을 끝낸다. 넣은 글자를 푸는 동안 창이 비활성이 되면 칸이 포커스를 잃어도 입력이 끝나지 않고,
+        // 돌아올 때 제출한 글자를 든 채 다시 입력을 받는다.
+        input.End();
+        if (go is not null && Travel(go))
+        {
+            return;
+        }
+
+        ActiveHost?.FocusView();
+        if (go is not null)
+        {
+            ConfirmDialog.Tell(this, title, failure);
+        }
     }
 
     private void UpdateTravelButtons()

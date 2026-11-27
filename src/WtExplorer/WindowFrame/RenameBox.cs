@@ -34,9 +34,7 @@ internal static class RenameBox
                 return;
             }
 
-            // 칸은 편집할 때마다 다시 쓰인다. 실행 취소 기록을 비우지 않으면 앞서 취소한 입력이 되살아난다.
-            box.IsUndoEnabled = false;
-            box.IsUndoEnabled = true;
+            FrameInput.ForgetUndo(box);
             box.SelectAll();
             box.Focus();
         });
