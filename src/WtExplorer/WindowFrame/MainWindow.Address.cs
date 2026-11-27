@@ -1,12 +1,16 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using WtExplorer.Dialogs;
 using WtExplorer.Interop;
 
 namespace WtExplorer.WindowFrame;
 
 public partial class MainWindow
 {
+    // 입력을 시작할 때 칸에 보인 글자다. 그대로인지는 이것과 견준다. 입력하는 동안 앞서 시킨 탐색이 끝나 탭의 위치가 바뀔 수 있다.
+    private string _pathShown = "";
+
     private bool IsEditingPath => CrumbLayer.Visibility != Visibility.Visible;
 
     private void ShowAddress()
@@ -73,7 +77,11 @@ public partial class MainWindow
         }
 
         CrumbLayer.Visibility = Visibility.Collapsed;
-        PathBox.Text = _workspace.ActiveGroup.ActiveTab.Path;
+
+        // 파일 시스템 밖의 위치는 경로 이름이 「::{…}」 꼴이라, 탐색기처럼 표시 이름을 이어 보인다.
+        var path = _workspace.ActiveGroup.ActiveTab.Path;
+        _pathShown = path.StartsWith("::", StringComparison.Ordinal) && ActiveHost is { Steps.Count: > 0 } host ? ShellPath.DisplayPath(host.Steps) : path;
+        PathBox.Text = _pathShown;
 
         // 칸은 입력할 때마다 다시 쓰인다. 실행 취소 기록을 비우지 않으면 Ctrl+Z가 방금 채운 경로를 지우고 앞선 입력을 되살린다.
         PathBox.IsUndoEnabled = false;
@@ -116,18 +124,26 @@ public partial class MainWindow
         }
 
         e.Handled = true;
-        var path = PathBox.Text.Trim();
+        var text = PathBox.Text;
+
+        // 고치지 않은 글자는 지금 위치다. 표시 이름을 이은 글자는 다시 찾지 못할 수 있어(뿌리의 목록에 없는 위치) 찾지 않는다.
+        // 빈 글자도 이동하지 않는다. 셸은 빈 글자를 내 PC로 푼다.
+        var stays = e.Key == Key.Escape || string.IsNullOrWhiteSpace(text) || text == _pathShown;
 
         // 이동보다 먼저 입력을 끝낸다. 경로를 해석하는 동안 창이 비활성이 되면 칸이 포커스를 잃어도 입력이 끝나지 않고,
         // 돌아올 때 제출한 글자를 든 채 다시 입력 상태가 된다.
         EndPathEdit();
-        if (e.Key == Key.Enter)
-        {
-            Travel(host => host.Navigate(path));
-        }
-        else
+        if (stays)
         {
             ActiveHost?.FocusView();
+            return;
+        }
+
+        var opened = false;
+        Travel(host => opened = ShellPath.Find(text) is { } location && host.Navigate(location));
+        if (!opened)
+        {
+            ConfirmDialog.Tell(this, "주소", $"이 위치를 열 수 없습니다.\n\n{text.Trim()}");
         }
     }
 }

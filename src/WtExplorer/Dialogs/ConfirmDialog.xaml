@@ -9,7 +9,7 @@
         <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto" Focusable="False">
             <TextBlock x:Name="Message" TextWrapping="Wrap" />
         </ScrollViewer>
-        <!-- 되돌릴 수 없는 일을 묻는다. Enter가 이어서 눌려도 실행되지 않게 기본 버튼과 처음 포커스를 취소에 둔다. -->
+        <!-- 되돌릴 수 없는 일을 물을 때 Enter가 이어서 눌려도 실행되지 않게 기본 버튼과 처음 포커스를 취소에 둔다. -->
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
             <Button x:Name="Accept" MinWidth="88" Click="OnAccept" />
             <Button x:Name="Cancel" Content="취소" IsDefault="True" IsCancel="True" MinWidth="88" Margin="8,0,0,0" />

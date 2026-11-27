@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows.Media;
+using WtExplorer.Core;
 
 namespace WtExplorer.Interop;
 
@@ -39,7 +40,8 @@ internal static class ShellPath
     }
 
     // 위치 바로 아래의 폴더를 셸이 놓는 순서로 준다. 읽을 수 없는 위치는 폴더가 없는 것으로 준다.
-    public static IReadOnlyList<ShellLocation> Children(byte[] idList)
+    // 탐색기의 목록처럼 숨긴 항목(보기 설정대로)과 압축 파일은 뺀다. named이면 빼지 않는다.
+    public static IReadOnlyList<ShellLocation> Children(byte[] idList, bool named = false)
     {
         if (Native.SHGetDesktopFolder(out var folder) != 0)
         {
@@ -59,7 +61,8 @@ internal static class ShellPath
         }
 
         // 소유 창을 주지 않는다. 주면 셸이 암호나 디스크를 묻는 창을 띄울 수 있다.
-        if (folder.EnumObjects(IntPtr.Zero, Native.SHCONTF_FOLDERS | Native.HiddenItemFlags, out var items) != 0 || items is null)
+        var hidden = named ? Native.AllHiddenItemFlags : Native.HiddenItemFlags;
+        if (folder.EnumObjects(IntPtr.Zero, Native.SHCONTF_FOLDERS | hidden, out var items) != 0 || items is null)
         {
             return [];
         }
@@ -71,9 +74,9 @@ internal static class ShellPath
             {
                 try
                 {
-                    // 압축 파일도 폴더로 나온다. 탐색기의 목록처럼 뺀다.
+                    // 압축 파일도 폴더로 나온다.
                     var attributes = Native.SFGAO_STREAM;
-                    if (folder.GetAttributesOf(1, ref child, ref attributes) != 0 || (attributes & Native.SFGAO_STREAM) == 0)
+                    if (named || folder.GetAttributesOf(1, ref child, ref attributes) != 0 || (attributes & Native.SFGAO_STREAM) == 0)
                     {
                         var item = new byte[Native.ILGetSize(child)];
                         Marshal.Copy(child, item, 0, item.Length);
@@ -106,6 +109,102 @@ internal static class ShellPath
         }
 
         return locations;
+    }
+
+    // 파일 시스템 밖의 위치를 주소 칸에 보이는 글자다. Find가 뿌리부터 이름으로 따라갈 수 있는 꼴이어야 한다. 단계에는 뿌리가 없다.
+    public static string DisplayPath(IReadOnlyList<ShellLocation> steps) => string.Join('\\', steps.Select(step => step.Name));
+
+    public static ShellLocation? Find(string typed)
+    {
+        if (TypedPath.Clean(typed) is not { } text)
+        {
+            return null;
+        }
+
+        // 셸이 파일로 푼 글자를 이름으로 다시 찾지는 않는다.
+        if (Parse(text, out var isFolder) is { } idList)
+        {
+            return isFolder ? Location(idList) : null;
+        }
+
+        // 셸은 표시 이름을 이은 글자(DisplayPath)를 풀지 못한다. 뿌리부터 이름으로 따라간다.
+        // 이름을 댄 것은 숨긴 폴더와 압축 파일도 찾는다. 경로로 넣으면 셸이 그것들도 풀어 준다.
+        ShellLocation? found = null;
+        var rest = text.TrimEnd('\\');
+        while (rest.Length > 0)
+        {
+            // 가리키는 항목의 아래는 가리키는 폴더에서 찾는다. 그 PIDL에서 내려가면 「홈 › 이름 › 하위」라는 위치가 된다.
+            var parent = found is null ? Root : Target(found);
+            if (parent is null)
+            {
+                return null;
+            }
+
+            // 대소문자를 가리는 폴더에는 대소문자만 다른 이름이 함께 있을 수 있다.
+            var children = Children(parent, named: true);
+            found = Named(children, rest, StringComparison.Ordinal) ?? Named(children, rest, StringComparison.OrdinalIgnoreCase);
+            if (found is null)
+            {
+                return null;
+            }
+
+            rest = rest[found.Name.Length..];
+            if (rest.Length > 0)
+            {
+                rest = rest[1..];
+            }
+        }
+
+        return found;
+    }
+
+    // 남은 글자가 그 이름으로 시작하는 폴더다. 글자를 「\」에서 미리 자르지 않는다.
+    // 연결한 네트워크 드라이브의 표시 이름에는 「\」가 들어 있다(「공유 (\\서버) (Z:)」).
+    private static ShellLocation? Named(IReadOnlyList<ShellLocation> children, string rest, StringComparison comparison) =>
+        children
+            .Where(child => child.Name.Length > 0
+                && rest.StartsWith(child.Name, comparison)
+                && (rest.Length == child.Name.Length || rest[child.Name.Length] == '\\'))
+            .MaxBy(child => child.Name.Length);
+
+    // 위치를 열 때 가는 폴더다. 가리키는 항목(PointsElsewhere)이면 가리키는 폴더이고, 그것을 찾지 못하면 null이다.
+    // 열거나 그 아래를 찾을 때 부른다. 목록을 만들 때 부르면 끊긴 네트워크 폴더를 가리키는 항목 하나가 목록 전체를 붙잡는다.
+    public static byte[]? Target(ShellLocation location)
+    {
+        if (!location.PointsElsewhere)
+        {
+            return location.IdList;
+        }
+
+        return Native.NameOf(location.IdList, Native.SIGDN_DESKTOPABSOLUTEPARSING) is { Length: > 0 } path
+            && Parse(path, out var isFolder) is { } idList
+            && isFolder
+            ? idList
+            : null;
+    }
+
+    // 셸이 푸는 이름(경로, 「::{…}」, 「shell:」)의 위치다. 풀지 못하면 null이다.
+    // 파일의 경로도 풀린다. 뷰는 파일로는 가지 않고 실패도 알리지 않으므로, 갈 곳을 찾을 때는 폴더가 아니면 없는 것으로 다룬다.
+    // 압축 파일은 폴더로 나오고 뷰도 그 안으로 간다.
+    public static byte[]? Parse(string name, out bool isFolder)
+    {
+        isFolder = false;
+        if (Native.SHParseDisplayName(name, IntPtr.Zero, out var pidl, Native.SFGAO_FOLDER, out var attributes) != 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            isFolder = (attributes & Native.SFGAO_FOLDER) != 0;
+            var idList = new byte[Native.ILGetSize(pidl)];
+            Marshal.Copy(pidl, idList, 0, idList.Length);
+            return idList;
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(pidl);
+        }
     }
 
     private static ShellLocation Location(byte[] idList) => new(Native.NameOf(idList, Native.SIGDN_NORMALDISPLAY) ?? "", idList);

@@ -106,7 +106,9 @@ internal static class Native
     public const uint SHCONTF_FOLDERS = 0x20;
     private const uint SHCONTF_INCLUDEHIDDEN = 0x80;
     private const uint SHCONTF_INCLUDESUPERHIDDEN = 0x10000;
+    public const uint AllHiddenItemFlags = SHCONTF_INCLUDEHIDDEN | SHCONTF_INCLUDESUPERHIDDEN;
     public const uint SFGAO_STREAM = 0x00400000;
+    public const uint SFGAO_FOLDER = 0x20000000;
 
     public const uint SIGDN_NORMALDISPLAY = 0x00000000;
     public const uint SIGDN_DESKTOPABSOLUTEPARSING = 0x80028000;

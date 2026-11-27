@@ -52,35 +52,8 @@ internal sealed class ExplorerHost : HwndHost
         }
     }
 
-    public void Navigate(string path)
-    {
-        if (_browser is null || Native.SHParseDisplayName(path, IntPtr.Zero, out var pidl, 0, out _) != 0)
-        {
-            return;
-        }
-
-        try
-        {
-            _browser.BrowseToIDList(pidl, Native.SBSP_ABSOLUTE);
-        }
-        finally
-        {
-            Marshal.FreeCoTaskMem(pidl);
-        }
-    }
-
-    public void Navigate(ShellLocation location)
-    {
-        // 가리키는 폴더는 열 때 찾는다. 목록을 만들 때 찾으면 끊긴 네트워크 폴더를 가리키는 항목 하나가 목록 전체를 붙잡는다.
-        if (location.PointsElsewhere && Native.NameOf(location.IdList, Native.SIGDN_DESKTOPABSOLUTEPARSING) is { } path)
-        {
-            Navigate(path);
-        }
-        else
-        {
-            Browse(location.IdList);
-        }
-    }
+    // 가리키는 폴더를 찾지 못했거나 셸이 이동을 받지 않으면 false다.
+    public bool Navigate(ShellLocation location) => ShellPath.Target(location) is { } idList && Browse(idList);
 
     // 뷰의 목록이 키를 받는 중인지. 뷰 안의 이름 편집 칸에 포커스가 있으면 아니다.
     public bool HasListFocus => HasFocusWithinCore() && Native.ClassNameOf(Native.GetFocus()) != "Edit";
@@ -157,7 +130,14 @@ internal sealed class ExplorerHost : HwndHost
         _browser.Initialize(_hwnd, ref rect, ref settings);
         _browser.Advise(_sink, out _cookie);
         // 탐색은 메시지를 펌프하는데, 이 메서드는 WPF 레이아웃 도중(디스패처 일시 중단 상태)에 불려 예외가 난다.
-        Dispatcher.BeginInvoke(() => Navigate(_initialPath));
+        Dispatcher.BeginInvoke(() =>
+        {
+            // 그 사이 탭이 닫혔으면 경로를 풀지도 않는다. 끊긴 네트워크 경로는 푸는 데 오래 걸린다.
+            if (_browser is not null && ShellPath.Parse(_initialPath, out _) is { } idList)
+            {
+                Browse(idList);
+            }
+        });
 
         return new HandleRef(this, _hwnd);
     }
