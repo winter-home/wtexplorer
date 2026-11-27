@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using WtExplorer.Core;
 using WtExplorer.Interop;
 
 namespace WtExplorer.Hosting;
@@ -22,9 +23,9 @@ internal readonly record struct ViewStatus(int ItemCount, int SelectedCount, lon
 
 internal sealed class ViewWatch : IDisposable
 {
-    // 뷰가 내는 알림(DShellFolderViewEvents) 가운데 선택, 열거 끝, 보기 모드, 내용, 아이콘 크기, 선택한 항목 자체가 바뀐 것이다.
+    // 뷰가 내는 알림(DShellFolderViewEvents) 가운데 선택, 열거 끝, 보기 모드, 내용, 정렬 끝, 아이콘 크기, 선택한 항목 자체가 바뀐 것이다.
     private static readonly Guid Events = new("62112aa2-ebe4-11cf-a5fb-0020afe7292d");
-    private static readonly int[] Changes = [200, 201, 205, 207, 215, 220];
+    private static readonly int[] Changes = [200, 201, 205, 207, 214, 215, 220];
 
     // 셸 메뉴에 시킬 때의 동작 이름이다. 잘라내기·복사·삭제는 선택의 메뉴에, 붙여넣기와 새 폴더는 바탕의 메뉴에 있다.
     private static readonly Dictionary<ViewActions, (uint Of, string Verb)> Verbs = new()
@@ -101,6 +102,28 @@ internal sealed class ViewWatch : IDisposable
     {
         var (mode, iconSize) = kind.ShellValue();
         _view.SetViewModeAndIconSize(mode, iconSize);
+    }
+
+    // 뷰가 받지 않으면 뷰의 정렬은 그대로다.
+    public void Sort(SortOrder sort)
+    {
+        var key = new PROPERTYKEY { FormatId = sort.FormatId, PropertyId = sort.PropertyId };
+        _view.SetSortColumns([new SORTCOLUMN { Key = key, Direction = sort.IsDescending ? -1 : 1 }], 1);
+    }
+
+    // 뷰의 보기 종류와 정렬의 첫 기준이다. 읽지 못한 것은 null이다.
+    public (ViewKind? Kind, SortOrder? Sort) ReadView()
+    {
+        ViewKind? kind = _view.GetViewModeAndIconSize(out var mode, out var iconSize) == 0 ? ViewKinds.Of(mode, iconSize) : null;
+        if (_view.GetSortColumnCount(out var count) != 0 || count < 1)
+        {
+            return (kind, null);
+        }
+
+        var columns = new SORTCOLUMN[count];
+        return _view.GetSortColumns(columns, count) != 0
+            ? (kind, null)
+            : (kind, new SortOrder(columns[0].Key.FormatId, columns[0].Key.PropertyId, columns[0].Direction < 0));
     }
 
     // 실패는 셸이 알린다. owner는 셸이 띄우는 창(확인, 진행)의 부모다.

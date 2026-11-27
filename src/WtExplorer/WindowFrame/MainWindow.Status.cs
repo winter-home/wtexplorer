@@ -1,5 +1,5 @@
 using System.Windows;
-using WtExplorer.Hosting;
+using WtExplorer.Core;
 using WtExplorer.Interop;
 
 namespace WtExplorer.WindowFrame;

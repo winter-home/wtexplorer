@@ -11,7 +11,7 @@ public class SessionFormatTests
     public void 쓴_내용을_읽으면_같은_상태가_된다()
     {
         var state = new WorkspaceState(
-            [new GroupState("작업", GroupColor.Red, true, [new TabState("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}", "내 PC", true), new TabState("b", "b", false)], 1)],
+            [new GroupState("작업", GroupColor.Red, true, [new TabState("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}", "내 PC", true), new TabState("b", "b", false, ViewKind.Tiles, new SortOrder(Guid.Parse("b725f130-47ef-101a-a5f1-02608c9eebac"), 12, true))], 1)],
             0);
         var window = new WindowPlacement(-1200, 40, 900, 600, true);
 
@@ -42,7 +42,7 @@ public class SessionFormatTests
     [InlineData("""{ "version": 1, "workspace": { "groups": [ { "name": "g", "color": "Red", "isPinned": false, "tabs": [ { "path": "a", "title": "a" } ], "activeTabIndex": 0 } ], "activeGroupIndex": 0 } }""")]
     [InlineData("""{ "version": 2, "workspace": { "groups": [], "activeGroupIndex": 0 } }""")]
     [InlineData("""{ "version": "2", "workspace": { "groups": [], "activeGroupIndex": 0 }, "window": null }""")]
-    [InlineData("""{ "version": 3, "workspace": { "groups": [], "activeGroupIndex": 0 }, "window": null }""")]
+    [InlineData("""{ "version": 99, "workspace": { "groups": [], "activeGroupIndex": 0 }, "window": null }""")]
     public void 읽지_못하는_내용은_거절한다(string content)
     {
         // 잘못된 UTF-8 바이트를 문자열로 적을 수 있도록 Latin-1로 바이트를 만든다.
@@ -59,5 +59,12 @@ public class SessionFormatTests
         Assert.Equal(new TabState("a", "A", true), parsed!.Workspace.Groups[0].Tabs[0]);
         Assert.Null(parsed.Window);
         Assert.Equal(GroupColor.Blue, new Workspace(Defaults, parsed.Workspace).ActiveGroup.Color);
+
+        var second = SessionFormat.Parse("""{ "version": 2, "workspace": { "groups": [ { "name": "g", "color": "Red", "isPinned": false, "tabs": [ { "path": "a", "title": "A", "isPinned": false } ], "activeTabIndex": 0 } ], "activeGroupIndex": 0 }, "window": { "left": 1, "top": 2, "width": 3, "height": 4, "isMaximized": false } }"""u8);
+        Assert.Equal(new TabState("a", "A", false, ViewKind.Details, null), second!.Workspace.Groups[0].Tabs[0]);
+        Assert.Equal(new WindowPlacement(1, 2, 3, 4, false), second.Window);
+
+        var unknown = SessionFormat.Parse("""{ "version": 3, "workspace": { "groups": [ { "name": "g", "color": "Red", "isPinned": false, "tabs": [ { "path": "a", "title": "A", "isPinned": false, "view": "Filmstrip", "sort": { "column": "{b725f130} 12", "isDescending": true } } ], "activeTabIndex": 0 } ], "activeGroupIndex": 0 }, "window": null }"""u8);
+        Assert.Equal(new TabState("a", "A", false, ViewKind.Details, null), new Workspace(Defaults, unknown!.Workspace).ToState().Groups[0].Tabs[0]);
     }
 }

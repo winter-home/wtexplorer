@@ -80,7 +80,7 @@ public sealed class SessionStoreTests : IDisposable
     [Fact]
     public void 더_높은_버전의_직전_저장본은_덮이지_않는다()
     {
-        const string newer = """{ "version": 3, "workspace": { "groups": [], "activeGroupIndex": 0 }, "window": null }""";
+        const string newer = """{ "version": 99, "workspace": { "groups": [], "activeGroupIndex": 0 }, "window": null }""";
         Open(out _).Save(State("a1"));
         File.WriteAllText(PathOf("session.bak.json"), newer);
 

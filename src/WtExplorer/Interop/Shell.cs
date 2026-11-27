@@ -189,6 +189,7 @@ internal static partial class Native
 
     public const uint EBO_NOBORDER = 0x40;
 
+    public const uint FWF_AUTOARRANGE = 0x00000001;
     public const uint FWF_NOHEADERINALLVIEWS = 0x01000000;
     public const uint FVM_ICON = 1;
     public const uint FVM_SMALLICON = 2;

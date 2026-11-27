@@ -168,7 +168,7 @@ public partial class MainWindow : Window
 
     private ExplorerHost CreateHost(FolderTab tab)
     {
-        var host = new ExplorerHost(tab.Path, _dark);
+        var host = new ExplorerHost(tab.Path, _dark, tab.View, tab.Sort);
         host.Navigated += (path, title) =>
         {
             // 알림이 메시지 처리로 넘어오는 사이에 탭이 닫혔을 수 있다.
@@ -203,6 +203,13 @@ public partial class MainWindow : Window
             if (host == ActiveHost)
             {
                 ShowStatus();
+            }
+        };
+        host.ViewChanged += () =>
+        {
+            if (_workspace.Contains(tab))
+            {
+                _workspace.SetTabView(tab, host.View, host.Sort);
             }
         };
         _hosts.Add(tab, host);

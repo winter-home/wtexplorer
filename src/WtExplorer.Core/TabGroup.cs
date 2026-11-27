@@ -8,6 +8,8 @@ public sealed class FolderTab
         Path = state.Path;
         Title = state.Title;
         IsPinned = state.IsPinned;
+        View = state.View;
+        Sort = state.Sort;
     }
 
     public string Path { get; internal set; }
@@ -16,7 +18,11 @@ public sealed class FolderTab
 
     public bool IsPinned { get; internal set; }
 
-    internal TabState ToState() => new(Path, Title, IsPinned);
+    public ViewKind View { get; internal set; }
+
+    public SortOrder? Sort { get; internal set; }
+
+    internal TabState ToState() => new(Path, Title, IsPinned, View, Sort);
 }
 
 public sealed class TabGroup

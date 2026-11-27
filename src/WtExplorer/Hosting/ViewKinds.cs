@@ -1,19 +1,7 @@
+using WtExplorer.Core;
 using WtExplorer.Interop;
 
 namespace WtExplorer.Hosting;
-
-// 탐색기 「보기」 메뉴의 종류다.
-internal enum ViewKind
-{
-    ExtraLargeIcons,
-    LargeIcons,
-    MediumIcons,
-    SmallIcons,
-    List,
-    Details,
-    Tiles,
-    Content,
-}
 
 internal static class ViewKinds
 {

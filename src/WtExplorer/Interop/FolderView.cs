@@ -9,6 +9,15 @@ internal struct PROPERTYKEY
     public uint PropertyId;
 }
 
+[StructLayout(LayoutKind.Sequential)]
+internal struct SORTCOLUMN
+{
+    public PROPERTYKEY Key;
+
+    // 1이면 오름차순, -1이면 내림차순이다.
+    public int Direction;
+}
+
 // 쓰지 않는 메서드는 vtable의 자리만 둔다. 부르면 안 된다. 실패는 결과로 받는다. 뷰가 폴더를 다 읽기 전이나 닫히는 중에는 실패할 수 있다.
 [ComImport, Guid("1af3a467-214f-4298-908e-06b03e0b39f9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IFolderView2
@@ -36,9 +45,9 @@ internal interface IFolderView2
     void SetText();
     void SetCurrentFolderFlags();
     void GetCurrentFolderFlags();
-    void GetSortColumnCount();
-    void SetSortColumns();
-    void GetSortColumns();
+    [PreserveSig] int GetSortColumnCount(out int count);
+    [PreserveSig] int SetSortColumns([In, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 1)] SORTCOLUMN[] columns, int count);
+    [PreserveSig] int GetSortColumns([Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 1)] SORTCOLUMN[] columns, int count);
     void GetItem();
     void GetVisibleItem();
     void GetSelectedItem();

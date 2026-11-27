@@ -187,6 +187,24 @@ public sealed class Workspace
         RaiseChanged();
     }
 
+    public void SetTabView(FolderTab tab, ViewKind view, SortOrder? sort)
+    {
+        GroupOf(tab);
+        if (!Enum.IsDefined(view))
+        {
+            throw new ArgumentOutOfRangeException(nameof(view));
+        }
+
+        if (tab.View == view && tab.Sort == sort)
+        {
+            return;
+        }
+
+        tab.View = view;
+        tab.Sort = sort;
+        RaiseChanged();
+    }
+
     public TabGroup AddGroup()
     {
         var group = CreateDefaultGroup(NextGroupName(), NextGroupColor());
@@ -355,7 +373,10 @@ public sealed class Workspace
             state.Name,
             Enum.IsDefined(state.Color) ? state.Color : _defaults.GroupColor,
             state.IsPinned,
-            tabs.Select(tab => new FolderTab(string.IsNullOrWhiteSpace(tab.Path) ? DefaultTab() with { IsPinned = tab.IsPinned } : tab)),
+            tabs.Select(tab => new FolderTab((string.IsNullOrWhiteSpace(tab.Path) ? tab with { Path = _defaults.TabPath, Title = _defaults.TabTitle } : tab) with
+            {
+                View = Enum.IsDefined(tab.View) ? tab.View : TabState.DefaultView,
+            })),
             state.ActiveTabIndex);
     }
 

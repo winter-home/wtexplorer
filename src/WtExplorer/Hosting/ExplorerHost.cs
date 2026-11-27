@@ -34,12 +34,22 @@ internal sealed class ExplorerHost : HwndHost
     private bool _isStatusStale;
     private bool _isStatusQueued;
 
-    public ExplorerHost(string initialPath, bool dark)
+    private readonly ViewTracker _tracker;
+
+    public ExplorerHost(string initialPath, bool dark, ViewKind view, SortOrder? sort)
     {
         _initialPath = initialPath;
         _dark = dark;
+        _tracker = new ViewTracker(view, sort);
         _sink = new Sink(this);
     }
+
+    // 탭의 보기 종류와 정렬이다. 뷰 안에서(메뉴, 단축키, 열 머리) 바뀌면 따라 바뀌고 알린다.
+    public ViewKind View => _tracker.View;
+
+    public SortOrder? Sort => _tracker.Sort;
+
+    public event Action? ViewChanged;
 
     // 탐색이 끝날 때마다 경로와 표시 이름을 알린다. 경로 문자열이 없는 위치에서는 경로가 null이다.
     // 검색 결과에서는 검색한 폴더의 것을 알린다. 검색 결과는 경로로 다시 열 수 없고, 탭의 위치는 검색한 폴더다.
@@ -254,7 +264,9 @@ internal sealed class ExplorerHost : HwndHost
 
         var rect = new RECT();
         // 열 머리글은 탐색기처럼 자세히 보기에서만 보인다. 이 표시가 없으면 내장 뷰는 아이콘 보기에도 머리글을 둔다.
-        var settings = new FOLDERSETTINGS { ViewMode = ViewKind.Details.ShellValue().Mode, Flags = Native.FWF_NOHEADERINALLVIEWS };
+        // 아이콘은 탐색기처럼 늘 정렬된 자리에 선다. 자동 정렬이 아닌 아이콘 보기는 정렬을 한 번의 동작으로만 다뤄,
+        // 셸의 정렬 메뉴가 지금 기준을 표시하지 않고 방향 항목도 꺼 둔다.
+        var settings = new FOLDERSETTINGS { ViewMode = View.ShellValue().Mode, Flags = Native.FWF_AUTOARRANGE | Native.FWF_NOHEADERINALLVIEWS };
         _browser.Initialize(_hwnd, ref rect, ref settings);
         _browser.Advise(_sink, out _cookie);
         // 탐색은 메시지를 펌프하는데, 이 메서드는 WPF 레이아웃 도중(디스패처 일시 중단 상태)에 불려 예외가 난다.
@@ -284,7 +296,7 @@ internal sealed class ExplorerHost : HwndHost
 
     protected override void DestroyWindowCore(HandleRef hwnd)
     {
-        Watch(null);
+        Watch(null, isNew: false);
         if (_browser is not null)
         {
             _browser.Unadvise(_cookie);
@@ -336,7 +348,8 @@ internal sealed class ExplorerHost : HwndHost
         (_browser as IInputObject)?.UIActivateIO(true, ref none);
     }
 
-    private void Watch(object? view)
+    // isNew는 방금 생긴 뷰인지다. 보던 뷰에 다시 잇는 것이면 뷰가 가진 보기와 정렬을 건드리지 않는다.
+    private void Watch(object? view, bool isNew)
     {
         // 앞 뷰의 연결을 먼저 비운다. 끊거나 새로 잇다가 실패하면 없어진 뷰를 계속 가리키게 된다.
         var previous = _watch;
@@ -344,6 +357,31 @@ internal sealed class ExplorerHost : HwndHost
         QueueStatus();
         previous?.Dispose();
         _watch = view is null ? null : ViewWatch.Attach(view, QueueStatus);
+        if (_watch is not { } watch)
+        {
+            return;
+        }
+
+        // 뷰는 탐색할 때마다 새로 생기고, 브라우저를 만들 때 준 보기 모드와 폴더의 기본 정렬로 돌아가 있다. 셸은 내장 뷰의 보기를 기억하지 않는다.
+        if (isNew)
+        {
+            watch.Show(View);
+            if (Sort is { } sort)
+            {
+                watch.Sort(sort);
+            }
+        }
+
+        var shown = watch.ReadView();
+        _tracker.Start(shown.Kind, shown.Sort);
+    }
+
+    private void TrackView()
+    {
+        if (_watch?.ReadView() is { } shown && _tracker.Observe(shown.Kind, shown.Sort))
+        {
+            ViewChanged?.Invoke();
+        }
     }
 
     private void QueueStatus()
@@ -359,6 +397,7 @@ internal sealed class ExplorerHost : HwndHost
         Dispatcher.BeginInvoke(() =>
         {
             _isStatusQueued = false;
+            TrackView();
             StatusChanged?.Invoke();
         });
     }
@@ -393,7 +432,7 @@ internal sealed class ExplorerHost : HwndHost
         public int OnViewCreated(object psv)
         {
             owner.ApplyTheme();
-            owner.Watch(psv);
+            owner.Watch(psv, isNew: true);
             return 0;
         }
 
@@ -454,7 +493,7 @@ internal sealed class ExplorerHost : HwndHost
             owner._history.Abandon();
 
             // 뷰를 만든 뒤에 실패했으면 연결이 보이지 않는 뷰에 가 있다. 브라우저가 보이는 뷰에 다시 잇는다.
-            owner.Watch(owner.CurrentView());
+            owner.Watch(owner.CurrentView(), isNew: false);
             return 0;
         }
     }

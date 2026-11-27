@@ -1,11 +1,12 @@
 <Window x:Class="WtExplorer.WindowFrame.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:core="clr-namespace:WtExplorer.Core;assembly=WtExplorer.Core"
         xmlns:hosting="clr-namespace:WtExplorer.Hosting"
         xmlns:interop="clr-namespace:WtExplorer.Interop"
         xmlns:local="clr-namespace:WtExplorer.WindowFrame"
         Title="wtexplorer" Width="1100" Height="720" MinWidth="520" Background="Transparent">
-    <!-- 최소 너비보다 좁아지면 캡션 버튼·추가 버튼·스크롤 버튼을 뺀 그룹 줄에 그룹이 설 자리가 없다. -->
+    <!-- 최소 너비보다 좁아지면 줄바꿈 없는 명령 모음의 오른쪽 끝이 잘리고, 캡션 버튼·추가 버튼·스크롤 버튼을 뺀 그룹 줄에 그룹이 설 자리가 없다. -->
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -39,14 +40,14 @@
                 닫혀 있는 메뉴는 창의 트리 밖이라 실행 중에 바뀐 모드의 색도 받지 못한다.
             -->
             <ContextMenu x:Key="ViewMenu" x:Shared="False" Placement="Bottom" MenuItem.Click="OnViewKindClick">
-                <MenuItem Header="아주 큰 아이콘" Tag="{x:Static hosting:ViewKind.ExtraLargeIcons}" />
-                <MenuItem Header="큰 아이콘" Tag="{x:Static hosting:ViewKind.LargeIcons}" />
-                <MenuItem Header="보통 아이콘" Tag="{x:Static hosting:ViewKind.MediumIcons}" />
-                <MenuItem Header="작은 아이콘" Tag="{x:Static hosting:ViewKind.SmallIcons}" />
-                <MenuItem Header="목록" Tag="{x:Static hosting:ViewKind.List}" />
-                <MenuItem Header="자세히" Tag="{x:Static hosting:ViewKind.Details}" />
-                <MenuItem Header="타일" Tag="{x:Static hosting:ViewKind.Tiles}" />
-                <MenuItem Header="내용" Tag="{x:Static hosting:ViewKind.Content}" />
+                <MenuItem Header="아주 큰 아이콘" Tag="{x:Static core:ViewKind.ExtraLargeIcons}" />
+                <MenuItem Header="큰 아이콘" Tag="{x:Static core:ViewKind.LargeIcons}" />
+                <MenuItem Header="보통 아이콘" Tag="{x:Static core:ViewKind.MediumIcons}" />
+                <MenuItem Header="작은 아이콘" Tag="{x:Static core:ViewKind.SmallIcons}" />
+                <MenuItem Header="목록" Tag="{x:Static core:ViewKind.List}" />
+                <MenuItem Header="자세히" Tag="{x:Static core:ViewKind.Details}" />
+                <MenuItem Header="타일" Tag="{x:Static core:ViewKind.Tiles}" />
+                <MenuItem Header="내용" Tag="{x:Static core:ViewKind.Content}" />
             </ContextMenu>
         </ResourceDictionary>
     </Window.Resources>
@@ -195,10 +196,10 @@
                 <DockPanel DockPanel.Dock="Bottom" Margin="12,2,8,2">
                     <!-- 탐색 버튼처럼 포커스를 받지 않는다. 누른 뒤의 키 입력이 뷰에 남는다. -->
                     <ToggleButton x:Name="LargeIconsButton" DockPanel.Dock="Right" Style="{StaticResource Chrome.IconToggle}" Content="&#xF0E2;" Focusable="False"
-                                  Tag="{x:Static hosting:ViewKind.LargeIcons}" AutomationProperties.Name="큰 아이콘" ToolTip="큰 아이콘 (Ctrl+Shift+2)"
+                                  Tag="{x:Static core:ViewKind.LargeIcons}" AutomationProperties.Name="큰 아이콘" ToolTip="큰 아이콘 (Ctrl+Shift+2)"
                                   Click="OnViewKindClick" />
                     <ToggleButton x:Name="DetailsButton" DockPanel.Dock="Right" Style="{StaticResource Chrome.IconToggle}" Content="&#xE8FD;" Focusable="False"
-                                  Tag="{x:Static hosting:ViewKind.Details}" AutomationProperties.Name="자세히" ToolTip="자세히 (Ctrl+Shift+6)"
+                                  Tag="{x:Static core:ViewKind.Details}" AutomationProperties.Name="자세히" ToolTip="자세히 (Ctrl+Shift+6)"
                                   Click="OnViewKindClick" />
                     <TextBlock x:Name="Status" VerticalAlignment="Center" Foreground="{DynamicResource Text.Secondary}" />
                     <TextBlock x:Name="SelectionStatus" Margin="16,0" VerticalAlignment="Center" Foreground="{DynamicResource Text.Secondary}"
