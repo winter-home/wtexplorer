@@ -37,6 +37,9 @@ internal sealed class StripList : ListBox
 
     public StripList()
     {
+        // 켜 두면 글자 키와 Esc가 탭이나 그룹을 바꾼다. 항목의 찾을 글자가 따로 없어 형식 이름과 견주고, Esc 같은 제어 글자는 모든 항목에 맞는다.
+        IsTextSearchEnabled = false;
+
         // 누른 항목이 누름을 처리한 뒤에 받는다. 그때 목록이 포인터를 잡았는지로 항목을 누른 것인지 가린다.
         AddHandler(MouseLeftButtonDownEvent, new MouseButtonEventHandler(OnPressed), handledEventsToo: true);
     }
