@@ -30,6 +30,7 @@ internal sealed class ExplorerHost : HwndHost
     private uint _cookie;
     private bool _isFirstViewFitted;
     private ViewWatch? _watch;
+    private int _watchGeneration;
     private ViewActions _placeActions;
     private ViewStatus? _status;
     private bool _isStatusStale;
@@ -79,7 +80,7 @@ internal sealed class ExplorerHost : HwndHost
     // 탐색을 시작하지 못했거나 시작한 탐색이 실패했다.
     public event Action? Failed;
 
-    // 뷰에서 폴더를 새 탭으로 열라고 했다(Ctrl을 누른 채 열기, 가운데 버튼). 그 폴더들을 알린다.
+    // 뷰에서 폴더를 새 탭으로 열라고 했다(Ctrl을 누른 채 열기, 가운데 버튼, 메뉴의 「새 탭에서 열기」). 그 폴더들을 알린다.
     public event Action<IReadOnlyList<ShellLocation>>? Opened;
 
     public bool CanGoBack => _history.CanGoBack;
@@ -380,12 +381,23 @@ internal sealed class ExplorerHost : HwndHost
     private void Watch(object? view, bool isNew)
     {
         // 앞 뷰의 연결을 먼저 비운다. 끊거나 새로 잇다가 실패하면 없어진 뷰를 계속 가리키게 된다.
+        var generation = ++_watchGeneration;
         var previous = _watch;
         _watch = null;
         QueueStatus();
         previous?.Dispose();
-        _watch = view is null ? null : ViewWatch.Attach(view, QueueStatus);
-        if (_watch is not { } watch)
+        var attached = view is null ? null : ViewWatch.Attach(view, QueueStatus, Open);
+
+        // 끊고 잇는 셸 호출 동안 메시지가 돌아 다시 불렸으면(뒤늦은 탐색 알림) 뒤의 호출이 이은 것을 두고 이것은 끊는다.
+        // 두면 뷰 창에 건 서브클래스가 아무도 쥐지 않는 연결에 남아, 수거된 뒤 그 창의 메시지에서 앱이 끝난다.
+        if (generation != _watchGeneration)
+        {
+            attached?.Dispose();
+            return;
+        }
+
+        _watch = attached;
+        if (attached is not { } watch)
         {
             return;
         }

@@ -73,6 +73,17 @@ internal sealed class ShellMenu : IDisposable
 
     public bool IsOf(object view) => ReferenceEquals(_view, view);
 
+    // 기본 항목(굵게 보이는 항목)이 여는 항목(open)이면 그 글자다. 「&」는 셸의 표기 그대로다.
+    // 셸은 여러 항목을 고르면(16개부터) 여는 항목을 빼고 다른 항목을 기본으로 한다.
+    public string? OpenText()
+    {
+        var at = Native.GetMenuDefaultItem(_handle, 1, 0);
+        var text = new StringBuilder(260);
+        return at >= 0
+            && VerbOf(Native.GetMenuItemID(_handle, at)) == "open"
+            && Native.GetMenuString(_handle, (uint)at, text, text.Capacity, Native.MF_BYPOSITION) > 0 ? text.ToString() : null;
+    }
+
     // 바탕 메뉴에서 「새로 만들기」 하위 메뉴의 항목이다.
     public IReadOnlyList<ShellMenuItem?> NewItems() => ItemsBeside(NewFolder);
 

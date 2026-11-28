@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Interop;
 using WtExplorer.Core;
 using WtExplorer.Interop;
 
@@ -37,21 +39,49 @@ internal sealed class ViewWatch : IDisposable
         [ViewActions.Create] = (Native.SVGIO_BACKGROUND, ShellMenu.NewFolder),
     };
 
+    private static readonly UIntPtr HookId = 1;
+
+    // 뷰가 띄우는 메뉴에 넣는 「새 탭에서 열기」의 번호다. 뷰의 항목과 겹치면 넣지 않는다.
+    private const uint OpenInNewTab = 0xFFF0;
+
     private readonly IFolderView2 _view;
 
     // 알림을 내는 객체다. 붙잡아 두지 않으면 수거되면서 연결이 끊겨, 알림이 처음 얼마 동안만 온다.
     private readonly object _source;
     private readonly Action _changed;
+    private readonly Action<IReadOnlyList<ShellLocation>> _opened;
 
-    private ViewWatch(IFolderView2 view, object source, Action changed)
+    // 뷰 창의 메시지와 메뉴가 받는 입력을 먼저 받는 함수다. 걸려 있는 동안 수거되면 안 된다.
+    private readonly Native.SubclassProc _hook;
+    private readonly Native.HookProc _filter;
+    private IntPtr _window;
+    private IntPtr _filterHook;
+
+    // 뷰가 메뉴를 띄우기 시작해 그 맨 위 메뉴를 아직 열지 않았다.
+    private bool _awaitsMenu;
+
+    // 메뉴 루프의 깊이와 항목을 넣은 루프의 깊이다. 메뉴 안에서 메뉴를 띄울 수 있어(TPM_RECURSE) 안쪽 루프의 끝으로 바깥 메뉴의 상태를 지우지 않는다.
+    private int _menuDepth;
+    private int _addedDepth = int.MaxValue;
+
+    // 「새 탭에서 열기」를 넣은 메뉴와 그 메뉴를 띄운 선택이다. 고르면 메뉴가 닫힌 뒤 그 선택을 연다.
+    private IntPtr _menu;
+    private IShellItemArray? _menuFolders;
+    private bool _isChosen;
+
+    private ViewWatch(IFolderView2 view, object source, Action changed, Action<IReadOnlyList<ShellLocation>> opened)
     {
         _view = view;
         _source = source;
         _changed = changed;
+        _opened = opened;
+        _hook = OnMessage;
+        _filter = OnMenuInput;
     }
 
     // 폴더 뷰가 아닌 뷰(웹 화면으로 그리는 위치)나 알림을 내지 않는 뷰에서는 null이다.
-    public static ViewWatch? Attach(object view, Action changed)
+    // opened는 메뉴에서 「새 탭에서 열기」를 골랐을 때 그 메뉴를 띄운 폴더들과 함께 부른다.
+    public static ViewWatch? Attach(object view, Action changed, Action<IReadOnlyList<ShellLocation>> opened)
     {
         var iid = Native.IID_IDispatch;
         if (view is not IFolderView2 folderView
@@ -61,12 +91,18 @@ internal sealed class ViewWatch : IDisposable
             return null;
         }
 
-        var watch = new ViewWatch(folderView, source, changed);
+        var watch = new ViewWatch(folderView, source, changed, opened);
         try
         {
             foreach (var change in Changes)
             {
                 ComEventsHelper.Combine(source, Events, change, changed);
+            }
+
+            // 창을 얻지 못하면 메뉴에 「새 탭에서 열기」를 넣지 않는다.
+            if (((IShellView)view).GetWindow(out var window) == 0 && Native.SetWindowSubclass(window, watch._hook, HookId, UIntPtr.Zero))
+            {
+                watch._window = window;
             }
         }
         catch (Exception e) when (e is COMException or InvalidCastException)
@@ -167,14 +203,195 @@ internal sealed class ViewWatch : IDisposable
 
     public void Dispose()
     {
+        Unhook();
         foreach (var change in Changes)
         {
             ComEventsHelper.Remove(_source, Events, change, _changed);
         }
     }
 
+    private void Unhook()
+    {
+        // 메뉴가 떠 있는 채 닫히면(실패한 탐색 뒤 같은 뷰에 다시 붙는 경우 등) 메뉴를 닫는다.
+        if (_menu != IntPtr.Zero)
+        {
+            Native.EndMenu();
+        }
+
+        EndMenu(opens: false);
+        if (_window != IntPtr.Zero)
+        {
+            Native.RemoveWindowSubclass(_window, _hook, HookId);
+            _window = IntPtr.Zero;
+        }
+    }
+
+    // 뷰 창에 오는 메시지를 뷰보다 먼저 받는다. 여기서 난 예외는 받을 곳이 없어 앱을 끝낸다.
+    // 메뉴는 뷰가 만들고 띄우고 실행한다. 앱이 띄우면 누른 자리(그룹 머리 등)와 키 상태에 따라 뷰가 바꾸는 항목과 동작을 따라 만들어야 한다.
+    private IntPtr OnMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, UIntPtr id, UIntPtr data)
+    {
+        switch (msg)
+        {
+            // 메뉴를 띄우는(TrackPopupMenu) 것이면 참이다. 그다음 처음 열리는 메뉴가 맨 위 메뉴다. 항목을 넣은 메뉴가 떠 있으면 안쪽 메뉴에는 넣지 않는다.
+            case Native.WM_ENTERMENULOOP:
+                _menuDepth++;
+                _awaitsMenu = wParam != IntPtr.Zero && _menu == IntPtr.Zero;
+                break;
+
+            // 뷰가 항목을 다 채운 뒤에 넣는다. lParam의 윗자리는 창 메뉴인지다.
+            case Native.WM_INITMENUPOPUP when _awaitsMenu && ((lParam.ToInt64() >> 16) & 0xffff) == 0:
+                _awaitsMenu = false;
+                var result = Native.DefSubclassProc(hwnd, msg, wParam, lParam);
+                AddOpenInNewTab(wParam);
+                return result;
+
+            case Native.WM_EXITMENULOOP:
+                _menuDepth = Math.Max(0, _menuDepth - 1);
+                if (_menuDepth < _addedDepth)
+                {
+                    EndMenu(opens: true);
+                }
+
+                break;
+
+            case Native.WM_NCDESTROY:
+                Unhook();
+                break;
+        }
+
+        return Native.DefSubclassProc(hwnd, msg, wParam, lParam);
+    }
+
+    // 폴더만 고른 메뉴의 여는 항목 다음에 넣는다. 탐색기가 두는 자리다.
+    // 바탕을 누르면 뷰가 선택을 먼저 비워 넣지 않는다. 열 머리의 메뉴는 이 창에 오지 않는다.
+    private void AddOpenInNewTab(IntPtr menu)
+    {
+        if (Native.GetMenuState(menu, OpenInNewTab, Native.MF_BYCOMMAND) != uint.MaxValue || FolderSelection(_view) is not { } folders)
+        {
+            return;
+        }
+
+        // 셸을 부르는 동안(뷰가 메뉴를 채울 때와 여는 항목을 찾을 때) 메시지가 돌아 이 연결이 닫혔으면 넣지 않는다. 닫힌 뒤에 건 훅은 풀 곳이 없다.
+        var open = OpenItemOf(menu);
+        if (open < 0 || _window == IntPtr.Zero)
+        {
+            Marshal.ReleaseComObject(folders);
+            return;
+        }
+
+        // 고른 것을 가로채지 못하면 넣지 않는다. 메뉴가 그 번호를 돌려주면 뷰는 모르는 번호로 실행하려 한다.
+        _filterHook = Native.SetWindowsHookEx(Native.WH_MSGFILTER, _filter, IntPtr.Zero, Native.GetCurrentThreadId());
+        _menuFolders = folders;
+        if (_filterHook == IntPtr.Zero || !Native.InsertMenu(menu, (uint)open + 1, Native.MF_BYPOSITION, (UIntPtr)OpenInNewTab, "새 탭에서 열기"))
+        {
+            EndMenu(opens: false);
+            return;
+        }
+
+        _menu = menu;
+        _addedDepth = _menuDepth;
+    }
+
+    // 여는 항목은 선택의 메뉴의 기본 항목이다. 기본 항목이 여는 항목이 아니면(폴더를 많이 고르면) 넣지 않는다. 메뉴의 기본 항목으로 찾지 않는다: 그룹 머리를 누르면 뷰가 그룹의 항목(그룹 축소 등)을 앞에 두고 그것을 기본 항목으로 한다.
+    private int OpenItemOf(IntPtr menu)
+    {
+        using var own = ShellMenu.Open((IShellView)_view, Native.SVGIO_SELECTION, Native.CMF_DEFAULTONLY, IntPtr.Zero);
+        if (own?.OpenText() is not { } open)
+        {
+            return -1;
+        }
+
+        var text = new StringBuilder(260);
+        for (var at = 0; at < Native.GetMenuItemCount(menu); at++)
+        {
+            if (Native.GetMenuString(menu, (uint)at, text, text.Capacity, Native.MF_BYPOSITION) > 0 && text.ToString() == open)
+            {
+                return at;
+            }
+        }
+
+        return -1;
+    }
+
+    // 메뉴가 받는 입력을 메뉴보다 먼저 본다. 넣은 항목을 고르는 입력(놓은 버튼, Enter)이면 그 입력을 버리고 메뉴를 닫는다.
+    // 그러면 메뉴는 아무것도 고르지 않은 것으로 끝나 뷰가 실행하지 않는다.
+    // 버튼은 놓은 자리의 창이 맨 위 메뉴의 창일 때만 본다. 화면 끝에서는 하위 메뉴가 맨 위 메뉴를 덮고 펼쳐질 수 있다.
+    // 메뉴 창은 이 스레드의 창이다. 다른 스레드의 창(메뉴 밖에서 놓은 버튼)에는 묻지 않는다. 그 창이 응답하지 않으면 이 스레드가 멈춘다.
+    private IntPtr OnMenuInput(int code, IntPtr wParam, IntPtr lParam)
+    {
+        // 메뉴 안에서 띄운 메뉴가 떠 있는 동안에는 보지 않는다. 그 메뉴의 Enter가 바깥 메뉴에서 밝혀진 항목을 고른 것이 된다.
+        // 뷰 창이 띄운 것은 메뉴 루프의 깊이로, 다른 창(셸 확장 등)이 띄운 것은 지금 메뉴의 주인으로 가린다.
+        if (code == Native.MSGF_MENU && _menu != IntPtr.Zero && _menuDepth == _addedDepth && MenuOwner() == _window)
+        {
+            var input = Marshal.PtrToStructure<MSG>(lParam);
+            var point = new POINT { X = input.pt_x, Y = input.pt_y };
+            var chooses = input.message is Native.WM_LBUTTONUP or Native.WM_RBUTTONUP
+                ? Native.WindowFromPoint(point) is var under
+                    && Native.GetWindowThreadProcessId(under, out _) == Native.GetCurrentThreadId()
+                    && Native.SendMessage(under, Native.MN_GETHMENU, IntPtr.Zero, IntPtr.Zero) == _menu
+                    && Native.MenuItemFromPoint(under, _menu, point) is >= 0 and var at
+                    && Native.GetMenuItemID(_menu, at) == OpenInNewTab
+                : input.message == Native.WM_KEYDOWN && (int)input.wParam == Native.VK_RETURN
+                    && Native.GetMenuState(_menu, OpenInNewTab, Native.MF_BYCOMMAND) is var state && state != uint.MaxValue && (state & Native.MF_HILITE) != 0;
+            if (chooses)
+            {
+                _isChosen = true;
+                Native.EndMenu();
+                return 1;
+            }
+        }
+
+        return Native.CallNextHookEx(_filterHook, code, wParam, lParam);
+    }
+
+    private static IntPtr MenuOwner()
+    {
+        var info = new GUITHREADINFO { Size = (uint)Marshal.SizeOf<GUITHREADINFO>() };
+        return Native.GetGUIThreadInfo(Native.GetCurrentThreadId(), ref info) ? info.MenuOwner : IntPtr.Zero;
+    }
+
+    // 넣은 항목을 지운다. 훅을 푼 뒤에 남은 항목을 고르면 아무 일도 일어나지 않는다.
+    // 상태를 먼저 비운 뒤 셸을 부른다. 셸을 부르는 동안 메시지가 돌아 이 연결이 닫히면(Unhook) 같은 선택을 또 놓게 된다.
+    private void EndMenu(bool opens)
+    {
+        if (_filterHook != IntPtr.Zero)
+        {
+            Native.UnhookWindowsHookEx(_filterHook);
+            _filterHook = IntPtr.Zero;
+        }
+
+        if (_menu != IntPtr.Zero)
+        {
+            Native.DeleteMenu(_menu, OpenInNewTab, Native.MF_BYCOMMAND);
+        }
+
+        var folders = _menuFolders;
+        var opensFolders = opens && _isChosen;
+        _menuFolders = null;
+        _menu = IntPtr.Zero;
+        _addedDepth = int.MaxValue;
+        _isChosen = false;
+        _awaitsMenu = false;
+        if (folders is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (opensFolders)
+            {
+                _opened(Locations(folders));
+            }
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(folders);
+        }
+    }
+
     // 선택한 것이 모두 폴더이면 그 선택이다. 받은 쪽이 놓는다.
-    // 압축 파일은 폴더로 치지 않는다. 폴더로도 열리지만 파일이고, 뷰가 하던 여는 동작을 그대로 둔다.
+    // 압축 파일은 폴더로 치지 않는다. 폴더로도 열리지만 파일이고, 뷰가 띄우는 메뉴와 여는 동작을 그대로 둔다.
     private static IShellItemArray? FolderSelection(IFolderView2 view)
     {
         var found = view.GetSelection(false, out var items);

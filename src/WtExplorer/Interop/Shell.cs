@@ -83,7 +83,7 @@ internal interface ICommDlgBrowser2
 [ComImport, Guid("000214e3-0000-0000-c000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IShellView
 {
-    void GetWindow(out IntPtr hwnd);
+    [PreserveSig] int GetWindow(out IntPtr hwnd);
     void ContextSensitiveHelp([MarshalAs(UnmanagedType.Bool)] bool enterMode);
     [PreserveSig] int TranslateAccelerator(ref MSG msg);
     void EnableModeless([MarshalAs(UnmanagedType.Bool)] bool enable);
