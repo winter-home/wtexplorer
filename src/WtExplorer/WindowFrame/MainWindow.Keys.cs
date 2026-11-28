@@ -13,6 +13,7 @@ public partial class MainWindow
     private bool _wasTreeFocused;
     private bool _isFocusFixPending;
     private HwndHost? _pressedHost;
+    private (UIElement Target, ExplorerHost Host)? _reclaim;
 
     // 내장 뷰에 포커스가 있을 때도 키는 뷰보다 먼저 여기를 지난다. 뷰가 같은 키를 쓰더라도 창의 단축키가 앞선다.
     protected override void OnPreviewKeyDown(KeyEventArgs e)
@@ -25,6 +26,41 @@ public partial class MainWindow
             var isRepeat = ((long)ComponentDispatcher.CurrentKeyboardMessage.lParam & Native.KF_PREVIOUSLY_DOWN) != 0;
             e.Handled = RunShortcut(e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers, isRepeat);
         }
+    }
+
+    // 뷰에서 이름을 고치던 중에 틀의 요소가 포커스를 받으면, 이름 칸을 닫은 뷰가 미뤄 두었다가 포커스를 자기 목록으로 되가져간다.
+    // 이름을 고치던 중인지는 이 단계에서만 알 수 있다. WPF가 창의 포커스를 옮기기 전이라 뷰의 이름 칸이 아직 포커스를 가진다.
+    protected override void OnPreviewGotKeyboardFocus(KeyboardFocusChangedEventArgs e)
+    {
+        base.OnPreviewGotKeyboardFocus(e);
+        if (e.NewFocus is UIElement target && ActiveHost is { IsEditingName: true } host)
+        {
+            _reclaim = (target, host);
+        }
+    }
+
+    protected override void OnLostKeyboardFocus(KeyboardFocusChangedEventArgs e)
+    {
+        base.OnLostKeyboardFocus(e);
+        if (_reclaim is not var (target, host) || e.OriginalSource != target)
+        {
+            return;
+        }
+
+        _reclaim = null;
+        if (e.NewFocus is not null)
+        {
+            return;
+        }
+
+        // 포커스를 잃는 처리 안에서는 다시 주지 못한다. 그 처리가 끝난 바로 뒤에 준다.
+        Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
+        {
+            if (IsActive && Keyboard.FocusedElement is null && host == ActiveHost && ((IKeyboardInputSink)host).HasFocusWithin())
+            {
+                target.Focus();
+            }
+        });
     }
 
     private bool RunShortcut(Key key, ModifierKeys modifiers, bool isRepeat)
@@ -200,9 +236,21 @@ public partial class MainWindow
                 _pressedHost = null;
 
                 // 입력하던 칸은 창 안에서 다른 곳을 누른 때처럼 입력을 끝낸다. 두면 다음에 돌아올 때 칸이 포커스를 가져간다.
-                if (pressed is IKeyboardInputSink sink && sink.HasFocusWithin())
+                // 누른 곳이 포커스를 가져가지 않았으면(뷰의 열 머리 등) 누른 칸으로 옮긴다. 창을 떠날 때의 자리로 돌아가지 않는다.
+                // 그사이 탭이 바뀌어 누른 뷰가 가려졌으면 누름이 없던 것으로 본다.
+                if (pressed is not null && (pressed == Tree || pressed == ActiveHost))
                 {
                     EndInputs();
+                    var missed = !((IKeyboardInputSink)pressed).HasFocusWithin();
+                    if (missed && pressed is ExplorerHost view)
+                    {
+                        view.FocusView();
+                    }
+                    else if (missed)
+                    {
+                        Tree.FocusTree();
+                    }
+
                     return;
                 }
 
@@ -224,6 +272,18 @@ public partial class MainWindow
         }
 
         return IntPtr.Zero;
+    }
+
+    // 포커스를 되돌리기 전에 들어온 누름과 키는 사용자가 포커스를 옮긴 것이다.
+    // 키는 꺼낸 뒤의 처리(ThreadPreprocessMessage)에서 이미 창의 단축키로 쓰이므로, 그 앞에서 본다. 되돌리기를 건 그 키를 되돌리기를 거둘 키로 보지 않는다.
+    private void WatchInput(ref MSG msg, ref bool handled)
+    {
+        if (msg.message is Native.WM_KEYDOWN or Native.WM_SYSKEYDOWN
+            or Native.WM_LBUTTONDOWN or Native.WM_RBUTTONDOWN or Native.WM_MBUTTONDOWN or Native.WM_XBUTTONDOWN
+            or Native.WM_NCLBUTTONDOWN or Native.WM_NCRBUTTONDOWN or Native.WM_NCMBUTTONDOWN or Native.WM_NCXBUTTONDOWN)
+        {
+            _reclaim = null;
+        }
     }
 
     // 뷰나 탐색 창의 누름은 최상위 창을 거치지 않으므로 스레드가 메시지를 꺼낼 때 본다.

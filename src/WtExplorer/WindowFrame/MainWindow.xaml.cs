@@ -62,6 +62,7 @@ public partial class MainWindow : Window
         AttachFrame(hwnd);
         HwndSource.FromHwnd(hwnd)!.AddHook(FocusProc);
         ComponentDispatcher.ThreadPreprocessMessage += WatchPress;
+        ComponentDispatcher.ThreadFilterMessage += WatchInput;
         HwndSource.FromHwnd(hwnd)!.AddHook(TravelProc);
         AttachClipboard(hwnd);
         RestorePlacement(hwnd);
@@ -82,6 +83,7 @@ public partial class MainWindow : Window
     {
         _workspace.Changed -= OnWorkspaceChanged;
         ComponentDispatcher.ThreadPreprocessMessage -= WatchPress;
+        ComponentDispatcher.ThreadFilterMessage -= WatchInput;
         base.OnClosed(e);
     }
 

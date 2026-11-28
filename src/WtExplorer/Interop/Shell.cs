@@ -432,6 +432,12 @@ internal static partial class Native
     public const int WM_KEYDOWN = 0x0100;
     public const int WM_LBUTTONDOWN = 0x0201;
     public const int WM_RBUTTONDOWN = 0x0204;
+    public const int WM_MBUTTONDOWN = 0x0207;
+    public const int WM_XBUTTONDOWN = 0x020B;
+    public const int WM_NCRBUTTONDOWN = 0x00A4;
+    public const int WM_NCMBUTTONDOWN = 0x00A7;
+    public const int WM_NCXBUTTONDOWN = 0x00AB;
+    public const int WM_SYSKEYDOWN = 0x0104;
     public const int WM_MOUSEHWHEEL = 0x020E;
     public const int WM_NCLBUTTONDOWN = 0x00A1;
     public const long KF_PREVIOUSLY_DOWN = 1L << 30;
