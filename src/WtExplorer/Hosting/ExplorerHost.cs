@@ -79,6 +79,9 @@ internal sealed class ExplorerHost : HwndHost
     // 탐색을 시작하지 못했거나 시작한 탐색이 실패했다.
     public event Action? Failed;
 
+    // 뷰에서 폴더를 새 탭으로 열라고 했다(Ctrl을 누른 채 열기, 가운데 버튼). 그 폴더들을 알린다.
+    public event Action<IReadOnlyList<ShellLocation>>? Opened;
+
     public bool CanGoBack => _history.CanGoBack;
 
     public bool CanGoForward => _history.CanGoForward;
@@ -283,6 +286,7 @@ internal sealed class ExplorerHost : HwndHost
         Native.SetDarkMode(_hwnd, _dark);
 
         _browser = (IExplorerBrowser)Activator.CreateInstance(Type.GetTypeFromCLSID(Native.CLSID_ExplorerBrowser)!)!;
+        (_browser as IObjectWithSite)?.SetSite(_sink);
         _browser.SetOptions(Native.EBO_NOBORDER);
 
         var rect = new RECT();
@@ -323,6 +327,7 @@ internal sealed class ExplorerHost : HwndHost
         if (_browser is not null)
         {
             _browser.Unadvise(_cookie);
+            (_browser as IObjectWithSite)?.SetSite(null);
             _browser.Destroy();
             Marshal.ReleaseComObject(_browser);
             _browser = null;
@@ -399,6 +404,9 @@ internal sealed class ExplorerHost : HwndHost
         _tracker.Start(shown.Kind, shown.Sort);
     }
 
+    // 뷰의 콜백 안에서 불린다. 탭을 만드는 일은 메시지 처리로 넘긴다.
+    private void Open(IReadOnlyList<ShellLocation> folders) => Dispatcher.BeginInvoke(() => Opened?.Invoke(folders));
+
     private void TrackView()
     {
         if (_watch?.ReadView() is { } shown && _tracker.Observe(shown.Kind, shown.Sort))
@@ -438,8 +446,60 @@ internal sealed class ExplorerHost : HwndHost
     // 폴더(Origin)와 그 아래에서 글자(Query)로 찾은 검색이다. Results는 그 결과를 보이는 검색 폴더다.
     private sealed record FolderSearch(string Query, byte[] Origin, byte[] Results);
 
-    private sealed class Sink(ExplorerHost owner) : IExplorerBrowserEvents
+    private sealed class Sink(ExplorerHost owner) : IExplorerBrowserEvents, IShellServiceProvider, ICommDlgBrowser, ICommDlgBrowser2
     {
+        public int QueryService(ref Guid service, ref Guid iid, out IntPtr result)
+        {
+            result = IntPtr.Zero;
+            if (service != typeof(ICommDlgBrowser).GUID)
+            {
+                return Native.E_NOINTERFACE;
+            }
+
+            var unknown = Marshal.GetIUnknownForObject(this);
+            try
+            {
+                return Marshal.QueryInterface(unknown, in iid, out result);
+            }
+            finally
+            {
+                Marshal.Release(unknown);
+            }
+        }
+
+        // 뷰가 항목을 열려고 할 때마다(두 번 누름, Enter, 가운데 버튼) 먼저 온다. 0을 돌려주면 뷰는 열지 않는다.
+        // Ctrl을 누른 채 열거나 가운데 버튼으로 누른 폴더는 새 탭으로 연다. 뷰에 맡기면 Ctrl은 탐색기 창을 띄우고 가운데 버튼은 이 탭을 옮긴다.
+        // 가운데 버튼은 시스템에 묻는다. WPF에 물으면 내장 창 위에서 누른 버튼이 눌린 것으로 나오지 않는다.
+        // 선택은 알린 뷰에서 읽는다. 호스트가 붙은 뷰(_watch)는 탐색 중 새 뷰가 보이기 전에 바뀐다.
+        public int OnDefaultCommand(IntPtr view)
+        {
+            if ((Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || Native.GetKeyState(Native.VK_MBUTTON) < 0)
+                && view != IntPtr.Zero
+                && ViewWatch.SelectedFolders(Marshal.GetObjectForIUnknown(view)) is { Count: > 0 } folders)
+            {
+                owner.Open(folders);
+                return 0;
+            }
+
+            return 1;
+        }
+
+        public int OnStateChange(IntPtr view, uint change) => 0;
+
+        public int IncludeObject(IntPtr view, IntPtr pidl) => 0;
+
+        public int Notify(IntPtr view, uint type) => 0;
+
+        // 1은 뷰의 글자를 그대로 쓰라는 답이다.
+        public int GetDefaultMenuText(IntPtr view, IntPtr text, int size) => 1;
+
+        // 이 인터페이스를 주면 뷰는 파일 대화 상자 안에 있는 것으로 보고 메뉴 맨 위에 「선택」을 넣고 항목마다 보일지 묻는다. 둘 다 끈다.
+        public int GetViewFlags(out uint flags)
+        {
+            flags = Native.CDB2GVF_NOSELECTVERB | Native.CDB2GVF_NOINCLUDEITEM;
+            return 0;
+        }
+
         public int OnNavigationPending(IntPtr pidlFolder)
         {
             var pending = new byte[Native.ILGetSize(pidlFolder)];

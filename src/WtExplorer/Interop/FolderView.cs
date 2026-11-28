@@ -105,6 +105,10 @@ internal interface IShellItem2
 internal static partial class Native
 {
     public const int SIATTRIBFLAGS_AND = 1;
+    public const int SIATTRIBFLAGS_OR = 2;
+
+    // 이것을 주지 않으면 셸은 항목이 많은 배열에서 앞쪽 일부만 보고 답한다.
+    public const int SIATTRIBFLAGS_ALLITEMS = 0x4000;
 
     [DllImport("shell32.dll")]
     public static extern int SHCreateItemFromIDList(byte[] pidl, ref Guid riid, out IShellItem2? item);

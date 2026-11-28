@@ -168,6 +168,15 @@ public class WorkspaceTests
         Assert.Equal(["a", "b", "c"], Paths(group));
         Assert.Same(added, group.ActiveTab);
 
+        var notified = 0;
+        void Count(object? sender, EventArgs e) => notified++;
+        workspace.Changed += Count;
+        workspace.AddTabs(workspace.Groups[1], [("y", "y"), ("z", "z")]);
+        workspace.Changed -= Count;
+        Assert.Equal(["x", "y", "z"], Paths(workspace.Groups[1]));
+        Assert.Same(workspace.Groups[1].Tabs[2], workspace.Groups[1].ActiveTab);
+        Assert.Equal(1, notified);
+
         var addedGroup = workspace.AddGroup();
         Assert.Equal(("기본 1", GroupColor.Red), (addedGroup.Name, addedGroup.Color));
         Assert.Same(addedGroup, workspace.Groups[2]);

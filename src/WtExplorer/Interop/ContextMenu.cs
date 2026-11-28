@@ -94,6 +94,12 @@ internal static partial class Native
     [DllImport("user32.dll", EntryPoint = "GetMenuStringW", CharSet = CharSet.Unicode)]
     public static extern int GetMenuString(IntPtr menu, uint item, StringBuilder text, int capacity, uint flags);
 
+    public const int VK_MBUTTON = 0x04;
+
+    // 지금 처리하는 메시지가 온 때의 키 상태다. 눌려 있으면 음수다.
+    [DllImport("user32.dll")]
+    public static extern short GetKeyState(int key);
+
     public const uint CF_HDROP = 15;
     public const int WM_CLIPBOARDUPDATE = 0x031D;
 

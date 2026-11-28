@@ -51,6 +51,34 @@ internal interface IExplorerBrowserEvents
     [PreserveSig] int OnNavigationFailed(IntPtr pidlFolder);
 }
 
+// 브라우저와 뷰가 호스트에 묻는 길이다. 브라우저에 사이트로 준 객체가 구현한다.
+[ComImport, Guid("6d5140c1-7436-11ce-8034-00aa006009fa"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IShellServiceProvider
+{
+    [PreserveSig] int QueryService(ref Guid service, ref Guid iid, out IntPtr result);
+}
+
+// 뷰가 호스트에 알리고 묻는 것이다. 뷰는 이 인터페이스의 IID를 서비스 이름으로 물어 찾는다.
+[ComImport, Guid("000214f1-0000-0000-c000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface ICommDlgBrowser
+{
+    [PreserveSig] int OnDefaultCommand(IntPtr view);
+    [PreserveSig] int OnStateChange(IntPtr view, uint change);
+    [PreserveSig] int IncludeObject(IntPtr view, IntPtr pidl);
+}
+
+// 앞의 세 자리는 ICommDlgBrowser의 것이다.
+[ComImport, Guid("10339516-2894-11d2-9039-00c04f8eeb3e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface ICommDlgBrowser2
+{
+    [PreserveSig] int OnDefaultCommand(IntPtr view);
+    [PreserveSig] int OnStateChange(IntPtr view, uint change);
+    [PreserveSig] int IncludeObject(IntPtr view, IntPtr pidl);
+    [PreserveSig] int Notify(IntPtr view, uint type);
+    [PreserveSig] int GetDefaultMenuText(IntPtr view, IntPtr text, int size);
+    [PreserveSig] int GetViewFlags(out uint flags);
+}
+
 // 쓰지 않는 메서드는 vtable의 자리만 둔다. 부르면 안 된다.
 [ComImport, Guid("000214e3-0000-0000-c000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IShellView
@@ -198,6 +226,9 @@ internal static partial class Native
     public const uint FVM_TILE = 6;
     public const uint FVM_CONTENT = 8;
 
+    public const int E_NOINTERFACE = unchecked((int)0x80004002);
+    public const uint CDB2GVF_NOSELECTVERB = 0x08;
+    public const uint CDB2GVF_NOINCLUDEITEM = 0x10;
     public const uint SVGIO_BACKGROUND = 0;
     public const uint SVGIO_SELECTION = 1;
     public const uint SVGIO_ALLVIEW = 2;

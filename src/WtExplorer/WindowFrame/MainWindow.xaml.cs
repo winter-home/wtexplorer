@@ -5,7 +5,9 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using WtExplorer.Core;
+using WtExplorer.Dialogs;
 using WtExplorer.Hosting;
+using WtExplorer.Interop;
 
 namespace WtExplorer.WindowFrame;
 
@@ -229,6 +231,13 @@ public partial class MainWindow : Window
                 FollowTree();
             }
         };
+        host.Opened += folders =>
+        {
+            if (host == ActiveHost && OpenTabs([.. folders.Select(folder => (folder.Name, (byte[]?)folder.IdList))]) is { Count: > 0 } failed)
+            {
+                ConfirmDialog.Tell(this, "새 탭에서 열기", $"이 위치를 열 수 없습니다.\n\n{string.Join('\n', failed)}");
+            }
+        };
         host.StatusChanged += () =>
         {
             if (host == ActiveHost)
@@ -246,6 +255,27 @@ public partial class MainWindow : Window
         _hosts.Add(tab, host);
         ViewArea.Children.Add(host);
         return host;
+    }
+
+    // 폴더들을 보이는 그룹의 새 탭으로 열고, 열지 못한 것의 이름을 돌려준다. 갈 곳(Target)을 찾지 못했거나 경로 문자열이 없는 위치는 탭으로 둘 수 없다.
+    private IReadOnlyList<string> OpenTabs(IReadOnlyList<(string Name, byte[]? Target)> folders)
+    {
+        var tabs = new List<(string Path, string Title)>();
+        var failed = new List<string>();
+        foreach (var (name, target) in folders)
+        {
+            if (target is not null && ShellPath.PathOf(target) is { } path)
+            {
+                tabs.Add((path, name));
+            }
+            else
+            {
+                failed.Add(name);
+            }
+        }
+
+        _workspace.AddTabs(_workspace.ActiveGroup, tabs);
+        return failed;
     }
 
     private void OnGroupChanged(object sender, SelectionChangedEventArgs e)

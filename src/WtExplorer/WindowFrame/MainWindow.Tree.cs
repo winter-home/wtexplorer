@@ -27,11 +27,7 @@ public partial class MainWindow
 
     private void OnTreeOpened(ShellLocation location, byte[]? target)
     {
-        if (target is not null && ShellPath.PathOf(target) is { } path)
-        {
-            _workspace.AddTab(_workspace.ActiveGroup, path, location.Name);
-        }
-        else
+        if (OpenTabs([(location.Name, target)]).Count > 0)
         {
             TellTreeFailure(location);
         }

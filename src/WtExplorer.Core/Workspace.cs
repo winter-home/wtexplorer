@@ -76,16 +76,33 @@ public sealed class Workspace
 
     public FolderTab AddTab(TabGroup group) => AddTab(group, _defaults.TabPath, _defaults.TabTitle);
 
-    public FolderTab AddTab(TabGroup group, string path, string title)
+    public FolderTab AddTab(TabGroup group, string path, string title) => AddTabs(group, [(path, title)])[0];
+
+    // 여러 탭을 한 번의 변경으로 더하고 마지막 것을 보이는 탭으로 한다. 하나씩 더하면 더할 때마다 그 탭이 보이는 탭이 되어 화면이 그 탭의 뷰를 만든다.
+    // 더한 탭들을 준다. 변경 알림을 받은 쪽이 보이는 탭을 바꿀 수 있어, 알린 뒤의 보이는 탭이 더한 탭이라는 보장은 없다.
+    public IReadOnlyList<FolderTab> AddTabs(TabGroup group, IReadOnlyList<(string Path, string Title)> tabs)
     {
         Require(group);
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        ArgumentNullException.ThrowIfNull(title);
-        var tab = new FolderTab(new TabState(path, title, IsPinned: false));
-        group.Items.Add(tab);
-        group.ActiveTab = tab;
+        foreach (var (path, title) in tabs)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(path);
+            ArgumentNullException.ThrowIfNull(title);
+        }
+
+        if (tabs.Count == 0)
+        {
+            return [];
+        }
+
+        var added = tabs.Select(tab => new FolderTab(new TabState(tab.Path, tab.Title, IsPinned: false))).ToList();
+        foreach (var tab in added)
+        {
+            group.Items.Add(tab);
+        }
+
+        group.ActiveTab = added[^1];
         RaiseChanged();
-        return tab;
+        return added;
     }
 
     public FolderTab DuplicateTab(FolderTab tab)

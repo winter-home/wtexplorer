@@ -147,12 +147,80 @@ internal sealed class ViewWatch : IDisposable
 
     public bool Shows(ShellMenu menu) => menu.IsOf(_view);
 
+    // 뷰에서 선택한 것이 모두 폴더이면 그 폴더들이다. 아니면(선택이 없을 때, 폴더 뷰가 아닐 때 포함) 비어 있다.
+    public static IReadOnlyList<ShellLocation> SelectedFolders(object view)
+    {
+        if (view is not IFolderView2 shown || FolderSelection(shown) is not { } items)
+        {
+            return [];
+        }
+
+        try
+        {
+            return Locations(items);
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(items);
+        }
+    }
+
     public void Dispose()
     {
         foreach (var change in Changes)
         {
             ComEventsHelper.Remove(_source, Events, change, _changed);
         }
+    }
+
+    // 선택한 것이 모두 폴더이면 그 선택이다. 받은 쪽이 놓는다.
+    // 압축 파일은 폴더로 치지 않는다. 폴더로도 열리지만 파일이고, 뷰가 하던 여는 동작을 그대로 둔다.
+    private static IShellItemArray? FolderSelection(IFolderView2 view)
+    {
+        var found = view.GetSelection(false, out var items);
+        if (items is null)
+        {
+            return null;
+        }
+
+        if (found == 0
+            && items.GetAttributes(Native.SIATTRIBFLAGS_AND | Native.SIATTRIBFLAGS_ALLITEMS, Native.SFGAO_FOLDER, out var folders) >= 0
+            && (folders & Native.SFGAO_FOLDER) != 0
+            && items.GetAttributes(Native.SIATTRIBFLAGS_OR | Native.SIATTRIBFLAGS_ALLITEMS, Native.SFGAO_STREAM, out var files) >= 0
+            && (files & Native.SFGAO_STREAM) == 0)
+        {
+            return items;
+        }
+
+        Marshal.ReleaseComObject(items);
+        return null;
+    }
+
+    // PIDL을 구하지 못한 항목은 뺀다.
+    private static IReadOnlyList<ShellLocation> Locations(IShellItemArray items)
+    {
+        var locations = new List<ShellLocation>();
+        if (items.GetCount(out var count) != 0)
+        {
+            return locations;
+        }
+
+        for (uint at = 0; at < count; at++)
+        {
+            if (items.GetItemAt(at, out var item) != 0 || item is null)
+            {
+                continue;
+            }
+
+            var idList = Native.IdListOf(item);
+            Marshal.ReleaseComObject(item);
+            if (idList is not null)
+            {
+                locations.Add(new ShellLocation(Native.NameOf(idList, Native.SIGDN_NORMALDISPLAY) ?? "", idList));
+            }
+        }
+
+        return locations;
     }
 
     private void ReadSelection(out long? bytes, out ViewActions actions)
