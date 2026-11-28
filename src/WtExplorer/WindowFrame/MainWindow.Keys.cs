@@ -109,10 +109,36 @@ public partial class MainWindow
             case (ModifierKeys.None, Key.F5):
                 ActiveHost?.Reload();
                 return true;
+            case (ModifierKeys.None, Key.F6):
+                MovePane(1);
+                return true;
+            case (ModifierKeys.Shift, Key.F6):
+                MovePane(-1);
+                return true;
             default:
                 return false;
         }
     }
+
+    // 줄의 칸에는 곁의 추가 버튼도 든다.
+    private void MovePane(int step)
+    {
+        (Func<bool> Has, Action Focus)[] panes =
+        [
+            (() => GroupRow.IsKeyboardFocusWithin, () => FocusSelected(GroupList)),
+            (() => TabRow.IsKeyboardFocusWithin, () => FocusSelected(TabList)),
+            (() => PathBox.IsKeyboardFocusWithin, _pathInput.Begin),
+            (() => SearchBox.IsKeyboardFocusWithin, _searchInput.Begin),
+            (() => ((IKeyboardInputSink)Tree).HasFocusWithin(), Tree.FocusTree),
+            (() => ActiveHost is IKeyboardInputSink host && host.HasFocusWithin(), () => ActiveHost?.FocusView()),
+        ];
+        var at = Array.FindIndex(panes, pane => pane.Has());
+        var next = at < 0 ? (step > 0 ? 0 : panes.Length - 1) : (at + step + panes.Length) % panes.Length;
+        panes[next].Focus();
+    }
+
+    private static void FocusSelected(ListBox list) =>
+        (list.ItemContainerGenerator.ContainerFromItem(list.SelectedItem) as ListBoxItem)?.Focus();
 
     private static void Step<T>(IReadOnlyList<T> items, T current, int step, Action<T> activate)
         where T : class

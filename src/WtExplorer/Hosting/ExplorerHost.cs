@@ -10,6 +10,8 @@ namespace WtExplorer.Hosting;
 
 internal sealed class ExplorerHost : HwndHost
 {
+    private static readonly int[] ShiftKeys = [Native.VK_SHIFT, Native.VK_LSHIFT, Native.VK_RSHIFT];
+
     private readonly string _initialPath;
     private readonly Sink _sink;
 
@@ -31,6 +33,7 @@ internal sealed class ExplorerHost : HwndHost
     private bool _isFirstViewFitted;
     private ViewWatch? _watch;
     private int _watchGeneration;
+    private bool _isEnteringAtEnd;
     private ViewActions _placeActions;
     private ViewStatus? _status;
     private bool _isStatusStale;
@@ -366,15 +369,76 @@ internal sealed class ExplorerHost : HwndHost
     }
 
     // 뷰에 키를 넘기지 않으면 F2·Delete·Ctrl+C 같은 탐색기 단축키가 동작하지 않는다.
+    // 뷰 안의 Tab(항목과 열 머리 사이)은 뷰가 한다. 뷰가 받지 않은 Tab은 틀로 넘긴다.
     protected override bool TranslateAcceleratorCore(ref MSG msg, ModifierKeys modifiers)
     {
-        return _browser is IInputObject input && input.TranslateAcceleratorIO(ref msg) == 0;
+        if (_browser is IInputObject input && input.TranslateAcceleratorIO(ref msg) == 0)
+        {
+            return true;
+        }
+
+        return HostTab.Leave(this, msg, modifiers);
     }
 
+    protected override bool TabIntoCore(TraversalRequest request)
+    {
+        if (!HostTab.Enters(request))
+        {
+            return false;
+        }
+
+        _isEnteringAtEnd = request.FocusNavigationDirection is FocusNavigationDirection.Previous or FocusNavigationDirection.Last;
+        try
+        {
+            FocusView();
+        }
+        finally
+        {
+            _isEnteringAtEnd = false;
+        }
+
+        return true;
+    }
+
+    // 뷰는 활성이 될 때 Shift가 눌려 있으면 Shift+Tab으로 들어온 것으로 보고 끝 요소(열 머리)에 포커스를 둔다.
+    // Shift+F6·Ctrl+Shift+Tab 같은 다른 길로 올 때는 항목에 두도록, Shift+Tab으로 들어올 때가 아니면 그동안만 Shift를 뗀 것으로 한다.
+    // 되돌릴 때는 Shift를 아직 누르고 있을 때만 되돌린다. 그사이 놓은 입력이 처리됐는데 되돌리면 Shift가 눌린 채 남는다.
     private void ActivateView()
     {
-        var none = default(MSG);
-        (_browser as IInputObject)?.UIActivateIO(true, ref none);
+        var held = new byte[256];
+        var release = !_isEnteringAtEnd && Native.GetKeyboardState(held) && (held[Native.VK_SHIFT] & 0x80) != 0;
+        if (release)
+        {
+            SetShift(held.Select(key => (byte)(key & 0x7f)).ToArray());
+        }
+
+        try
+        {
+            var none = default(MSG);
+            (_browser as IInputObject)?.UIActivateIO(true, ref none);
+        }
+        finally
+        {
+            if (release && Native.GetAsyncKeyState(Native.VK_SHIFT) < 0)
+            {
+                SetShift(held);
+            }
+        }
+    }
+
+    // 그사이 처리된 다른 키의 상태를 덮지 않게 Shift 키만 바꾼다.
+    private static void SetShift(byte[] from)
+    {
+        var keys = new byte[256];
+        if (Native.GetKeyboardState(keys))
+        {
+            foreach (var key in ShiftKeys)
+            {
+                keys[key] = from[key];
+            }
+
+            Native.SetKeyboardState(keys);
+        }
     }
 
     // isNew는 방금 생긴 뷰인지다. 보던 뷰에 다시 잇는 것이면 뷰가 가진 보기와 정렬을 건드리지 않는다.

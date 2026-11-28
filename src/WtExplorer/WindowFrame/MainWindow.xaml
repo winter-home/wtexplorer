@@ -57,7 +57,7 @@
             <DockPanel Height="{StaticResource Chrome.GroupRowHeight}">
                 <Border x:Name="CaptionButtonSpace" DockPanel.Dock="Right" />
                 <!-- 그룹이 줄을 다 채워도 창을 끌어 옮길 자리가 오른쪽에 남게 한다. -->
-                <Grid HorizontalAlignment="Left" Margin="{StaticResource Chrome.DragSpace}">
+                <Grid x:Name="GroupRow" HorizontalAlignment="Left" Margin="{StaticResource Chrome.DragSpace}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition />
                         <ColumnDefinition Width="Auto" />
@@ -71,7 +71,7 @@
                             AutomationProperties.Name="새 그룹" ToolTip="새 그룹" Click="OnAddGroup" />
                 </Grid>
             </DockPanel>
-            <Grid Height="{StaticResource Chrome.TabRowHeight}" HorizontalAlignment="Left">
+            <Grid x:Name="TabRow" Height="{StaticResource Chrome.TabRowHeight}" HorizontalAlignment="Left">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition />
                     <ColumnDefinition Width="Auto" />

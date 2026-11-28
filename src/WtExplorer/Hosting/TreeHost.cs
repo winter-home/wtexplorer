@@ -365,9 +365,14 @@ internal sealed class TreeHost : HwndHost
     }
 
     // 트리는 키를 창 메시지로 받는다. 여기서 넘기지 않으면 WPF가 화살표 키를 틀의 요소 사이를 옮겨 다니는 키로 써서 포커스가 트리를 떠난다.
-    // Tab은 WPF에 둔다. 트리 밖으로 나가는 키다.
+    // Tab은 트리 밖으로 나가는 키다.
     protected override bool TranslateAcceleratorCore(ref MSG msg, ModifierKeys modifiers)
     {
+        if (HostTab.Leave(this, msg, modifiers))
+        {
+            return true;
+        }
+
         if (msg.message != Native.WM_KEYDOWN || (int)msg.wParam == Native.VK_TAB)
         {
             return false;
@@ -375,6 +380,17 @@ internal sealed class TreeHost : HwndHost
 
         Native.TranslateMessage(ref msg);
         Native.DispatchMessage(ref msg);
+        return true;
+    }
+
+    protected override bool TabIntoCore(TraversalRequest request)
+    {
+        if (!HostTab.Enters(request))
+        {
+            return false;
+        }
+
+        FocusTree();
         return true;
     }
 

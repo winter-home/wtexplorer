@@ -291,6 +291,16 @@ internal static partial class Native
     [DllImport("user32.dll")]
     public static extern IntPtr SetFocus(IntPtr hwnd);
 
+    [DllImport("user32.dll")]
+    public static extern bool GetKeyboardState(byte[] state);
+
+    [DllImport("user32.dll")]
+    public static extern bool SetKeyboardState(byte[] state);
+
+    // 지금 실제로 눌려 있으면 음수다. 스레드가 아직 처리하지 않은 입력도 반영한다.
+    [DllImport("user32.dll")]
+    public static extern short GetAsyncKeyState(int key);
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string? title);
 
@@ -427,6 +437,9 @@ internal static partial class Native
     public const long KF_PREVIOUSLY_DOWN = 1L << 30;
     public const int VK_TAB = 0x09;
     public const int VK_ESCAPE = 0x1B;
+    public const int VK_SHIFT = 0x10;
+    public const int VK_LSHIFT = 0xA0;
+    public const int VK_RSHIFT = 0xA1;
 
     public const int HTCLIENT = 1;
     public const int HTCAPTION = 2;
