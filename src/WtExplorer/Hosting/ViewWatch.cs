@@ -282,7 +282,7 @@ internal sealed class ViewWatch : IDisposable
         // 고른 것을 가로채지 못하면 넣지 않는다. 메뉴가 그 번호를 돌려주면 뷰는 모르는 번호로 실행하려 한다.
         _filterHook = Native.SetWindowsHookEx(Native.WH_MSGFILTER, _filter, IntPtr.Zero, Native.GetCurrentThreadId());
         _menuFolders = folders;
-        if (_filterHook == IntPtr.Zero || !Native.InsertMenu(menu, (uint)open + 1, Native.MF_BYPOSITION, (UIntPtr)OpenInNewTab, "새 탭에서 열기"))
+        if (_filterHook == IntPtr.Zero || !Native.InsertMenu(menu, (uint)open + 1, Native.MF_BYPOSITION, (UIntPtr)OpenInNewTab, ShellMenu.OpenInNewTabText))
         {
             EndMenu(opens: false);
             return;

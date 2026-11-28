@@ -13,6 +13,8 @@ internal sealed class ShellMenu : IDisposable
 {
     public const string NewFolder = "NewFolder";
 
+    public const string OpenInNewTabText = "새 탭에서 열기";
+
     private const string SortAscending = "sortascending";
 
     private const uint FirstId = 1;
@@ -80,7 +82,7 @@ internal sealed class ShellMenu : IDisposable
         var at = Native.GetMenuDefaultItem(_handle, 1, 0);
         var text = new StringBuilder(260);
         return at >= 0
-            && VerbOf(Native.GetMenuItemID(_handle, at)) == "open"
+            && VerbOf(_menu, Native.GetMenuItemID(_handle, at) - FirstId) == "open"
             && Native.GetMenuString(_handle, (uint)at, text, text.Capacity, Native.MF_BYPOSITION) > 0 ? text.ToString() : null;
     }
 
@@ -115,7 +117,7 @@ internal sealed class ShellMenu : IDisposable
             // 하위 메뉴는 열릴 때 채워진다. 띄우지 않으므로 열린 것으로 알려 채운다. 알릴 길이 없는 메뉴는 이미 채워 둔 것을 읽는다.
             (_menu as IContextMenu2)?.HandleMenuMsg(Native.WM_INITMENUPOPUP, parent.SubMenu, (IntPtr)at);
             var items = Items(parent.SubMenu);
-            if (items.Exists(item => item is not null && VerbOf(item.Id) == verb))
+            if (items.Exists(item => item is not null && VerbOf(_menu, item.Id - FirstId) == verb))
             {
                 return items;
             }
@@ -175,10 +177,11 @@ internal sealed class ShellMenu : IDisposable
         return Native.GetMenuItemInfo(menu, at, true, ref info) ? info : null;
     }
 
-    private string? VerbOf(uint id)
+    // 메뉴의 첫 번호에서 센 항목의 동작 이름이다. 없으면 null이다.
+    public static string? VerbOf(IContextMenu menu, uint offset)
     {
         var name = new byte[2 * 64];
-        if (_menu.GetCommandString((UIntPtr)(id - FirstId), Native.GCS_VERBW, IntPtr.Zero, name, (uint)name.Length / 2) != 0)
+        if (menu.GetCommandString((UIntPtr)offset, Native.GCS_VERBW, IntPtr.Zero, name, (uint)name.Length / 2) != 0)
         {
             return null;
         }

@@ -19,6 +19,19 @@ internal struct CMINVOKECOMMANDINFO
     public IntPtr Icon;
 }
 
+// 늘린 실행 정보다. 유니코드로 시키면(CMIC_MASK_UNICODE) 동작 이름이나 번호는 VerbW에 온다.
+[StructLayout(LayoutKind.Sequential)]
+internal struct CMINVOKECOMMANDINFOEX
+{
+    public CMINVOKECOMMANDINFO Base;
+    public IntPtr Title;
+    public IntPtr VerbW;
+    public IntPtr ParametersW;
+    public IntPtr DirectoryW;
+    public IntPtr TitleW;
+    public POINT Invoke;
+}
+
 [StructLayout(LayoutKind.Sequential)]
 internal struct POINT
 {
@@ -60,20 +73,41 @@ internal interface IContextMenu
     [PreserveSig] int GetCommandString(UIntPtr id, uint type, IntPtr reserved, [Out, MarshalAs(UnmanagedType.LPArray)] byte[] name, uint size);
 }
 
-// 하위 메뉴를 채우게 하는 데만 쓴다. 앞의 세 자리는 IContextMenu의 것이다.
+// IContextMenu와 같은 인터페이스다. 남의 메뉴를 감싸 넘기는 쪽(TreeMenu)이 쓴다.
+// 실행 정보와 글자 버퍼는 받은 주소 그대로 넘긴다. 실행 정보는 늘린 모양(CMINVOKECOMMANDINFOEX)으로 올 수 있고, 버퍼의 글자 종류는 type이 정한다.
+[ComImport, Guid("000214e4-0000-0000-c000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IContextMenuPass
+{
+    [PreserveSig] int QueryContextMenu(IntPtr menu, uint index, uint firstId, uint lastId, uint flags);
+    [PreserveSig] int InvokeCommand(IntPtr info);
+    [PreserveSig] int GetCommandString(UIntPtr id, uint type, IntPtr reserved, IntPtr name, uint size);
+}
+
+// 하위 메뉴와 직접 그리는 항목(보내기 등)은 메뉴를 띄운 쪽이 이것으로 메뉴에 메시지를 넘겨 채운다.
 [ComImport, Guid("000214f4-0000-0000-c000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IContextMenu2
 {
-    void QueryContextMenu();
-    void InvokeCommand();
-    void GetCommandString();
+    [PreserveSig] int QueryContextMenu(IntPtr menu, uint index, uint firstId, uint lastId, uint flags);
+    [PreserveSig] int InvokeCommand(IntPtr info);
+    [PreserveSig] int GetCommandString(UIntPtr id, uint type, IntPtr reserved, IntPtr name, uint size);
     [PreserveSig] int HandleMenuMsg(uint msg, IntPtr wParam, IntPtr lParam);
+}
+
+[ComImport, Guid("bcfce0a0-ec17-11d0-8d10-00a0c90f2719"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IContextMenu3
+{
+    [PreserveSig] int QueryContextMenu(IntPtr menu, uint index, uint firstId, uint lastId, uint flags);
+    [PreserveSig] int InvokeCommand(IntPtr info);
+    [PreserveSig] int GetCommandString(UIntPtr id, uint type, IntPtr reserved, IntPtr name, uint size);
+    [PreserveSig] int HandleMenuMsg(uint msg, IntPtr wParam, IntPtr lParam);
+    [PreserveSig] int HandleMenuMsg2(uint msg, IntPtr wParam, IntPtr lParam, IntPtr result);
 }
 
 [ComImport, Guid("fc4801a3-2ba9-11cf-a229-00aa003d7352"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IObjectWithSite
 {
     [PreserveSig] int SetSite([MarshalAs(UnmanagedType.IUnknown)] object? site);
+    [PreserveSig] int GetSite(ref Guid iid, out IntPtr site);
 }
 
 internal static partial class Native
@@ -82,6 +116,9 @@ internal static partial class Native
     public const uint CMF_DEFAULTONLY = 0x01;
     public const uint CMF_SYNCCASCADEMENU = 0x1000;
     public const uint GCS_VERBW = 4;
+    public const uint GCS_VALIDATEA = 2;
+    public const uint GCS_VALIDATEW = 6;
+    public const uint CMIC_MASK_UNICODE = 0x4000;
     public const int SW_SHOWNORMAL = 1;
     public const uint WM_INITMENUPOPUP = 0x0117;
 

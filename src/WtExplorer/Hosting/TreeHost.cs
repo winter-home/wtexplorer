@@ -50,7 +50,7 @@ internal sealed class TreeHost : HwndHost
     // 사용자가 트리에서 고른 위치(누름, 키보드로 옮긴 선택)와 그 위치를 열 때 가는 폴더다. 폴더를 찾지 못했으면 null이다.
     public event Action<ShellLocation, byte[]?>? Chosen;
 
-    // 새 탭으로 열라고 누른 위치(가운데 버튼, Ctrl+누름)와 가는 폴더다.
+    // 새 탭으로 열라고 한 위치(가운데 버튼, Ctrl+누름, 메뉴의 「새 탭에서 열기」)와 가는 폴더다.
     public event Action<ShellLocation, byte[]?>? Opened;
 
     public void SetDark(bool dark)
@@ -533,7 +533,51 @@ internal sealed class TreeHost : HwndHost
         public int OnAfterContextMenu(IntPtr item, IntPtr menu, IntPtr iid, out IntPtr result)
         {
             result = IntPtr.Zero;
-            return NotImplemented;
+            if (item == IntPtr.Zero || menu == IntPtr.Zero)
+            {
+                return NotImplemented;
+            }
+
+            var shellItem = Marshal.GetObjectForIUnknown(item);
+            byte[]? idList;
+            try
+            {
+                idList = Native.IdListOf(shellItem);
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(shellItem);
+            }
+
+            if (idList is null)
+            {
+                return NotImplemented;
+            }
+
+            // 감싸지 못하면 트리가 쥔 메뉴만 남긴다.
+            var found = Marshal.GetObjectForIUnknown(menu);
+            if (found is not IContextMenuPass inner)
+            {
+                Marshal.ReleaseComObject(found);
+                return NotImplemented;
+            }
+
+            var wrapped = Marshal.GetIUnknownForObject(new TreeMenu(inner, () => owner.Dispatcher.BeginInvoke(() => owner.Open(idList))));
+            try
+            {
+                var wanted = Marshal.PtrToStructure<Guid>(iid);
+                if (Marshal.QueryInterface(wrapped, in wanted, out result) == 0)
+                {
+                    return Done;
+                }
+
+                Marshal.ReleaseComObject(inner);
+                return NotImplemented;
+            }
+            finally
+            {
+                Marshal.Release(wrapped);
+            }
         }
 
         public int OnBeforeStateImageChange(IntPtr item) => Done;
