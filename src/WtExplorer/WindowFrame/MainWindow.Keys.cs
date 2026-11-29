@@ -166,7 +166,7 @@ public partial class MainWindow
             (() => PathBox.IsKeyboardFocusWithin, _pathInput.Begin),
             (() => SearchBox.IsKeyboardFocusWithin, _searchInput.Begin),
             (() => ((IKeyboardInputSink)Tree).HasFocusWithin(), Tree.FocusTree),
-            (() => ActiveHost is IKeyboardInputSink host && host.HasFocusWithin(), () => ActiveHost?.FocusView()),
+            (() => ProblemPanel.IsKeyboardFocusWithin || ActiveHost is IKeyboardInputSink host && host.HasFocusWithin(), () => ActiveHost?.FocusView()),
         ];
         var at = Array.FindIndex(panes, pane => pane.Has());
         var next = at < 0 ? (step > 0 ? 0 : panes.Length - 1) : (at + step + panes.Length) % panes.Length;
@@ -264,7 +264,8 @@ public partial class MainWindow
                 {
                     Tree.FocusTree();
                 }
-                else if (ActiveHost is { } host && !((IKeyboardInputSink)host).HasFocusWithin())
+                // 열지 못한 탭의 뷰 창은 가려져 있다. WPF가 그 창에 포커스를 되돌렸으면 안내로 옮긴다.
+                else if (ActiveHost is { } host && (host.Problem is not null || !((IKeyboardInputSink)host).HasFocusWithin()))
                 {
                     host.FocusView();
                 }

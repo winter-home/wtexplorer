@@ -179,6 +179,50 @@ public partial class MainWindow : Window
         }
     }
 
+    // 보이는 탭의 뷰 창과, 열지 못한 탭이면 그 대신 안내를 보인다. 다시 여는 동안에도 안내를 둔다.
+    private void ShowProblem()
+    {
+        var host = ActiveHost;
+        var problem = host?.Problem;
+
+        // 둘 가운데 포커스를 가진 쪽이 가려지면 보이게 되는 쪽으로 넘긴다. 가려진 쪽에 남은 포커스로는 키 입력이 아무 데도 가지 않는다.
+        var hadFocus = host is not null && (problem is null ? ProblemPanel.IsKeyboardFocusWithin : ((IKeyboardInputSink)host).HasFocusWithin());
+        ProblemReason.Text = problem is { } error ? Reason(error) : "";
+        ProblemReason.Visibility = ProblemReason.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ProblemPath.Text = _workspace.ActiveGroup.ActiveTab.Path;
+        ProblemPanel.Visibility = problem is null ? Visibility.Collapsed : Visibility.Visible;
+
+        // 열지 못한 탭의 경로가 바뀌어도(그 폴더의 이름이 바뀜) 탐색이 없어 주소 줄을 맞출 곳이 없다.
+        if (problem is not null)
+        {
+            ShowAddress();
+        }
+
+        if (host is null)
+        {
+            return;
+        }
+
+        host.Visibility = problem is null ? Visibility.Visible : Visibility.Collapsed;
+        if (hadFocus)
+        {
+            host.FocusView();
+        }
+    }
+
+    // 열지 못한 까닭(셸의 실패 코드)을 보일 문구다. 셸이 까닭 없이 실패를 알렸으면 비운다. 제목이 이미 열 수 없다고 말한다.
+    private static string Reason(int error) => error == FolderLookup.UnknownFailure ? "" : (uint)error switch
+    {
+        0x80070005 => "이 폴더에 들어갈 권한이 없습니다.",
+        0x80070033 or 0x80070035 or 0x80070043 or 0x800704CF => "네트워크 위치에 연결할 수 없습니다.",
+        0x80070015 => "드라이브가 준비되지 않았습니다.",
+        0x8007000F => "드라이브를 찾을 수 없습니다.",
+        0x80070002 or 0x80070003 => "폴더를 찾을 수 없습니다.",
+        _ => $"오류 코드 0x{error:X8}",
+    };
+
+    private void OnRetryClick(object sender, RoutedEventArgs e) => ActiveHost?.Retry();
+
     public void ApplyMode(bool dark)
     {
         _dark = dark;
@@ -236,10 +280,12 @@ public partial class MainWindow : Window
             current = CreateHost(active);
         }
 
-        foreach (var host in _hosts.Values)
+        foreach (var host in _hosts.Values.Where(host => host != current))
         {
-            host.Visibility = host == current ? Visibility.Visible : Visibility.Collapsed;
+            host.Visibility = Visibility.Collapsed;
         }
+
+        ShowProblem();
 
         if (_shownTab != active)
         {
@@ -305,6 +351,20 @@ public partial class MainWindow : Window
                 {
                     ShowSearch();
                 }
+            }
+        };
+        host.ProblemChanged += () =>
+        {
+            if (host == ActiveHost)
+            {
+                ShowProblem();
+            }
+        };
+        host.ProblemFocused += () =>
+        {
+            if (host == ActiveHost)
+            {
+                RetryButton.Focus();
             }
         };
         host.Leaving += () =>

@@ -223,7 +223,18 @@
                             </ControlTemplate>
                         </GridSplitter.Template>
                     </GridSplitter>
-                    <Grid x:Name="ViewArea" Grid.Column="2" />
+                    <Grid x:Name="ViewArea" Grid.Column="2">
+                        <!-- 열지 못한 탭에서 뷰 창 대신 보인다. 내장 창 위에는 그릴 수 없어 그 탭의 뷰 창을 가린다. 긴 경로로 넘치면 굴려서 버튼에 닿는다. -->
+                        <ScrollViewer x:Name="ProblemPanel" Visibility="Collapsed" Focusable="False" VerticalScrollBarVisibility="Auto">
+                            <StackPanel MaxWidth="480" Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE7BA;" FontFamily="Segoe Fluent Icons" FontSize="32" HorizontalAlignment="Center" Foreground="{DynamicResource Text.Secondary}" />
+                                <TextBlock Margin="0,12,0,0" Text="이 위치를 열 수 없습니다" FontSize="20" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Text.Primary}" />
+                                <TextBlock x:Name="ProblemReason" Margin="0,8,0,0" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Text.Primary}" />
+                                <TextBlock x:Name="ProblemPath" Margin="0,4,0,0" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Text.Secondary}" />
+                                <Button x:Name="RetryButton" Margin="0,16,0,0" HorizontalAlignment="Center" Content="다시 시도" Click="OnRetryClick" />
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
                 </local:PaneGrid>
             </DockPanel>
         </Border>

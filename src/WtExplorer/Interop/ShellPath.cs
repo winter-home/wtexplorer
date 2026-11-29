@@ -187,10 +187,13 @@ internal static class ShellPath
     // 셸이 푸는 이름(경로, 「::{…}」, 「shell:」)의 위치다. 풀지 못하면 null이다.
     // 파일의 경로도 풀린다. 뷰는 파일로는 가지 않고 실패도 알리지 않으므로, 갈 곳을 찾을 때는 폴더가 아니면 없는 것으로 다룬다.
     // 압축 파일은 폴더로 나오고 뷰도 그 안으로 간다.
-    public static byte[]? Parse(string name, out bool isFolder)
+    public static byte[]? Parse(string name, out bool isFolder) => Parse(name, out isFolder, out _);
+
+    private static byte[]? Parse(string name, out bool isFolder, out int error)
     {
         isFolder = false;
-        if (Native.SHParseDisplayName(name, IntPtr.Zero, out var pidl, Native.SFGAO_FOLDER, out var attributes) != 0)
+        error = Native.SHParseDisplayName(name, IntPtr.Zero, out var pidl, Native.SFGAO_FOLDER, out var attributes);
+        if (error != 0)
         {
             return null;
         }
@@ -207,6 +210,73 @@ internal static class ShellPath
             Marshal.FreeCoTaskMem(pidl);
         }
     }
+
+    // 탭의 경로를 푼 결과다. 풀지 못했으면 IdList가 null이고 Error가 그 까닭(셸의 실패 코드)이다.
+    public readonly record struct Resolution(byte[]? IdList, int Error);
+
+    private const int ERROR_NOT_READY = unchecked((int)0x80070015);
+    private const int ERROR_BAD_NETPATH = unchecked((int)0x80070035);
+
+    // 탭을 열 때 그 경로를 푼다. 없는 네트워크 경로나 드라이브는 푸는 데 수십 초가 걸려 UI 스레드 밖에서 한다.
+    // 셸의 이름 풀기는 STA에서 부른다. 셸 확장이 처리하는 이름(「::{…}」 등)도 있다.
+    public static Task<Resolution> ResolveAsync(string path)
+    {
+        var done = new TaskCompletionSource<Resolution>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            // 풀다 난 예외도 그 탭을 열지 못한 것으로 다룬다. 기다리는 쪽에서 다시 던지면 앱이 끝난다.
+            Resolution result;
+            try
+            {
+                result = Resolve(path);
+            }
+            catch (Exception)
+            {
+                result = new(null, FolderLookup.UnknownFailure);
+            }
+
+            done.SetResult(result);
+        })
+        { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return done.Task;
+    }
+
+    // 폴더만 없으면 남아 있는 가장 가까운 상위를 준다(FolderLookup).
+    private static Resolution Resolve(string path)
+    {
+        var (idList, error) = FolderLookup.Resolve(path, name =>
+        {
+            var found = Parse(name, out var isFolder, out var parseError);
+
+            // 끊긴 매핑 드라이브·공유 폴더의 뿌리는 연결 없이도 폴더로 풀릴 수 있다. 그리로 옮겨 저장하면 원래 경로를 잃으므로 실제로 열리는지 본다.
+            // 열리지 않으면 그 까닭(권한 등)을 쓰되, 「없음」이면 더 올라가지 않도록 연결 문제로 본다. 서버(「\\서버」)는 공유 목록이라 셸에 맡긴다.
+            // 공유 폴더의 뿌리는 끝에 「\」를 붙여야 속성을 물을 수 있다. 붙이지 않으면 열리는 공유도 ERROR_BAD_NETPATH로 실패할 수 있다.
+            if (found is not null && IsVolumeRoot(name) && GetFileAttributes(name.TrimEnd('\\') + '\\') == INVALID_FILE_ATTRIBUTES)
+            {
+                var rootError = Marshal.GetHRForLastWin32Error();
+                var isShare = name.StartsWith(@"\\", StringComparison.Ordinal);
+                return (null, false, FolderLookup.IsMissing(rootError) ? isShare ? ERROR_BAD_NETPATH : ERROR_NOT_READY : rootError);
+            }
+
+            return (found, isFolder, parseError);
+        });
+        return new(idList, error);
+    }
+
+    // 드라이브 뿌리나 「\\서버\공유」다.
+    private static bool IsVolumeRoot(string name)
+    {
+        var trimmed = name.TrimEnd('\\');
+        return Path.IsPathFullyQualified(name) && Path.GetPathRoot(name)?.TrimEnd('\\') == trimmed
+            && (!name.StartsWith(@"\\", StringComparison.Ordinal) || trimmed.IndexOf('\\', 2) > 0);
+    }
+
+    private const uint INVALID_FILE_ATTRIBUTES = uint.MaxValue;
+
+    [DllImport("kernel32.dll", EntryPoint = "GetFileAttributesW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetFileAttributes(string name);
 
     // 탐색 창의 항목의 위치다. 뿌리 바로 아래에 놓였는데 이름이 경로인 항목은 가리키는 항목으로 준다.
     // 즐겨찾기로 고정한 폴더가 탐색 창에 그렇게 나온다. 그 PIDL로 가면 상위 단계가 없는 「이름」이라는 위치가 된다.

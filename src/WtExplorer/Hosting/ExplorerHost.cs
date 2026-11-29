@@ -26,6 +26,15 @@ internal sealed class ExplorerHost : HwndHost
     private readonly List<FolderSearch> _searches = [];
     private byte[]? _location;
     private byte[]? _pending;
+
+    // 첫 탐색(Open)의 경로를 푸는 중이다.
+    private bool _isResolving;
+
+    // 첫 탐색(Open)이 마지막으로 푼 탭의 경로다.
+    private string? _openedPath;
+
+    // 첫 탐색을 시켰고 셸의 알림을 기다린다. 다른 탐색을 시키면 지운다. 셸이 실패를 알리면 그 까닭을 탭의 것으로 적을지 이것으로 가린다.
+    private bool _isOpening;
     private FolderSearch? _search;
     private bool _dark;
     private IntPtr _hwnd;
@@ -83,6 +92,15 @@ internal sealed class ExplorerHost : HwndHost
 
     // 탐색을 시작하지 못했거나 시작한 탐색이 실패했다.
     public event Action? Failed;
+
+    // 탭의 위치를 열지 못했으면 그 까닭(셸의 실패 코드)이다(닿은 곳이 아직 없는 탭). 그동안 창은 뷰 대신 안내를 보인다. 바뀌면 ProblemChanged로 알린다.
+    // 다시 여는 동안에도 두고, 열면 지운다.
+    public int? Problem { get; private set; }
+
+    public event Action? ProblemChanged;
+
+    // 열지 못한 탭에 포커스를 주려 했다. 뷰 창은 가려져 있어 창이 안내에 준다.
+    public event Action? ProblemFocused;
 
     // 뷰에서 폴더를 새 탭으로 열라고 했다(Ctrl을 누른 채 열기, 가운데 버튼, 메뉴의 「새 탭에서 열기」). 그 폴더들을 알린다.
     public event Action<IReadOnlyList<ShellLocation>>? Opened;
@@ -255,6 +273,19 @@ internal sealed class ExplorerHost : HwndHost
 
         _history.Rewrite(entry => Unsearched(entry) is var place && Moved(place) is { } moved ? moved : place);
 
+        // 열지 못한 탭(다시 푸는 중 포함)은 뷰가 닿은 곳이 없다. 창이 탭의 경로를 먼저 고쳤으면 그 경로로 다시 연다.
+        // 다시 연 탐색이 가는 중이거나 끝났는데 그 알림이 아직 처리되지 않았으면 보던 탭처럼 따라간다.
+        // 다시 풀기만 하면 옛 경로의 탐색이 먼저 끝나 그 경로를 탭에 다시 적는다.
+        if (Problem is not null && _location is null && _pending is null)
+        {
+            if (_initialPath() != _openedPath)
+            {
+                Open();
+            }
+
+            return;
+        }
+
         // 가는 중이면 가는 곳으로 판정한다. 앞서 따라간 탐색이 끝나기 전에 다음 변경이 올 수 있다.
         if ((_pending ?? _location) is not { } current || ShellPath.Below(from, Unsearched(current)) is not { } rest)
         {
@@ -284,12 +315,18 @@ internal sealed class ExplorerHost : HwndHost
         }
     }
 
-    private bool Browse(byte[] location)
+    private bool Browse(byte[] location) => Browse(location, isOpening: false, out _);
+
+    // isOpening은 첫 탐색(Open)인지다. 시키기 전에 적는다. 셸은 호출 안에서 메시지를 돌려 실패 알림이 그 안에서 처리될 수 있다.
+    private bool Browse(byte[] location, bool isOpening, out int error)
     {
+        error = 0;
         if (_browser is null)
         {
             return false;
         }
+
+        _isOpening = isOpening;
 
         // 가는 곳은 시키기 전에 적고 알린다. 셸의 시작 알림은 호출이 돌아온 뒤에 온다(뷰의 첫 탐색만 호출 안에서 온다).
         // 그때까지 IsAt이 떠나는 폴더로 답하고, 그때 알리면 그 사이에 처리된 입력과 순서가 어긋난다.
@@ -301,13 +338,18 @@ internal sealed class ExplorerHost : HwndHost
         var target = GCHandle.Alloc(location, GCHandleType.Pinned);
         try
         {
-            if (_browser.BrowseToIDList(target.AddrOfPinnedObject(), Native.SBSP_ABSOLUTE) == 0)
+            error = _browser.BrowseToIDList(target.AddrOfPinnedObject(), Native.SBSP_ABSOLUTE);
+            if (error == 0)
             {
                 return true;
             }
 
             _pending = pending;
-            Dispatcher.BeginInvoke(() => Failed?.Invoke());
+            Dispatcher.BeginInvoke(() =>
+            {
+                Failed?.Invoke();
+                ReopenIfBlank();
+            });
             return false;
         }
         finally
@@ -317,10 +359,14 @@ internal sealed class ExplorerHost : HwndHost
     }
 
     // 키 입력이 이 탭의 뷰로 가게 한다. 포커스는 이 창이 받아 뷰로 넘긴다.
-    // 뷰가 아직 없으면(첫 탐색이 끝나기 전이거나 탐색에 실패한 탭) 이 창에 맡겨 두고, 뷰가 생길 때 넘긴다.
+    // 뷰가 아직 없으면(첫 탐색이 끝나기 전) 이 창에 맡겨 두고, 뷰가 생길 때 넘긴다. 열지 못한 탭이면 안내로 넘긴다.
     public void FocusView()
     {
-        if (_hwnd != IntPtr.Zero)
+        if (Problem is not null)
+        {
+            ProblemFocused?.Invoke();
+        }
+        else if (_hwnd != IntPtr.Zero)
         {
             Native.SetFocus(_hwnd);
         }
@@ -345,16 +391,80 @@ internal sealed class ExplorerHost : HwndHost
         _browser.Initialize(_hwnd, ref rect, ref settings);
         _browser.Advise(_sink, out _cookie);
         // 탐색은 메시지를 펌프하는데, 이 메서드는 WPF 레이아웃 도중(디스패처 일시 중단 상태)에 불려 예외가 난다.
-        Dispatcher.BeginInvoke(() =>
-        {
-            // 그 사이 탭이 닫혔으면 경로를 풀지도 않는다. 끊긴 네트워크 경로는 푸는 데 오래 걸린다.
-            if (_browser is not null && ShellPath.Parse(_initialPath(), out _) is { } idList)
-            {
-                Browse(idList);
-            }
-        });
+        Dispatcher.BeginInvoke(() => Open());
 
         return new HandleRef(this, _hwnd);
+    }
+
+    // 탭의 경로로 첫 탐색을 다시 한다. 열지 못했던 탭의 드라이브·네트워크가 돌아왔을 때 쓴다.
+    public void Retry() => Open();
+
+    // attempt는 탐색이 「없음」으로 실패해 다시 푼 횟수다. 푼 뒤 탐색하기 전에 폴더가 지워지면 다시 풀어 상위로 간다.
+    private async void Open(int attempt = 0)
+    {
+        // 그 사이 탭이 닫혔으면 경로를 풀지도 않는다. 푸는 중이면 그 결과를 쓴다(다시 시도를 거듭 누름).
+        if (_browser is null || _isResolving)
+        {
+            return;
+        }
+
+        var path = _initialPath();
+        _openedPath = path;
+        _isResolving = true;
+        var resolution = await ShellPath.ResolveAsync(path);
+        _isResolving = false;
+
+        // 푸는 동안 탭이 닫혔거나 다른 곳으로 갔으면(탐색 창·주소 입력) 버린다. 탭의 경로가 바뀌었으면(그 폴더의 이름이 바뀜) 새 경로로 다시 푼다.
+        // 가는 중인 곳이 앞서 시킨 첫 탐색(옛 경로를 다시 시도함)이면 버리지 않는다. 새 경로가 그것을 대신한다.
+        if (_browser is null || _location is not null || _pending is not null && !_isOpening)
+        {
+            return;
+        }
+
+        // 열지 못한 까닭은 이 탐색의 것만 적는다. 결과 코드가 셸의 실패 알림보다 까닭을 더 잘 말해 준다(권한 없음 등).
+        // 다른 탐색(탐색 창·주소 입력)의 실패는 그것을 시킨 곳이 알린다.
+        if (_initialPath() != path)
+        {
+            Open();
+        }
+        else if (resolution.IdList is null)
+        {
+            SetProblem(resolution.Error);
+        }
+        else if (Browse(resolution.IdList, isOpening: true, out var error))
+        {
+            return;
+        }
+        else
+        {
+            _isOpening = false;
+            if (FolderLookup.IsMissing(error) && attempt == 0)
+            {
+                Open(attempt + 1);
+            }
+            else
+            {
+                SetProblem(error);
+            }
+        }
+    }
+
+    // 경로를 푸는 동안 시킨 다른 탐색(탐색 창·주소 입력)이 실패하면 탭이 닿은 곳도 까닭도 없이 빈 채로 남는다. 탭의 경로로 다시 연다.
+    private void ReopenIfBlank()
+    {
+        if (_browser is not null && _location is null && _pending is null && Problem is null && !_isResolving && !_isOpening)
+        {
+            Open();
+        }
+    }
+
+    private void SetProblem(int? problem)
+    {
+        if (Problem != problem)
+        {
+            Problem = problem;
+            ProblemChanged?.Invoke();
+        }
     }
 
     protected override IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -683,6 +793,8 @@ internal sealed class ExplorerHost : HwndHost
                     owner.Steps = ShellPath.Steps(location);
                     owner.PlaceSteps = search is null ? owner.Steps : ShellPath.Steps(search.Origin);
                     owner.SearchQuery = search?.Query;
+                    owner._isOpening = false;
+                    owner.SetProblem(null);
                     owner.Navigated?.Invoke(path, title);
                 });
             }
@@ -697,7 +809,20 @@ internal sealed class ExplorerHost : HwndHost
 
             // 뷰를 만든 뒤에 실패했으면 연결이 보이지 않는 뷰에 가 있다. 브라우저가 보이는 뷰에 다시 잇는다.
             owner.Watch(owner.CurrentView(), isNew: false);
-            owner.Dispatcher.BeginInvoke(() => owner.Failed?.Invoke());
+            owner.Dispatcher.BeginInvoke(() =>
+            {
+                // 첫 탐색이 셸의 알림으로 실패했으면 뷰가 빈 채로 남는다. 다시 연 것이면 앞선 까닭은 이번 실패의 것이 아니다.
+                // 결과 코드로 돌아온 실패는 이 알림보다 먼저 적힌다. 그때는 첫 탐색을 기다리지 않는다.
+                if (owner._isOpening)
+                {
+                    owner.SetProblem(FolderLookup.UnknownFailure);
+                }
+
+                owner._isOpening = false;
+                owner.ReopenIfBlank();
+
+                owner.Failed?.Invoke();
+            });
             return 0;
         }
     }
