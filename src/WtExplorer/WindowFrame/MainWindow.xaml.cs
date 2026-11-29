@@ -21,6 +21,8 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<GroupEntry> _groupEntries = [];
     private readonly ObservableCollection<TabEntry> _tabEntries = [];
     private readonly Dictionary<FolderTab, ExplorerHost> _hosts = [];
+    private ShellChanges? _shellChanges;
+    private readonly Queue<(byte[] From, byte[]? To)> _shellChangeQueue = [];
     private readonly FrameInput _pathInput;
     private readonly FrameInput _searchInput;
     private bool _isRefreshing;
@@ -64,6 +66,8 @@ public partial class MainWindow : Window
         ComponentDispatcher.ThreadPreprocessMessage += WatchPress;
         ComponentDispatcher.ThreadFilterMessage += WatchInput;
         HwndSource.FromHwnd(hwnd)!.AddHook(TravelProc);
+        _shellChanges = new ShellChanges(hwnd, ShellChangeMessage);
+        HwndSource.FromHwnd(hwnd)!.AddHook(ShellChangeProc);
         AttachClipboard(hwnd);
         RestorePlacement(hwnd);
     }
@@ -84,10 +88,96 @@ public partial class MainWindow : Window
         _workspace.Changed -= OnWorkspaceChanged;
         ComponentDispatcher.ThreadPreprocessMessage -= WatchPress;
         ComponentDispatcher.ThreadFilterMessage -= WatchInput;
+        _shellChanges?.Dispose();
         base.OnClosed(e);
     }
 
     private void OnWorkspaceChanged(object? sender, EventArgs e) => Refresh();
+
+    private const int ShellChangeMessage = Native.WM_APP + 1;
+
+    // 열어 둔 탭은 가려져 있어도 따라간다. 돌아왔을 때 없는 위치를 보이지 않게 한다.
+    private IntPtr ShellChangeProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg != ShellChangeMessage || ShellChanges.Read(wParam, lParam) is not { } change)
+        {
+            return IntPtr.Zero;
+        }
+
+        // 따라가는 탐색은 메시지를 돌려 그 안에서 다음 알림이 올 수 있다. 알림이 온 차례대로 하나씩 마친다.
+        _shellChangeQueue.Enqueue(change);
+        if (_shellChangeQueue.Count > 1)
+        {
+            return IntPtr.Zero;
+        }
+
+        // 처리하다 실패해도 다음 알림은 받도록 비운다.
+        try
+        {
+            while (_shellChangeQueue.TryPeek(out var next))
+            {
+                Follow(next.From, next.To);
+                _shellChangeQueue.Dequeue();
+            }
+        }
+        finally
+        {
+            _shellChangeQueue.Clear();
+        }
+
+        return IntPtr.Zero;
+    }
+
+    private void Follow(byte[] from, byte[]? to)
+    {
+        var tabs = _workspace.Groups.SelectMany(group => group.Tabs).ToList();
+        FollowPaths(tabs, from, to);
+        foreach (var tab in tabs)
+        {
+            // 앞 탭의 따라가는 탐색이 메시지를 돌리는 사이에 탭이 닫혔을 수 있다.
+            if (_hosts.TryGetValue(tab, out var host) && _workspace.Contains(tab))
+            {
+                host.Follow(from, to);
+            }
+        }
+    }
+
+    // 탭의 경로 글자를 곧바로 고친다. 뷰가 닿은 곳이 없는 탭(연 적이 없는 탭 등)은 이것으로만 따라가고,
+    // 뷰가 따라가는 탐색은 시작하지 못하거나 끝나기 전에 창이 닫힐 수 있다. 옛 경로로 남으면 다음에 열 때 갈 곳이 없다.
+    // 갈 곳은 맞는 탭이 있을 때만 구한다. 알림은 컴퓨터 어디의 폴더든 오고, 지워짐의 갈 곳은 디스크를 묻는다.
+    private void FollowPaths(List<FolderTab> tabs, byte[] from, byte[]? to)
+    {
+        if (ShellPath.PathOf(from) is not { } fromPath)
+        {
+            return;
+        }
+
+        var prefix = fromPath.TrimEnd('\\') + '\\';
+        var affected = tabs.FindAll(tab => tab.Path.Equals(fromPath, StringComparison.OrdinalIgnoreCase) || tab.Path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        if (affected.Count == 0)
+        {
+            return;
+        }
+
+        var destination = to ?? ShellPath.Remaining(from);
+        if (destination is null || ShellPath.PathOf(destination) is not { } destinationPath)
+        {
+            return;
+        }
+
+        var title = Native.NameOf(destination, Native.SIGDN_NORMALDISPLAY) ?? destinationPath;
+        foreach (var tab in affected)
+        {
+            if (to is not null && tab.Path.Length > fromPath.Length)
+            {
+                _workspace.UpdateTabLocation(tab, destinationPath.TrimEnd('\\') + tab.Path[fromPath.TrimEnd('\\').Length..], tab.Title);
+            }
+            else
+            {
+                _workspace.UpdateTabLocation(tab, destinationPath, title);
+            }
+        }
+    }
 
     public void ApplyMode(bool dark)
     {
@@ -186,7 +276,7 @@ public partial class MainWindow : Window
 
     private ExplorerHost CreateHost(FolderTab tab)
     {
-        var host = new ExplorerHost(tab.Path, _dark, tab.View, tab.Sort);
+        var host = new ExplorerHost(() => tab.Path, _dark, tab.View, tab.Sort);
         host.Navigated += (path, title) =>
         {
             // 알림이 메시지 처리로 넘어오는 사이에 탭이 닫혔을 수 있다.

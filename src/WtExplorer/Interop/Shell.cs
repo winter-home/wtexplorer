@@ -367,6 +367,10 @@ internal static partial class Native
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool ILIsEqual(byte[] pidl1, byte[] pidl2);
 
+    [DllImport("shell32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool ILIsParent(byte[] parent, byte[] child, [MarshalAs(UnmanagedType.Bool)] bool immediate);
+
     // 다크 모드용 uxtheme 함수는 이름 없이 서수로만 노출된다(비공개 API).
     [DllImport("uxtheme.dll", EntryPoint = "#135")]
     public static extern int SetPreferredAppMode(int mode);
@@ -426,6 +430,7 @@ internal static partial class Native
     public const int WA_INACTIVE = 0;
     public const int WM_SETFOCUS = 0x0007;
     public const int WM_APPCOMMAND = 0x0319;
+    public const int WM_APP = 0x8000;
     public const int APPCOMMAND_BROWSER_BACKWARD = 1;
     public const int APPCOMMAND_BROWSER_FORWARD = 2;
     public const int APPCOMMAND_BROWSER_REFRESH = 3;

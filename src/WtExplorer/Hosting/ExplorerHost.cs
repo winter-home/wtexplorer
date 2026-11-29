@@ -12,7 +12,8 @@ internal sealed class ExplorerHost : HwndHost
 {
     private static readonly int[] ShiftKeys = [Native.VK_SHIFT, Native.VK_LSHIFT, Native.VK_RSHIFT];
 
-    private readonly string _initialPath;
+    // 첫 탐색 때 읽는다. 뷰를 만든 뒤 첫 탐색 전에 그 폴더의 이름이 바뀌면 창이 탭의 경로를 고친다.
+    private readonly Func<string> _initialPath;
     private readonly Sink _sink;
 
     // 위치는 PIDL 바이트로 적는다. 경로 문자열이 없는 가상 폴더도 그대로 돌아갈 수 있다.
@@ -41,7 +42,7 @@ internal sealed class ExplorerHost : HwndHost
 
     private readonly ViewTracker _tracker;
 
-    public ExplorerHost(string initialPath, bool dark, ViewKind view, SortOrder? sort)
+    public ExplorerHost(Func<string> initialPath, bool dark, ViewKind view, SortOrder? sort)
     {
         _initialPath = initialPath;
         _dark = dark;
@@ -242,6 +243,47 @@ internal sealed class ExplorerHost : HwndHost
         return false;
     }
 
+    // 폴더 from의 이름이 to로 바뀌었거나(to가 null이면) 지워졌다. 보던 곳이 그 폴더나 그 아래이면 새 위치로 가고,
+    // 지워졌으면 탐색기처럼 남아 있는 가장 가까운 상위로 간다. 이름이 바뀌면 지나온 위치도 고쳐 적어 뒤로·앞으로 그곳에 갈 수 있게 한다.
+    public void Follow(byte[] from, byte[]? to)
+    {
+        // 검색 폴더는 만들 때의 폴더가 범위로 박혀 있어 고쳐 적지 못한다. 그 검색은 버리고, 그 결과를 가리키던 곳은 검색한 폴더로 본다.
+        var stale = _searches.FindAll(search => ShellPath.Below(from, search.Origin) is not null);
+        _searches.RemoveAll(stale.Contains);
+        byte[] Unsearched(byte[] location) => stale.Find(search => Native.ILIsEqual(search.Results, location))?.Origin ?? location;
+        byte[]? Moved(byte[] location) => to is not null && ShellPath.Below(from, location) is { } below ? ShellPath.Join(to, below) : null;
+
+        _history.Rewrite(entry => Unsearched(entry) is var place && Moved(place) is { } moved ? moved : place);
+
+        // 가는 중이면 가는 곳으로 판정한다. 앞서 따라간 탐색이 끝나기 전에 다음 변경이 올 수 있다.
+        if ((_pending ?? _location) is not { } current || ShellPath.Below(from, Unsearched(current)) is not { } rest)
+        {
+            return;
+        }
+
+        if (to is not null)
+        {
+            var destination = ShellPath.Join(to, rest);
+            // 뷰는 이름이 바뀐 폴더를 옛 PIDL로 계속 보이거나 그리로 가는 중이다. 따라가는 탐색이 시작하지 못하거나
+            // 끝나기 전에 다음 변경(이어진 이름 바꿈)이 와도 새 이름으로 판정하도록 먼저 고쳐 적는다.
+            if (_pending is null)
+            {
+                _location = destination;
+                _search = null;
+            }
+            else
+            {
+                _pending = destination;
+            }
+
+            Browse(destination);
+        }
+        else if (ShellPath.Remaining(from) is { } remaining)
+        {
+            Browse(remaining);
+        }
+    }
+
     private bool Browse(byte[] location)
     {
         if (_browser is null)
@@ -306,7 +348,7 @@ internal sealed class ExplorerHost : HwndHost
         Dispatcher.BeginInvoke(() =>
         {
             // 그 사이 탭이 닫혔으면 경로를 풀지도 않는다. 끊긴 네트워크 경로는 푸는 데 오래 걸린다.
-            if (_browser is not null && ShellPath.Parse(_initialPath, out _) is { } idList)
+            if (_browser is not null && ShellPath.Parse(_initialPath(), out _) is { } idList)
             {
                 Browse(idList);
             }

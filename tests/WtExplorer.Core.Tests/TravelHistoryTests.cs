@@ -40,6 +40,15 @@ public class TravelHistoryTests
         Travel(history, -1, "B");
         Travel(history, -1, "A");
         Assert.False(history.TryTarget(-1, out _));
+
+        // 지나온 폴더의 이름이 바뀌면 고쳐 적은 위치로 간다.
+        history.Rewrite(location => location == "B" ? "B2" : location);
+        Travel(history, 1, "B2");
+
+        // 고친 뒤 이웃한 칸이 같은 위치가 되면 합친다.
+        history.Rewrite(location => location == "E" ? "B2" : location);
+        Assert.False(history.CanGoForward);
+        Travel(history, -1, "A");
     }
 
     private static void Travel(TravelHistory<string> history, int step, string expected)

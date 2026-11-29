@@ -1,3 +1,4 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Media;
 using WtExplorer.Core;
@@ -224,6 +225,52 @@ internal static class ShellPath
     // 탭의 경로로 적는 글자다. 경로 문자열이 없는 위치면 null이다. Parse로 다시 풀린다.
     public static string? PathOf(byte[] idList) =>
         Native.NameOf(idList, Native.SIGDN_DESKTOPABSOLUTEPARSING) is { } path && !string.IsNullOrWhiteSpace(path) ? path : null;
+
+    // idList가 ancestor이거나 그 아래이면 ancestor 다음부터의 항목(상대 PIDL)을 준다. 아니면 null이다.
+    // 같은 위치라도 알린 곳마다 PIDL의 바이트가 다를 수 있어 셸에 묻고, 항목 수로 자른다.
+    public static byte[]? Below(byte[] ancestor, byte[] idList)
+    {
+        if (!Native.ILIsEqual(ancestor, idList) && !Native.ILIsParent(ancestor, idList, false))
+        {
+            return null;
+        }
+
+        var start = 0;
+        for (var at = 0; BitConverter.ToUInt16(ancestor, at) is var size and > 0; at += size)
+        {
+            start += BitConverter.ToUInt16(idList, start);
+        }
+
+        return idList[start..];
+    }
+
+    // 위치 아래에 상대 PIDL을 붙인 위치다.
+    public static byte[] Join(byte[] idList, byte[] relative) => [.. idList[..^sizeof(ushort)], .. relative];
+
+    // 바로 위의 위치다. 뿌리이면 null이다.
+    public static byte[]? Parent(byte[] idList)
+    {
+        var last = -1;
+        for (var at = 0; BitConverter.ToUInt16(idList, at) is var size and > 0; at += size)
+        {
+            last = at;
+        }
+
+        return last < 0 ? null : [.. idList[..last], 0, 0];
+    }
+
+    // 지워졌다고 알려진 폴더 대신 갈, 남아 있는 가장 가까운 상위다. 알림을 처리할 때 그 폴더가 다시 있으면(지운 뒤 곧바로 다시 만듦) null이다.
+    // 파일 시스템 폴더가 아닌 위치(내 PC 등)는 있는 것으로 본다.
+    public static byte[]? Remaining(byte[] removed)
+    {
+        var at = removed;
+        while (PathOf(at) is { } path && Path.IsPathFullyQualified(path) && !Directory.Exists(path) && Parent(at) is { } parent)
+        {
+            at = parent;
+        }
+
+        return at == removed ? null : at;
+    }
 
     private static ShellLocation Location(byte[] idList) => new(Native.NameOf(idList, Native.SIGDN_NORMALDISPLAY) ?? "", idList);
 }

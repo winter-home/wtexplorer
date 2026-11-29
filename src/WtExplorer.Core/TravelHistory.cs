@@ -32,6 +32,38 @@ public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
     // 가려던 이동이 실패했다. 나중에 그 위치에 닿더라도 새 이동으로 본다.
     public void Abandon() => _target = null;
 
+    // 위치를 고쳐 적는다. 지나온 폴더의 이름이 바뀌어도 뒤로·앞으로 그 폴더에 갈 수 있다.
+    // 고친 뒤 이웃한 칸이 같은 위치가 되면(검색 결과 칸을 검색한 폴더로 바꾼 경우 등) 합친다. 뒤로·앞으로가 제자리에 머물지 않게 한다.
+    public void Rewrite(Func<T, T> map)
+    {
+        var entries = new List<T>();
+        var at = -1;
+        int? target = null;
+        for (var index = 0; index < _entries.Count; index++)
+        {
+            var entry = map(_entries[index]);
+            if (entries.Count == 0 || !isSame(entries[^1], entry))
+            {
+                entries.Add(entry);
+            }
+
+            if (index == _at)
+            {
+                at = entries.Count - 1;
+            }
+
+            if (index == _target)
+            {
+                target = entries.Count - 1;
+            }
+        }
+
+        _entries.Clear();
+        _entries.AddRange(entries);
+        _at = at;
+        _target = target;
+    }
+
     public void Arrive(T location)
     {
         var target = _target;
