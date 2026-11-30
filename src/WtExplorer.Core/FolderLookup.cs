@@ -29,7 +29,8 @@ public static class FolderLookup
                 return (null, error);
             }
 
-            // 셸 이름(「::{…}」, 「shell:」)은 상위를 글자로 구할 수 없다.
+            // 셸 이름(「::{…}」, 「shell:」)은 상위를 글자로 구할 수 없다. 표시 이름 경로(TabPath)는 글자로 상위를 구할 수 있지만 구하지 않는다.
+            // 휴대폰이 빠져도 따라가지 못해 「없음」이 되므로, 올라가면 연결이 끊긴 것만으로 탭 경로가 상위로 덮여 저장된다.
             if (!Path.IsPathFullyQualified(at) || Path.GetDirectoryName(at) is not { } parent)
             {
                 return (null, PathNotFound);

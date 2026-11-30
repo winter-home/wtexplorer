@@ -148,34 +148,38 @@ public partial class MainWindow : Window
     // 갈 곳은 맞는 탭이 있을 때만 구한다. 알림은 컴퓨터 어디의 폴더든 오고, 지워짐의 갈 곳은 디스크를 묻는다.
     private void FollowPaths(List<FolderTab> tabs, byte[] from, byte[]? to)
     {
-        if (ShellPath.PathOf(from) is not { } fromPath)
+        byte[]? destination = null;
+        string? self = null;
+        string? title = null;
+        foreach (var former in ShellPath.FormerPaths(from))
         {
-            return;
-        }
-
-        var prefix = fromPath.TrimEnd('\\') + '\\';
-        var affected = tabs.FindAll(tab => tab.Path.Equals(fromPath, StringComparison.OrdinalIgnoreCase) || tab.Path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
-        if (affected.Count == 0)
-        {
-            return;
-        }
-
-        var destination = to ?? ShellPath.Remaining(from);
-        if (destination is null || ShellPath.PathOf(destination) is not { } destinationPath)
-        {
-            return;
-        }
-
-        var title = Native.NameOf(destination, Native.SIGDN_NORMALDISPLAY) ?? destinationPath;
-        foreach (var tab in affected)
-        {
-            if (to is not null && tab.Path.Length > fromPath.Length)
+            var affected = tabs.FindAll(tab => TabPath.IsAtOrBelow(tab.Path, former));
+            if (affected.Count == 0)
             {
-                _workspace.UpdateTabLocation(tab, destinationPath.TrimEnd('\\') + tab.Path[fromPath.TrimEnd('\\').Length..], tab.Title);
+                continue;
             }
-            else
+
+            if (destination is null)
             {
-                _workspace.UpdateTabLocation(tab, destinationPath, title);
+                destination = to ?? ShellPath.Remaining(from);
+                if (destination is null || ShellPath.PathOf(destination) is not { } path)
+                {
+                    return;
+                }
+
+                self = path;
+                title = Native.NameOf(destination, Native.SIGDN_NORMALDISPLAY) ?? path;
+            }
+
+            // 지워졌으면 그 아래의 탭도 남은 상위로 간다. 이름이 바뀌었으면 그 아래는 새 위치를 맞춘 글자와 같은 꼴로 적어 잇는다(TabPath.Rebase).
+            var below = to is null ? null : TabPath.IsDisplayPath(former) ? ShellPath.NamedPath(destination) : self;
+            foreach (var tab in affected)
+            {
+                var moved = to is null ? self! : TabPath.Rebase(tab.Path, former, self!, below);
+                if (moved is not null)
+                {
+                    _workspace.UpdateTabLocation(tab, moved, moved == self ? title! : tab.Title);
+                }
             }
         }
     }

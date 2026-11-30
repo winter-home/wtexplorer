@@ -111,7 +111,6 @@ internal sealed class ExplorerHost : HwndHost
 
     public bool CanGoUp { get; private set; }
 
-    // 홈은 정렬할 열이 없다. 셸 메뉴의 정렬 기준에 방향만 있고 탐색기도 정렬을 끈다.
     public bool CanSort { get; private set; }
 
     // 뷰의 항목 수·선택·보기 모드가 바뀌면 알린다.
@@ -777,7 +776,7 @@ internal sealed class ExplorerHost : HwndHost
             owner._location = location;
             owner._pending = null;
             owner._placeActions = PlaceActions(location);
-            owner.CanSort = !ShellPath.IsHome(location);
+            owner.CanSort = !ShellPath.SortsItself(location);
             owner.QueueStatus();
             var search = owner._searches.Find(search => Native.ILIsEqual(search.Results, location));
             owner._search = search;
@@ -800,7 +799,11 @@ internal sealed class ExplorerHost : HwndHost
             {
                 owner.Dispatcher.BeginInvoke(() =>
                 {
-                    owner.Icon = icon;
+                    // 경로를 정하지 못한 위치는 탭에 적지 않아 탭 이름이 앞 위치의 것으로 남는다. 아이콘도 앞 위치의 것을 둔다.
+                    if (path is not null)
+                    {
+                        owner.Icon = icon;
+                    }
                     owner.Steps = ShellPath.Steps(location);
                     owner.PlaceSteps = search is null ? owner.Steps : ShellPath.Steps(search.Origin);
                     owner.SearchQuery = search?.Query;

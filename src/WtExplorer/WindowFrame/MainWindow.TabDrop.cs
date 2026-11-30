@@ -25,7 +25,8 @@ public partial class MainWindow
 
     // 뷰가 없는 탭의 경로를 푸는 일이다. 탭의 경로가 바뀌면(이름 바뀜을 따라감) 새 경로로 다시 푼다.
     // 끌기가 끝나면 끝난 결과만 버린다. 응답 없는 경로는 푸는 데 수십 초가 걸려, 진행 중인 일을 버리면 다시 지날 때마다 스레드가 쌓인다.
-    private readonly Dictionary<string, Task<ShellPath.Resolution>> _dropResolving = new(StringComparer.OrdinalIgnoreCase);
+    // 대소문자까지 견준다. 표시 이름 경로는 대소문자만 다른 기기를 가리킬 수 있다.
+    private readonly Dictionary<string, Task<ShellPath.Resolution>> _dropResolving = new(StringComparer.Ordinal);
     private bool _isDropShown;
     private bool _isDropLeaving;
 

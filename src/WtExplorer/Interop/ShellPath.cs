@@ -22,6 +22,7 @@ internal static class ShellPath
     public static byte[] Root => new byte[sizeof(ushort)];
 
     private const string Home = "::{F874310E-B6B7-47DC-BC84-B9E6B38F5903}";
+    private const string Gallery = "::{E88865EA-0E1C-4E20-9AA6-EDCD0212C87C}";
 
     // 위치까지의 단계를 뿌리 쪽부터 준다. 뿌리(바탕 화면)는 그 아래 위치의 단계로 넣지 않고, 위치가 뿌리일 때만 준다.
     public static IReadOnlyList<ShellLocation> Steps(byte[] idList)
@@ -40,9 +41,10 @@ internal static class ShellPath
         return steps.Count > 0 ? steps : [Location(idList)];
     }
 
-    // 위치 바로 아래의 폴더를 셸이 놓는 순서로 준다. 읽을 수 없는 위치는 폴더가 없는 것으로 준다.
-    // 탐색기의 목록처럼 숨긴 항목(보기 설정대로)과 압축 파일은 뺀다. named이면 빼지 않는다.
-    public static IReadOnlyList<ShellLocation> Children(byte[] idList, bool named = false)
+    // 위치 바로 아래의 폴더(압축 파일 포함)를 셸이 놓는 순서로 준다. 읽을 수 없는 위치는 폴더가 없는 것으로 준다.
+    // 탐색기의 주소 줄 목록처럼 숨긴 항목은 보기 설정과 상관없이 뺀다. named이면 빼지 않는다.
+    // complete이면 끝까지 읽은 목록만 준다. 저장된 글자를 따라갈 때 중간에 끊긴 목록에서는 같은 이름의 형제 하나만 보고 그것을 고를 수 있다.
+    public static IReadOnlyList<ShellLocation> Children(byte[] idList, bool named = false, bool complete = false)
     {
         if (FolderOf(idList) is not { } folder)
         {
@@ -50,27 +52,23 @@ internal static class ShellPath
         }
 
         // 소유 창을 주지 않는다. 주면 셸이 암호나 디스크를 묻는 창을 띄울 수 있다.
-        var hidden = named ? Native.AllHiddenItemFlags : Native.HiddenItemFlags;
+        var hidden = named ? Native.AllHiddenItemFlags : 0;
         if (folder.EnumObjects(IntPtr.Zero, Native.SHCONTF_FOLDERS | hidden, out var items) != 0 || items is null)
         {
             return [];
         }
 
         var children = new List<byte[]>();
+        int next;
         try
         {
-            while (items.Next(1, out var child, out _) == 0)
+            while ((next = items.Next(1, out var child, out _)) == 0)
             {
                 try
                 {
-                    // 압축 파일도 폴더로 나온다.
-                    var attributes = Native.SFGAO_STREAM;
-                    if (named || folder.GetAttributesOf(1, ref child, ref attributes) != 0 || (attributes & Native.SFGAO_STREAM) == 0)
-                    {
-                        var item = new byte[Native.ILGetSize(child)];
-                        Marshal.Copy(child, item, 0, item.Length);
-                        children.Add(item);
-                    }
+                    var item = new byte[Native.ILGetSize(child)];
+                    Marshal.Copy(child, item, 0, item.Length);
+                    children.Add(item);
                 }
                 finally
                 {
@@ -82,6 +80,11 @@ internal static class ShellPath
         {
             // 열거자는 폴더를 연 채로 들고 있을 수 있다. GC를 기다리지 않고 놓는다.
             Marshal.ReleaseComObject(items);
+        }
+
+        if (complete && next != S_FALSE)
+        {
+            return [];
         }
 
         // 비교 결과는 아래 16비트에 부호 있는 수로 온다. 실패한 비교를 순서로 읽으면 두 항목이 서로의 뒤가 되어 정렬이 예외를 낼 수 있다.
@@ -100,7 +103,12 @@ internal static class ShellPath
         return locations;
     }
 
-    public static bool IsHome(byte[] idList) => Home.Equals(Native.NameOf(idList, Native.SIGDN_DESKTOPABSOLUTEPARSING), StringComparison.OrdinalIgnoreCase);
+    private static bool IsHome(byte[] idList) => Home.Equals(Native.NameOf(idList, Native.SIGDN_DESKTOPABSOLUTEPARSING), StringComparison.OrdinalIgnoreCase);
+
+    // 홈과 갤러리는 뷰가 항목의 순서를 정한다. 탐색기도 두 곳에서 정렬을 끈다.
+    public static bool SortsItself(byte[] idList) =>
+        Native.NameOf(idList, Native.SIGDN_DESKTOPABSOLUTEPARSING) is { } name
+        && (Home.Equals(name, StringComparison.OrdinalIgnoreCase) || Gallery.Equals(name, StringComparison.OrdinalIgnoreCase));
 
     // 기본 저장 위치가 있는 라이브러리인지다. 이름으로 먼저 가려, 탐색할 때마다 라이브러리로 열어 보지 않는다.
     public static bool IsSavingLibrary(byte[] idList) =>
@@ -123,8 +131,14 @@ internal static class ShellPath
             return isFolder ? Location(idList) : null;
         }
 
-        // 셸은 표시 이름을 이은 글자(DisplayPath)를 풀지 못한다. 뿌리부터 이름으로 따라간다.
-        // 이름을 댄 것은 숨긴 폴더와 압축 파일도 찾는다. 경로로 넣으면 셸이 그것들도 풀어 준다.
+        return Walk(text, isStored: false);
+    }
+
+    // 표시 이름을 이은 글자(DisplayPath)를 뿌리부터 이름으로 따라간다. 셸은 그 글자를 풀지 못한다.
+    // 이름을 댄 것은 숨긴 폴더도 찾는다. 경로로 넣으면 셸이 그것도 풀어 준다.
+    // 저장된 글자(isStored)는 대소문자까지 같은 이름만 받는다. 저장한 기기가 빠졌을 때 대소문자만 다른 기기로 열리지 않게 한다.
+    private static ShellLocation? Walk(string text, bool isStored)
+    {
         ShellLocation? found = null;
         var rest = text.TrimEnd('\\');
         while (rest.Length > 0)
@@ -137,8 +151,14 @@ internal static class ShellPath
             }
 
             // 대소문자를 가리는 폴더에는 대소문자만 다른 이름이 함께 있을 수 있다.
-            var children = Children(parent, named: true);
-            found = Named(children, rest, StringComparison.Ordinal) ?? Named(children, rest, StringComparison.OrdinalIgnoreCase);
+            // 저장된 글자는 이름을 읽지 못한 형제가 있으면 정하지 않는다. 그것이 같은 이름의 다른 기기일 수 있다.
+            var children = Children(parent, named: true, complete: isStored);
+            if (isStored && children.Any(child => child.Name.Length == 0))
+            {
+                return null;
+            }
+
+            found = Named(children, rest, StringComparison.Ordinal, isStored) ?? (isStored ? null : Named(children, rest, StringComparison.OrdinalIgnoreCase, isStored));
             if (found is null)
             {
                 return null;
@@ -156,12 +176,24 @@ internal static class ShellPath
 
     // 남은 글자가 그 이름으로 시작하는 폴더다. 글자를 「\」에서 미리 자르지 않는다.
     // 연결한 네트워크 드라이브의 표시 이름에는 「\」가 들어 있다(「공유 (\\서버) (Z:)」).
-    private static ShellLocation? Named(IReadOnlyList<ShellLocation> children, string rest, StringComparison comparison) =>
-        children
+    // 저장된 글자(unique)는 같은 이름의 형제(같은 이름의 휴대폰 두 대 등)가 있으면 없는 것으로 본다. 하나를 고르면 탭이 다른 기기로 열리고 탭 머리글에 놓은 파일이 그리로 간다.
+    // 넣은 글자는 셸이 놓는 순서의 첫 항목이다. 확장자를 숨기면 폴더와 같은 이름의 압축 파일이 함께 있을 수 있고, 폴더가 앞에 온다.
+    private static ShellLocation? Named(IReadOnlyList<ShellLocation> children, string rest, StringComparison comparison, bool unique)
+    {
+        var matches = children
             .Where(child => child.Name.Length > 0
                 && rest.StartsWith(child.Name, comparison)
                 && (rest.Length == child.Name.Length || rest[child.Name.Length] == '\\'))
-            .MaxBy(child => child.Name.Length);
+            .ToList();
+        if (matches.Count == 0)
+        {
+            return null;
+        }
+
+        var longest = matches.Max(child => child.Name.Length);
+        var best = matches.Where(child => child.Name.Length == longest).ToList();
+        return best.Count == 1 || !unique ? best[0] : null;
+    }
 
     // 위치를 열 때 가는 폴더다. 가리키는 항목(PointsElsewhere)이면 가리키는 폴더이고, 그것을 찾지 못하면 null이다.
     // 열거나 그 아래를 찾을 때 부른다. 목록을 만들 때 부르면 끊긴 네트워크 폴더를 가리키는 항목 하나가 목록 전체를 붙잡는다.
@@ -227,6 +259,8 @@ internal static class ShellPath
     // 탭의 경로를 푼 결과다. 풀지 못했으면 IdList가 null이고 Error가 그 까닭(셸의 실패 코드)이다.
     public readonly record struct Resolution(byte[]? IdList, int Error);
 
+    private const int S_FALSE = 1;
+    private const int ERROR_PATH_NOT_FOUND = unchecked((int)0x80070003);
     private const int ERROR_NOT_READY = unchecked((int)0x80070015);
     private const int ERROR_BAD_NETPATH = unchecked((int)0x80070035);
 
@@ -273,6 +307,14 @@ internal static class ShellPath
         {
             var found = Parse(name, out var isFolder, out var parseError);
 
+            // 표시 이름을 이은 글자(PathOf)는 이름으로 따라간다. 저장된 글자라 넣은 글자처럼 다듬지 않는다(Find의 환경 변수 풀기).
+            // 따라가지 못하면 셸의 실패 코드가 아니라 「없음」으로 알린다. 셸은 이 글자를 늘 풀지 못한다.
+            // FolderLookup은 완전한 경로만 상위로 올라가므로 이 글자는 한 번만 따라간다.
+            if (found is null && TabPath.IsDisplayPath(name))
+            {
+                return Walk(name, isStored: true) is { } named && Target(named) is { } target ? (target, true, 0) : (null, false, ERROR_PATH_NOT_FOUND);
+            }
+
             // 끊긴 매핑 드라이브·공유 폴더의 뿌리는 연결 없이도 폴더로 풀릴 수 있다. 그리로 옮겨 저장하면 원래 경로를 잃으므로 실제로 열리는지 본다.
             // 열리지 않으면 그 까닭(권한 등)을 쓰되, 「없음」이면 더 올라가지 않도록 연결 문제로 본다. 서버(「\\서버」)는 공유 목록이라 셸에 맡긴다.
             // 공유 폴더의 뿌리는 끝에 「\」를 붙여야 속성을 물을 수 있다. 붙이지 않으면 열리는 공유도 ERROR_BAD_NETPATH로 실패할 수 있다.
@@ -314,9 +356,46 @@ internal static class ShellPath
         };
     }
 
-    // 탭의 경로로 적는 글자다. 경로 문자열이 없는 위치면 null이다. Parse로 다시 풀린다.
-    public static string? PathOf(byte[] idList) =>
-        Native.NameOf(idList, Native.SIGDN_DESKTOPABSOLUTEPARSING) is { } path && !string.IsNullOrWhiteSpace(path) ? path : null;
+    // 탭의 경로로 적는 글자다. Resolve로 다시 풀린다. 이름이 없는 위치면 null이다.
+    // 파싱 이름이 없거나 셸이 그것을 다시 풀지 못하면(휴대폰 안의 저장소·폴더) 표시 이름을 이은 글자(DisplayPath)를 준다.
+    // 파일 시스템 경로는 언제나 풀리므로 「::」로 시작하는 이름만 다시 풀어 본다. 네트워크 경로를 풀면 서버에 묻는다. 다른 위치로 풀리면 그 이름으로 적지 않는다.
+    // UI 스레드에서 불리고, 다시 풀 때 그 이름 공간의 셸 확장에 묻는다. 휴대폰 안의 이름은 곧바로 실패한다.
+    // 이름을 읽지 못한 단계가 있으면 그 위치를 가리키지 못한다. 빈 이름이 든 글자는 다른 위치(마지막이 비면 상위 폴더)로 풀린다.
+    public static string? PathOf(byte[] idList)
+    {
+        if (Native.NameOf(idList, Native.SIGDN_DESKTOPABSOLUTEPARSING) is { } path
+            && !string.IsNullOrWhiteSpace(path)
+            && (!path.StartsWith("::", StringComparison.Ordinal) || Parse(path, out _) is { } reparsed && Native.ILIsEqual(reparsed, idList)))
+        {
+            return path;
+        }
+
+        return NamedPath(idList);
+    }
+
+    // 지워지거나 이름이 바뀐 위치가 탭 경로로 적혔을 수 있는 글자들이다. 그 위치는 이미 없어 PathOf처럼 다시 풀어 볼 수 없다.
+    // 파싱 이름과, 그것이 「::」로 시작하거나 없으면 표시 이름 경로다. 파일 시스템 경로는 표시 이름 경로로 적히지 않아 단계의 이름을 묻지 않는다.
+    public static IEnumerable<string> FormerPaths(byte[] idList)
+    {
+        var path = Native.NameOf(idList, Native.SIGDN_DESKTOPABSOLUTEPARSING);
+        var hasPath = !string.IsNullOrWhiteSpace(path);
+        if (hasPath)
+        {
+            yield return path!;
+        }
+
+        if ((!hasPath || path!.StartsWith("::", StringComparison.Ordinal)) && NamedPath(idList) is { } named)
+        {
+            yield return named;
+        }
+    }
+
+    // 위치의 표시 이름 경로다. 이름을 읽지 못한 단계가 있으면 null이다.
+    public static string? NamedPath(byte[] idList)
+    {
+        var steps = Steps(idList);
+        return steps.All(step => step.Name.Length > 0) && DisplayPath(steps) is var named && TabPath.IsDisplayPath(named) ? named : null;
+    }
 
     // idList가 ancestor이거나 그 아래이면 ancestor 다음부터의 항목(상대 PIDL)을 준다. 아니면 null이다.
     // 같은 위치라도 알린 곳마다 PIDL의 바이트가 다를 수 있어 셸에 묻고, 항목 수로 자른다.
@@ -356,7 +435,7 @@ internal static class ShellPath
     public static byte[]? Remaining(byte[] removed)
     {
         var at = removed;
-        while (PathOf(at) is { } path && Path.IsPathFullyQualified(path) && !Directory.Exists(path) && Parent(at) is { } parent)
+        while (Native.NameOf(at, Native.SIGDN_DESKTOPABSOLUTEPARSING) is { } path && Path.IsPathFullyQualified(path) && !Directory.Exists(path) && Parent(at) is { } parent)
         {
             at = parent;
         }
