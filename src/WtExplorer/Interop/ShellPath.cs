@@ -44,21 +44,9 @@ internal static class ShellPath
     // 탐색기의 목록처럼 숨긴 항목(보기 설정대로)과 압축 파일은 뺀다. named이면 빼지 않는다.
     public static IReadOnlyList<ShellLocation> Children(byte[] idList, bool named = false)
     {
-        if (Native.SHGetDesktopFolder(out var folder) != 0)
+        if (FolderOf(idList) is not { } folder)
         {
             return [];
-        }
-
-        // 뿌리는 그 자신이 폴더 객체다. 빈 PIDL로는 묶이지 않는다.
-        if (idList.Length > sizeof(ushort))
-        {
-            var iid = typeof(IShellFolder).GUID;
-            if (folder.BindToObject(idList, IntPtr.Zero, ref iid, out var bound) != 0 || bound is null)
-            {
-                return [];
-            }
-
-            folder = bound;
         }
 
         // 소유 창을 주지 않는다. 주면 셸이 암호나 디스크를 묻는 창을 띄울 수 있다.
@@ -218,15 +206,34 @@ internal static class ShellPath
         }
     }
 
+    // 위치의 폴더 객체다. 묶을 수 없으면 null이다.
+    internal static IShellFolder? FolderOf(byte[] idList)
+    {
+        if (Native.SHGetDesktopFolder(out var folder) != 0)
+        {
+            return null;
+        }
+
+        // 뿌리는 그 자신이 폴더 객체다. 빈 PIDL로는 묶이지 않는다.
+        if (idList.Length <= sizeof(ushort))
+        {
+            return folder;
+        }
+
+        var iid = typeof(IShellFolder).GUID;
+        return folder.BindToObject(idList, IntPtr.Zero, ref iid, out var bound) == 0 ? bound : null;
+    }
+
     // 탭의 경로를 푼 결과다. 풀지 못했으면 IdList가 null이고 Error가 그 까닭(셸의 실패 코드)이다.
     public readonly record struct Resolution(byte[]? IdList, int Error);
 
     private const int ERROR_NOT_READY = unchecked((int)0x80070015);
     private const int ERROR_BAD_NETPATH = unchecked((int)0x80070035);
 
-    // 탭을 열 때 그 경로를 푼다. 없는 네트워크 경로나 드라이브는 푸는 데 수십 초가 걸려 UI 스레드 밖에서 한다.
+    // 탭의 경로를 푼다. 없는 네트워크 경로나 드라이브는 푸는 데 수십 초가 걸려 UI 스레드 밖에서 한다.
     // 셸의 이름 풀기는 STA에서 부른다. 셸 확장이 처리하는 이름(「::{…}」 등)도 있다.
-    public static Task<Resolution> ResolveAsync(string path)
+    // exact이면 폴더가 없을 때 상위로 물러나지 않는다.
+    public static Task<Resolution> ResolveAsync(string path, bool exact = false)
     {
         var done = new TaskCompletionSource<Resolution>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
@@ -235,7 +242,7 @@ internal static class ShellPath
             Resolution result;
             try
             {
-                result = Resolve(path);
+                result = Resolve(path, exact);
             }
             catch (Exception)
             {
@@ -250,10 +257,19 @@ internal static class ShellPath
         return done.Task;
     }
 
-    // 폴더만 없으면 남아 있는 가장 가까운 상위를 준다(FolderLookup).
-    private static Resolution Resolve(string path)
+    // exact가 아니면 폴더만 없을 때 남아 있는 가장 가까운 상위를 준다(FolderLookup).
+    private static Resolution Resolve(string path, bool exact)
     {
-        var (idList, error) = FolderLookup.Resolve(path, name =>
+        if (exact)
+        {
+            var (found, isFolder, error) = Probe(path);
+            return found is not null && isFolder ? new(found, 0) : new(null, error);
+        }
+
+        var (idList, lookupError) = FolderLookup.Resolve(path, Probe);
+        return new(idList, lookupError);
+
+        static (byte[]? Found, bool IsFolder, int Error) Probe(string name)
         {
             var found = Parse(name, out var isFolder, out var parseError);
 
@@ -268,8 +284,7 @@ internal static class ShellPath
             }
 
             return (found, isFolder, parseError);
-        });
-        return new(idList, error);
+        }
     }
 
     // 드라이브 뿌리나 「\\서버\공유」다.

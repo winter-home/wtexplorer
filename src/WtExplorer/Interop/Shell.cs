@@ -116,7 +116,7 @@ internal interface IShellFolder
     [PreserveSig] int BindToObject([MarshalAs(UnmanagedType.LPArray)] byte[] pidl, IntPtr bindCtx, ref Guid riid, out IShellFolder? folder);
     void BindToStorage();
     [PreserveSig] int CompareIDs(IntPtr lParam, [MarshalAs(UnmanagedType.LPArray)] byte[] pidl1, [MarshalAs(UnmanagedType.LPArray)] byte[] pidl2);
-    void CreateViewObject();
+    [PreserveSig] int CreateViewObject(IntPtr owner, ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object? view);
     [PreserveSig] int GetAttributesOf(uint count, ref IntPtr pidl, ref uint attributes);
 }
 

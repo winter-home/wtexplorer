@@ -138,9 +138,10 @@ internal sealed class StripList : ListBox
     }
 
     // 한 번 부르면 한 걸음만 간다. 끄는 동안 주기적으로 불러야 스크롤이 이어진다.
-    public void ScrollAtEdge(double step)
+    // OLE 끌기 중에는 Mouse 위치가 갱신되지 않아 알림이 준 위치(이 줄 기준)를 받는다.
+    public void ScrollAtEdge(double step, Point? at = null)
     {
-        if (PointerInRow() is not { } pointer)
+        if (PointerInRow(at) is not { } pointer)
         {
             return;
         }
@@ -274,8 +275,9 @@ internal sealed class StripList : ListBox
     }
 
     // 끌어 놓기는 포인터가 이 줄의 높이 안에 있을 때만 받는다. 좌우로는 줄 밖이어도 받는다. 위치는 스크롤 영역 기준이다.
-    private Point? PointerInRow() =>
-        _scroll is { } scroll && Mouse.GetPosition(scroll) is var pointer && pointer.Y >= 0 && pointer.Y < scroll.ActualHeight
+    private Point? PointerInRow(Point? at = null) =>
+        _scroll is { } scroll && (at is { } given ? TranslatePoint(given, scroll) : Mouse.GetPosition(scroll)) is var pointer
+        && pointer.Y >= 0 && pointer.Y < scroll.ActualHeight
             ? pointer
             : null;
 

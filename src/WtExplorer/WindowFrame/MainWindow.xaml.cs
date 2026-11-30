@@ -49,6 +49,7 @@ public partial class MainWindow : Window
         GroupList.ItemsSource = _groupEntries;
         TabList.ItemsSource = _tabEntries;
         AttachDrag();
+        AttachTabDrop();
 
         _workspace.Changed += OnWorkspaceChanged;
         Refresh();
@@ -247,6 +248,7 @@ public partial class MainWindow : Window
                 EndRename(apply: false);
             }
 
+            CheckDropTab();
             ListSync.Apply(_groupEntries, _workspace.Groups, entry => entry.Group, group => new GroupEntry(group));
             ListSync.Apply(_tabEntries, _workspace.ActiveGroup.Tabs, entry => entry.Tab, tab => new TabEntry(tab));
             foreach (var entry in _groupEntries)
