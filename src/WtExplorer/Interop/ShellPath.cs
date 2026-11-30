@@ -418,6 +418,41 @@ internal static class ShellPath
     // 위치 아래에 상대 PIDL을 붙인 위치다.
     public static byte[] Join(byte[] idList, byte[] relative) => [.. idList[..^sizeof(ushort)], .. relative];
 
+    // 저장된 검색의 결과 위치인지다. 앱이 검색 칸으로 만든 검색 폴더는 아니다(호스트가 따로 안다).
+    public static bool IsSavedSearch(byte[] idList) =>
+        Native.NameOf(idList, Native.SIGDN_DESKTOPABSOLUTEPARSING)?.EndsWith(".search-ms", StringComparison.OrdinalIgnoreCase) == true;
+
+    // 파일 시스템 경로인 파싱 이름이다. 아니면 null이다.
+    public static string? FileSystemPathOf(byte[] idList) =>
+        Native.NameOf(idList, Native.SIGDN_DESKTOPABSOLUTEPARSING) is { } path && Path.IsPathFullyQualified(path) ? path : null;
+
+    // 파싱 경로가 path인 idList를, 이름이 바뀐 폴더(fromPath → to) 아래에서 to 아래로 옮긴 위치다. idList의 끝 항목(fromPath 다음 경로 단계마다 하나)을 to에 붙인다.
+    // 디스크에 묻지 않아야 이어진 이름 바꿈(처리할 때 to가 이미 없음)에서도 다음 알림을 옮긴 위치로 판정한다.
+    // 검색 폴더가 낸 항목은 실제 폴더 아래에 붙지 않아, 그 항목의 상위 이름이 바뀌면 탭 경로를 옮긴 글자(TabPath.Rebase)를 셸에 풀어 얻는다.
+    // 그때 이름이 이어서 바뀌었으면 풀지 못해 따라가지 않는다.
+    public static byte[]? Moved(byte[] idList, string path, string fromPath, byte[] to, string toPath)
+    {
+        if (TabPath.Rebase(path, fromPath, toPath, toPath) is not { } moved)
+        {
+            return null;
+        }
+
+        var depth = path[fromPath.TrimEnd('\\').Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries).Length;
+        var starts = new List<int>();
+        for (var at = 0; BitConverter.ToUInt16(idList, at) is var size and > 0; at += size)
+        {
+            starts.Add(at);
+        }
+
+        if (starts.Count >= depth && Join(to, depth == 0 ? Root : idList[starts[^depth]..]) is var joined
+            && moved.Equals(FileSystemPathOf(joined), StringComparison.OrdinalIgnoreCase))
+        {
+            return joined;
+        }
+
+        return Parse(moved, out var isFolder) is { } parsed && isFolder ? parsed : null;
+    }
+
     // 바로 위의 위치다. 뿌리이면 null이다.
     public static byte[]? Parent(byte[] idList)
     {
