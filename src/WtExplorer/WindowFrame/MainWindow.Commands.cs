@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using WtExplorer.Core;
@@ -46,13 +47,18 @@ public partial class MainWindow
         DeleteButton.IsEnabled = actions.HasFlag(ViewActions.Delete);
     }
 
-    private void OnCommandClick(object sender, RoutedEventArgs e) => ActiveHost?.Run((ViewActions)((FrameworkElement)sender).Tag);
+    // 탐색기처럼 Shift를 누른 채 삭제하면 휴지통을 거치지 않는다. 키 상태는 누른 때에 읽는다. 실행하기까지 셸을 부르는 동안 바뀔 수 있다.
+    private void OnCommandClick(object sender, RoutedEventArgs e)
+    {
+        var action = (ViewActions)((FrameworkElement)sender).Tag;
+        ActiveHost?.Run(action, action == ViewActions.Delete && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+    }
 
     private void OnNewClick(object sender, RoutedEventArgs e)
     {
         if (ActiveHost is { } host && host.OpenNewMenu() is { } shell && !ShowShellItems(NewButton, host, shell, shell.NewItems()))
         {
-            host.Run(ViewActions.Create);
+            host.Run(ViewActions.Create, false);
         }
     }
 

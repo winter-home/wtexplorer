@@ -102,6 +102,23 @@ internal interface IShellItem2
     [PreserveSig] int GetUInt64(ref PROPERTYKEY key, out ulong value);
 }
 
+[ComImport, Guid("11a66efa-382e-451a-9234-1e0e12ef3085"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IShellLibrary
+{
+    [PreserveSig] int LoadLibraryFromItem(IShellItem2 library, uint mode);
+    void LoadLibraryFromKnownFolder();
+    void AddFolder();
+    void RemoveFolder();
+    void GetFolders();
+    void ResolveFolder();
+    [PreserveSig] int GetDefaultSaveFolder(int type, ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object? folder);
+}
+
+[ComImport, Guid("d9b3211d-e57f-4426-aaef-30a806add397")]
+internal class ShellLibrary
+{
+}
+
 internal static partial class Native
 {
     public const int SIATTRIBFLAGS_AND = 1;
@@ -128,6 +145,45 @@ internal static partial class Native
         }
         finally
         {
+            Marshal.ReleaseComObject(item);
+        }
+    }
+
+    // 라이브러리로 열리고 기본 저장 위치가 있는지다. 라이브러리가 아닌 위치는 열리지 않는다.
+    public static bool HasLibrarySaveFolder(byte[] pidl)
+    {
+        const uint STGM_READ = 0;
+        const int DSFT_DETECT = 1;
+        var iid = typeof(IShellItem2).GUID;
+        if (SHCreateItemFromIDList(pidl, ref iid, out var item) != 0 || item is null)
+        {
+            return false;
+        }
+
+        IShellLibrary? library = null;
+        try
+        {
+            library = (IShellLibrary)new ShellLibrary();
+            if (library.LoadLibraryFromItem(item, STGM_READ) < 0 || library.GetDefaultSaveFolder(DSFT_DETECT, ref iid, out var folder) < 0 || folder is null)
+            {
+                return false;
+            }
+
+            Marshal.ReleaseComObject(folder);
+            return true;
+        }
+        catch (COMException)
+        {
+            // 라이브러리 객체를 만들지 못하면 저장 위치가 없는 것으로 본다. 탐색을 마치는 처리는 이어 간다.
+            return false;
+        }
+        finally
+        {
+            if (library is not null)
+            {
+                Marshal.ReleaseComObject(library);
+            }
+
             Marshal.ReleaseComObject(item);
         }
     }

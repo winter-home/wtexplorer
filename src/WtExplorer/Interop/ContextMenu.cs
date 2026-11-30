@@ -119,6 +119,7 @@ internal static partial class Native
     public const uint GCS_VALIDATEA = 2;
     public const uint GCS_VALIDATEW = 6;
     public const uint CMIC_MASK_UNICODE = 0x4000;
+    public const uint CMIC_MASK_SHIFT_DOWN = 0x10000000;
     public const int SW_SHOWNORMAL = 1;
     public const uint WM_INITMENUPOPUP = 0x0117;
 

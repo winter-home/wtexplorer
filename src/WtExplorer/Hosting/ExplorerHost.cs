@@ -111,6 +111,9 @@ internal sealed class ExplorerHost : HwndHost
 
     public bool CanGoUp { get; private set; }
 
+    // 홈은 정렬할 열이 없다. 셸 메뉴의 정렬 기준에 방향만 있고 탐색기도 정렬을 끈다.
+    public bool CanSort { get; private set; }
+
     // 뷰의 항목 수·선택·보기 모드가 바뀌면 알린다.
     public event Action? StatusChanged;
 
@@ -135,7 +138,8 @@ internal sealed class ExplorerHost : HwndHost
     // 지금 할 수 있는 편집 명령이다. 붙여넣기는 위치가 받을 수 있는지만 본다. 붙여넣을 것이 있는지는 여기서 모른다.
     public ViewActions Actions => Status is { } status ? status.Actions | _placeActions : ViewActions.None;
 
-    public void Run(ViewActions action)
+    // 삭제를 isShiftDown으로 시키면 휴지통을 거치지 않는다.
+    public void Run(ViewActions action, bool isShiftDown)
     {
         if (_watch is not { } watch || !Actions.HasFlag(action))
         {
@@ -148,15 +152,15 @@ internal sealed class ExplorerHost : HwndHost
             FocusView();
         }
 
-        watch.Run(action, _hwnd);
+        watch.Run(action, _hwnd, isShiftDown);
     }
 
     // 셸의 「새로 만들기」 항목을 읽을 메뉴다. 만들 수 없는 위치이면 null이다. 쓰고 나면 닫아야 한다.
     public ShellMenu? OpenNewMenu() =>
         Actions.HasFlag(ViewActions.Create) ? _watch?.OpenMenu(_hwnd) : null;
 
-    // 셸의 「정렬 기준」 항목을 읽을 메뉴다. 쓰고 나면 닫아야 한다.
-    public ShellMenu? OpenSortMenu() => _watch?.OpenMenu(_hwnd);
+    // 셸의 「정렬 기준」 항목을 읽을 메뉴다. 정렬할 수 없는 위치이면 null이다. 쓰고 나면 닫아야 한다.
+    public ShellMenu? OpenSortMenu() => CanSort ? _watch?.OpenMenu(_hwnd) : null;
 
     // 그 메뉴에서 고른 항목을 실행한다. 메뉴를 연 뒤 뷰가 바뀌었으면 하지 않는다. 그 메뉴는 앞 뷰의 것이라 앞 폴더에 걸린다.
     public void Run(ShellMenu menu, ShellMenuItem item)
@@ -665,8 +669,14 @@ internal sealed class ExplorerHost : HwndHost
 
     // 파일 시스템의 폴더이면 새로 만들기가, 그 가운데 받을 수 있는 위치이면 붙여넣기가 된다.
     // 압축 파일은 폴더로 열려 붙여넣기는 받지만 그 안에 새로 만들 수는 없다. 내 PC는 받는 위치로 나오지만 파일 시스템이 아니다.
+    // 라이브러리는 파일 시스템의 폴더가 아니지만 기본 저장 위치에 새로 만들고 붙여넣는다. 저장 위치가 없는 라이브러리는 탐색기도 둘을 끈다.
     private static ViewActions PlaceActions(byte[] location)
     {
+        if (ShellPath.IsSavingLibrary(location))
+        {
+            return ViewActions.Create | ViewActions.Paste;
+        }
+
         const uint Folder = Native.SFGAO_FILESYSTEM | Native.SFGAO_FOLDER;
         var kinds = Native.AttributesOf(location, Folder | Native.SFGAO_DROPTARGET | Native.SFGAO_STREAM);
         return (kinds & Folder) != Folder ? ViewActions.None
@@ -767,6 +777,7 @@ internal sealed class ExplorerHost : HwndHost
             owner._location = location;
             owner._pending = null;
             owner._placeActions = PlaceActions(location);
+            owner.CanSort = !ShellPath.IsHome(location);
             owner.QueueStatus();
             var search = owner._searches.Find(search => Native.ILIsEqual(search.Results, location));
             owner._search = search;

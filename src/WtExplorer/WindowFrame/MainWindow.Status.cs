@@ -14,7 +14,8 @@ public partial class MainWindow
         SelectionStatus.Text = status is { SelectedCount: > 0 } selection
             ? $"{selection.SelectedCount:N0}개 항목 선택함" + (selection.SelectedBytes is { } bytes ? "  " + Native.FormatBytes(bytes) : "")
             : "";
-        DetailsButton.IsEnabled = LargeIconsButton.IsEnabled = SortButton.IsEnabled = ViewButton.IsEnabled = status is not null;
+        DetailsButton.IsEnabled = LargeIconsButton.IsEnabled = ViewButton.IsEnabled = status is not null;
+        SortButton.IsEnabled = status is not null && ActiveHost!.CanSort;
         DetailsButton.IsChecked = status is { Kind: ViewKind.Details };
         LargeIconsButton.IsChecked = status is { Kind: ViewKind.LargeIcons };
         ShowCommands();

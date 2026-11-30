@@ -116,7 +116,7 @@ public partial class MainWindow
             case (ControlShift, Key.N):
                 if (!isRepeat)
                 {
-                    ActiveHost?.Run(ViewActions.Create);
+                    ActiveHost?.Run(ViewActions.Create, false);
                 }
 
                 return true;

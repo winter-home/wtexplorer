@@ -163,7 +163,7 @@ internal sealed class ViewWatch : IDisposable
     }
 
     // 실패는 셸이 알린다. owner는 셸이 띄우는 창(확인, 진행)의 부모다.
-    public void Run(ViewActions action, IntPtr owner)
+    public void Run(ViewActions action, IntPtr owner, bool isShiftDown)
     {
         if (action == ViewActions.Rename)
         {
@@ -172,7 +172,7 @@ internal sealed class ViewWatch : IDisposable
         else if (Verbs.TryGetValue(action, out var target))
         {
             using var menu = ShellMenu.Open((IShellView)_view, target.Of, Native.CMF_NORMAL, owner);
-            menu?.Invoke(target.Verb);
+            menu?.Invoke(target.Verb, isShiftDown);
         }
     }
 

@@ -101,7 +101,7 @@ internal static class ShellPath
 
         // 홈 아래의 항목은 다른 곳의 폴더를 가리킨다. 뷰에서 열면(탐색기도) 가리키는 폴더로 가는데, 그 PIDL로 가면 「홈 › 이름」이라는 위치가 된다.
         // 홈만 가린다. 라이브러리나 바탕 화면 아래의 폴더도 경로로 다시 찾으면 다른 PIDL이 되지만, 그쪽은 뷰도 PIDL 그대로 연다.
-        var pointsElsewhere = Home.Equals(Native.NameOf(idList, Native.SIGDN_DESKTOPABSOLUTEPARSING), StringComparison.OrdinalIgnoreCase);
+        var pointsElsewhere = IsHome(idList);
         var parent = idList.AsSpan(0, idList.Length - sizeof(ushort));
         var locations = new List<ShellLocation>(children.Count);
         foreach (var child in children)
@@ -111,6 +111,13 @@ internal static class ShellPath
 
         return locations;
     }
+
+    public static bool IsHome(byte[] idList) => Home.Equals(Native.NameOf(idList, Native.SIGDN_DESKTOPABSOLUTEPARSING), StringComparison.OrdinalIgnoreCase);
+
+    // 기본 저장 위치가 있는 라이브러리인지다. 이름으로 먼저 가려, 탐색할 때마다 라이브러리로 열어 보지 않는다.
+    public static bool IsSavingLibrary(byte[] idList) =>
+        Native.NameOf(idList, Native.SIGDN_DESKTOPABSOLUTEPARSING)?.EndsWith(".library-ms", StringComparison.OrdinalIgnoreCase) == true
+        && Native.HasLibrarySaveFolder(idList);
 
     // 파일 시스템 밖의 위치를 주소 칸에 보이는 글자다. Find가 뿌리부터 이름으로 따라갈 수 있는 꼴이어야 한다. 단계에는 뿌리가 없다.
     public static string DisplayPath(IReadOnlyList<ShellLocation> steps) => string.Join('\\', steps.Select(step => step.Name));

@@ -58,12 +58,13 @@ internal sealed class ShellMenu : IDisposable
         return opened;
     }
 
-    public void Invoke(string verb)
+    // 셸은 키 상태를 실행 정보로만 본다.
+    public void Invoke(string verb, bool isShiftDown)
     {
         var name = Marshal.StringToHGlobalAnsi(verb);
         try
         {
-            Invoke(name);
+            Invoke(name, isShiftDown);
         }
         finally
         {
@@ -126,11 +127,12 @@ internal sealed class ShellMenu : IDisposable
         return [];
     }
 
-    private void Invoke(IntPtr verb)
+    private void Invoke(IntPtr verb, bool isShiftDown = false)
     {
         var info = new CMINVOKECOMMANDINFO
         {
             Size = (uint)Marshal.SizeOf<CMINVOKECOMMANDINFO>(),
+            Mask = isShiftDown ? Native.CMIC_MASK_SHIFT_DOWN : 0,
             Owner = _owner,
             Verb = verb,
             Show = Native.SW_SHOWNORMAL,
