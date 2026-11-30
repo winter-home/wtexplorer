@@ -29,7 +29,7 @@ internal interface IFolderView2
     [PreserveSig] int ItemCount(uint flags, out int count);
     void Items();
     void GetSelectionMarkedItem();
-    void GetFocusedItem();
+    [PreserveSig] int GetFocusedItem(out int index);
     void GetItemPosition();
     void GetSpacing();
     void GetDefaultSpacing();
@@ -48,7 +48,7 @@ internal interface IFolderView2
     [PreserveSig] int GetSortColumnCount(out int count);
     [PreserveSig] int SetSortColumns([In, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 1)] SORTCOLUMN[] columns, int count);
     [PreserveSig] int GetSortColumns([Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 1)] SORTCOLUMN[] columns, int count);
-    void GetItem();
+    [PreserveSig] int GetItem(int index, ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object? item);
     void GetVisibleItem();
     void GetSelectedItem();
     [PreserveSig] int GetSelection([MarshalAs(UnmanagedType.Bool)] bool noneImpliesFolder, out IShellItemArray? items);
@@ -81,7 +81,7 @@ internal interface IShellItemArray
 [ComImport, Guid("7e9fb0d3-919f-4307-ab2e-9b1860310c93"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IShellItem2
 {
-    void BindToHandler();
+    [PreserveSig] int BindToHandler(IntPtr bindContext, ref Guid handler, ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object? found);
     void GetParent();
     void GetDisplayName();
 

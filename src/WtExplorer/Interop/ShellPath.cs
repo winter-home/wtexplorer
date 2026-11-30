@@ -443,5 +443,19 @@ internal static class ShellPath
         return at == removed ? null : at;
     }
 
+    // 위치를 새 탭으로 열 때의 탭 경로다. 갈 곳을 찾지 못했거나 경로가 없으면 null이다.
+    // 가리키는 항목이 파일 시스템 경로를 가리키면 풀지 않고 그 글자를 쓴다. 끊긴 네트워크 경로는 푸는 데 수십 초가 걸리고, 탭을 열 때 UI 스레드 밖에서 풀린다.
+    public static string? TabPathOf(ShellLocation location) =>
+        location.PointsElsewhere && Native.NameOf(location.IdList, Native.SIGDN_DESKTOPABSOLUTEPARSING) is { } path && Path.IsPathFullyQualified(path)
+            ? path
+            : Target(location) is { } target ? PathOf(target) : null;
+
+    // 뷰에서 고른 항목들의 위치다. 홈 아래의 항목은 Children처럼 가리키는 항목으로 준다.
+    public static IReadOnlyList<ShellLocation> Selected(IReadOnlyList<byte[]> idLists)
+    {
+        var pointsElsewhere = idLists.Count > 0 && Parent(idLists[0]) is { } parent && IsHome(parent);
+        return [.. idLists.Select(idList => Location(idList) with { PointsElsewhere = pointsElsewhere })];
+    }
+
     private static ShellLocation Location(byte[] idList) => new(Native.NameOf(idList, Native.SIGDN_NORMALDISPLAY) ?? "", idList);
 }

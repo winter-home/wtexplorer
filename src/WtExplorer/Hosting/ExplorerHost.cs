@@ -102,8 +102,9 @@ internal sealed class ExplorerHost : HwndHost
     // 열지 못한 탭에 포커스를 주려 했다. 뷰 창은 가려져 있어 창이 안내에 준다.
     public event Action? ProblemFocused;
 
-    // 뷰에서 폴더를 새 탭으로 열라고 했다(Ctrl을 누른 채 열기, 가운데 버튼, 메뉴의 「새 탭에서 열기」). 그 폴더들을 알린다.
-    public event Action<IReadOnlyList<ShellLocation>>? Opened;
+    // 뷰에서 폴더를 새 탭으로 열라고 했다(Ctrl을 누른 채 열기, 가운데 버튼, 메뉴의 「새 탭에서 열기」, 폴더 여럿을 고른 열기). 새 탭으로 열 폴더들을 알린다.
+    // 폴더 여럿을 고른 열기면 here가 이 탭이 갈 폴더다. 받은 쪽이 이 탭을 옮긴다(Navigate).
+    public event Action<ShellLocation?, IReadOnlyList<ShellLocation>>? Opened;
 
     public bool CanGoBack => _history.CanGoBack;
 
@@ -638,7 +639,9 @@ internal sealed class ExplorerHost : HwndHost
     }
 
     // 뷰의 콜백 안에서 불린다. 탭을 만드는 일은 메시지 처리로 넘긴다.
-    private void Open(IReadOnlyList<ShellLocation> folders) => Dispatcher.BeginInvoke(() => Opened?.Invoke(folders));
+    private void Open(IReadOnlyList<ShellLocation> folders) => Open(null, folders);
+
+    private void Open(ShellLocation? here, IReadOnlyList<ShellLocation> folders) => Dispatcher.BeginInvoke(() => Opened?.Invoke(here, folders));
 
     private void TrackView()
     {
@@ -708,19 +711,37 @@ internal sealed class ExplorerHost : HwndHost
 
         // 뷰가 항목을 열려고 할 때마다(두 번 누름, Enter, 가운데 버튼) 먼저 온다. 0을 돌려주면 뷰는 열지 않는다.
         // Ctrl을 누른 채 열거나 가운데 버튼으로 누른 폴더는 새 탭으로 연다. 뷰에 맡기면 Ctrl은 탐색기 창을 띄우고 가운데 버튼은 이 탭을 옮긴다.
+        // 폴더를 여럿 골라 열면 포커스 항목으로 가고 나머지는 새 탭으로 연다. 뷰에 맡기면(탐색기도) 나머지를 탐색기 창으로 연다.
         // 가운데 버튼은 시스템에 묻는다. WPF에 물으면 내장 창 위에서 누른 버튼이 눌린 것으로 나오지 않는다.
         // 선택은 알린 뷰에서 읽는다. 호스트가 붙은 뷰(_watch)는 탐색 중 새 뷰가 보이기 전에 바뀐다.
         public int OnDefaultCommand(IntPtr view)
         {
-            if ((Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || Native.GetKeyState(Native.VK_MBUTTON) < 0)
-                && view != IntPtr.Zero
-                && ViewWatch.SelectedFolders(Marshal.GetObjectForIUnknown(view)) is { Count: > 0 } folders)
+            if (view == IntPtr.Zero)
             {
-                owner.Open(folders);
-                return 0;
+                return 1;
             }
 
-            return 1;
+            // 여는 동작이 아니면 뷰에 맡긴다. 휴지통의 지운 폴더는 폴더로 나오지만 기본 항목이 속성이다(탐색기와 같음).
+            // 새 탭은 포커스 항목(선택 밖이면 첫 폴더) 하나로 본다. 선택의 메뉴로 보면 16개부터 셸이 여는 항목을 빼, Ctrl 열기가 개수에 막힌다.
+            // 여럿을 고른 열기는 선택의 메뉴로 본다. 16개부터는 탐색기도 열지 않는다.
+            var shown = Marshal.GetObjectForIUnknown(view);
+            var isNewTab = Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || Native.GetKeyState(Native.VK_MBUTTON) < 0;
+            // 여럿을 고른 열기는 선택의 판정을 먼저 한다. 뷰에 맡길 선택이면 항목을 하나씩 읽지 않는다.
+            if (!isNewTab && (ViewWatch.SelectedCount(shown) < 2 || !ViewWatch.SelectsFolders(shown) || !ViewWatch.OpensSelection(shown))
+                || ViewWatch.SelectedFolders(shown) is not { Count: > 0 } folders)
+            {
+                return 1;
+            }
+
+            var focused = ViewWatch.FocusedItem(shown);
+            var here = folders.FirstOrDefault(folder => focused is not null && Native.ILIsEqual(folder.IdList, focused)) ?? folders[0];
+            if (isNewTab && !ShellMenu.Opens(here.IdList))
+            {
+                return 1;
+            }
+
+            owner.Open(isNewTab ? null : here, isNewTab ? folders : [.. folders.Where(folder => !ReferenceEquals(folder, here))]);
+            return 0;
         }
 
         public int OnStateChange(IntPtr view, uint change) => 0;

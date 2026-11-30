@@ -389,9 +389,28 @@ public partial class MainWindow : Window
                 FollowTree();
             }
         };
-        host.Opened += folders =>
+        // 탭 경로는 here와 새 탭 모두 ShellPath.TabPathOf로 정한다. here는 탭 경로가 있고 옮길 수 있을 때만 이 탭을 옮기고,
+        // 아니면 새 탭으로 넘겨 열지 못한 것과 함께 알린다. 셸이 메시지를 돌리는 사이 보이는 탭이 바뀌었으면 이 탭도 옮기지 않는다.
+        // 새 탭은 시작한 그룹에 더한다. 셸을 부르는 사이 그룹이 바뀔 수 있다.
+        host.Opened += (here, folders) =>
         {
-            if (host == ActiveHost && OpenTabs([.. folders.Select(folder => (folder.Name, (byte[]?)folder.IdList))]) is { Count: > 0 } failed)
+            if (host != ActiveHost)
+            {
+                return;
+            }
+
+            var group = _workspace.ActiveGroup;
+            var opening = folders.Select(folder => (folder.Name, ShellPath.TabPathOf(folder))).ToList();
+            if (here is not null)
+            {
+                var path = ShellPath.TabPathOf(here);
+                if (path is null || !host.Navigate(here))
+                {
+                    opening.Insert(0, (here.Name, path));
+                }
+            }
+
+            if (AddFolderTabs(opening, group) is { Count: > 0 } failed)
             {
                 ConfirmDialog.Tell(this, "새 탭에서 열기", $"이 위치를 열 수 없습니다.\n\n{string.Join('\n', failed)}");
             }
@@ -416,24 +435,19 @@ public partial class MainWindow : Window
     }
 
     // 폴더들을 보이는 그룹의 새 탭으로 열고, 열지 못한 것의 이름을 돌려준다. 갈 곳(Target)을 찾지 못했거나 경로 문자열이 없는 위치는 탭으로 둘 수 없다.
-    private IReadOnlyList<string> OpenTabs(IReadOnlyList<(string Name, byte[]? Target)> folders)
+    private IReadOnlyList<string> OpenTabs(IReadOnlyList<(string Name, byte[]? Target)> folders) =>
+        AddFolderTabs([.. folders.Select(folder => (folder.Name, folder.Target is null ? null : ShellPath.PathOf(folder.Target)))], _workspace.ActiveGroup);
+
+    // 경로가 없는 것은 열지 못한 것으로 돌려준다. 그룹이 그새 지워졌으면 아무것도 더하지 않는다.
+    private IReadOnlyList<string> AddFolderTabs(IReadOnlyList<(string Name, string? Path)> folders, TabGroup group)
     {
-        var tabs = new List<(string Path, string Title)>();
-        var failed = new List<string>();
-        foreach (var (name, target) in folders)
+        var tabs = folders.Where(folder => folder.Path is not null).Select(folder => (folder.Path!, folder.Name)).ToList();
+        if (_workspace.Groups.Contains(group))
         {
-            if (target is not null && ShellPath.PathOf(target) is { } path)
-            {
-                tabs.Add((path, name));
-            }
-            else
-            {
-                failed.Add(name);
-            }
+            _workspace.AddTabs(group, tabs);
         }
 
-        _workspace.AddTabs(_workspace.ActiveGroup, tabs);
-        return failed;
+        return [.. folders.Where(folder => folder.Path is null).Select(folder => folder.Name)];
     }
 
     private void OnGroupChanged(object sender, SelectionChangedEventArgs e)

@@ -191,15 +191,60 @@ internal sealed class ViewWatch : IDisposable
             return [];
         }
 
+        // 일부만 읽었으면 없는 것으로 본다. 읽은 것만 열면 나머지는 열지도 알리지도 않는다.
         try
         {
-            return Locations(items);
+            var folders = Locations(items);
+            return items.GetCount(out var count) == 0 && count == folders.Count ? folders : [];
         }
         finally
         {
             Marshal.ReleaseComObject(items);
         }
     }
+
+    // 글자는 보지 않는다. 셸 확장이 직접 그리는 항목은 글자가 없다.
+    public static bool OpensSelection(object view)
+    {
+        using var own = ShellMenu.Open((IShellView)view, Native.SVGIO_SELECTION, Native.CMF_DEFAULTONLY, IntPtr.Zero);
+        return own?.OpensByDefault() == true;
+    }
+
+    // 선택한 것이 모두 폴더인지다. 항목을 하나씩 읽지 않는다.
+    public static bool SelectsFolders(object view)
+    {
+        if (view is not IFolderView2 shown || FolderSelection(shown) is not { } items)
+        {
+            return false;
+        }
+
+        Marshal.ReleaseComObject(items);
+        return true;
+    }
+
+    // 뷰에서 고른 항목 수다. 읽지 못하면 0이다.
+    public static int SelectedCount(object view) => view is IFolderView2 shown && shown.ItemCount(Native.SVGIO_SELECTION, out var count) == 0 ? count : 0;
+
+    // 뷰의 포커스 항목이다. 없으면 null이다.
+    public static byte[]? FocusedItem(object view)
+    {
+        var iid = ShellItemId;
+        if (view is not IFolderView2 shown || shown.GetFocusedItem(out var index) != 0 || index < 0 || shown.GetItem(index, ref iid, out var item) != 0 || item is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return Native.IdListOf(item);
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(item);
+        }
+    }
+
+    private static readonly Guid ShellItemId = new("43826d1e-e718-42ee-bc55-a1e261c37bfe");
 
     public void Dispose()
     {
@@ -416,10 +461,10 @@ internal sealed class ViewWatch : IDisposable
     // PIDL을 구하지 못한 항목은 뺀다.
     private static IReadOnlyList<ShellLocation> Locations(IShellItemArray items)
     {
-        var locations = new List<ShellLocation>();
+        var idLists = new List<byte[]>();
         if (items.GetCount(out var count) != 0)
         {
-            return locations;
+            return [];
         }
 
         for (uint at = 0; at < count; at++)
@@ -433,11 +478,11 @@ internal sealed class ViewWatch : IDisposable
             Marshal.ReleaseComObject(item);
             if (idList is not null)
             {
-                locations.Add(new ShellLocation(Native.NameOf(idList, Native.SIGDN_NORMALDISPLAY) ?? "", idList));
+                idLists.Add(idList);
             }
         }
 
-        return locations;
+        return ShellPath.Selected(idLists);
     }
 
     private void ReadSelection(out long? bytes, out ViewActions actions)
