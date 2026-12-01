@@ -1,10 +1,12 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Windows.Media;
 using WtExplorer.Core;
 using WtExplorer.Interop;
 
 namespace WtExplorer.Hosting;
 
-// 한 탭이 지나온 위치와 그 탭에서 만든 검색이다. 뷰(ExplorerHost)와 따로 두어 뷰를 해제해도 탭에 남는다.
+// 한 탭이 지나온 위치와 그 탭에서 만든 검색이다. 뷰(ExplorerHost)와 따로 두어 뷰를 해제해도 탭에 남고, 다시 만든 뷰가 이어받는다.
+// 이력과 검색 목록은 이 클래스를 거쳐서만 바꾼다. 검색 목록을 이력과 맞추는 정리가 빠지면 사라진 검색이 이름을 차지한다.
 internal sealed class TabTrail
 {
     // 닿은 저장된 검색(.search-ms)의 결과 위치다. 그 아래도 이 탭이 만든 검색처럼 이름 바뀜을 파싱 경로로 따라간다.
@@ -12,23 +14,99 @@ internal sealed class TabTrail
     private readonly List<byte[]> _savedSearches = [];
 
     // 위치는 PIDL 바이트로 적는다. 경로 문자열이 없는 가상 폴더도 그대로 돌아갈 수 있다.
-    // 검색 폴더도 PIDL만 적힌다. 그것이 어느 검색인지는 Searches가 안다.
-    public TravelHistory<byte[]> History { get; } = new(Native.ILIsEqual);
+    // 검색 폴더도 PIDL만 적힌다. 그것이 어느 검색인지는 _searches가 안다.
+    private readonly TravelHistory<byte[]> _history = new(Native.ILIsEqual);
 
     // 이 탭에서 만든 검색 폴더다. 닿은 곳이 검색 결과인지와 어느 검색인지를 여기서 찾는다.
     // 뒤로·앞으로나 주소 줄의 단계로 다시 닿을 수 있고, 탐색은 요청한 순서대로 끝난다는 보장이 없다.
     // 셸의 비교로 찾는다. 뷰가 알리는 PIDL은 만든 것과 바이트가 다르다.
-    public List<FolderSearch> Searches { get; } = [];
+    private readonly List<FolderSearch> _searches = [];
 
-    // 마지막으로 닿은 위치의 아이콘이다.
+    // 이력을 쓰는 뷰다. 뷰를 해제하는 동안 메시지가 돌아 같은 탭의 새 뷰가 이어받을 수 있다. 그 뒤 앞 뷰의 알림·조작은 이력에 쓰지 않는다.
+    private object? _owner;
+
+    // 이력의 지금 위치가 바뀐 차례다. 미뤄 둔 완료 알림을 낸 뒤에 위치가 바뀌었는지 본다.
+    // 위치로는 가리지 못한다. 같은 이름의 검색 폴더는 셸 비교로 같고, 지워진 곳은 뷰가 상위에 닿을 때까지 지금 위치로 남는다.
+    private int _version;
+
+    // 마지막으로 닿은 위치의 아이콘이다. 뷰를 해제해도 탭 줄에 남는다.
     public ImageSource? Icon { get; set; }
 
-    public FolderSearch? SearchAt(byte[] location) => Searches.Find(search => Native.ILIsEqual(search.Results, location));
+    public bool CanGoBack => _history.CanGoBack;
 
-    // 닿은 곳이 이 탭에서 만든 검색이면 그 검색을 돌려준다.
-    public FolderSearch? Arrive(byte[] location, byte[]? pending)
+    public bool CanGoForward => _history.CanGoForward;
+
+    public bool TryTarget(object owner, int step, [MaybeNullWhen(false)] out byte[] location)
     {
-        if (History.Arrive(location))
+        location = null;
+        return owner == _owner && _history.TryTarget(step, out location);
+    }
+
+    // 완료 알림을 낸 뒤로 이력의 지금 위치가 그대로다.
+    public bool IsLatest(int version) => version == _version;
+
+    public FolderSearch? SearchAt(byte[] location) => _searches.Find(search => Native.ILIsEqual(search.Results, location));
+
+    // 새 검색을 적는다. 같은 이름의 앞 검색(replaced)은 뺀다. 탐색을 시작하지 못하면 RevertSearch로 되돌린다.
+    public void AddSearch(object owner, FolderSearch search, FolderSearch? replaced)
+    {
+        if (owner == _owner)
+        {
+            _searches.RemoveAll(other => other == replaced);
+            _searches.Add(search);
+        }
+    }
+
+    public void RevertSearch(object owner, FolderSearch search, FolderSearch? replaced)
+    {
+        if (owner == _owner)
+        {
+            _searches.Remove(search);
+            if (replaced is not null)
+            {
+                _searches.Add(replaced);
+            }
+        }
+    }
+
+    // 앞 뷰가 끝나기 전에 이어받으면 앞 뷰의 끝나지 않은 뒤로·앞으로와 가는 중이던 검색을 여기서 버리고 앞 뷰의 미룬 알림을 막는다.
+    public void Attach(object owner)
+    {
+        if (_owner is not null)
+        {
+            _history.Abandon();
+            Prune(pending: null);
+            _version++;
+        }
+
+        _owner = owner;
+    }
+
+    public void Abandon(object owner)
+    {
+        if (owner == _owner)
+        {
+            _history.Abandon();
+        }
+    }
+
+    // 닿은 곳이 이 탭에서 만든 검색이면 그 검색을 돌려준다. version은 미룬 알림을 낼지 볼 차례다(주인이 아니면 낼 일이 없다).
+    public FolderSearch? Arrive(object owner, byte[] location, byte[]? pending, out int version)
+    {
+        if (owner != _owner)
+        {
+            version = -1;
+            return SearchAt(location);
+        }
+
+        return Arrive(location, pending, out version);
+    }
+
+    // 차례는 올린 때의 것을 돌려준다. 저장된 검색인지 셸에 묻는 동안 메시지가 돌아 다음 완료가 차례를 올릴 수 있다.
+    private FolderSearch? Arrive(byte[] location, byte[]? pending, out int version)
+    {
+        version = ++_version;
+        if (_history.Arrive(location))
         {
             Prune(pending);
         }
@@ -44,11 +122,27 @@ internal sealed class TabTrail
 
     // 폴더 from의 이름이 to로 바뀌었거나(to가 null이면) 지워졌다. 이름이 바뀌면 지나온 위치를 고쳐 적어 뒤로·앞으로 그곳에 갈 수 있게 한다.
     // 뷰가 지금 위치를 옮길 때 쓸 판정을 돌려준다.
-    public TrailMove Follow(byte[] from, byte[]? to)
+    // 따라갈 뷰가 없으면(isDetached) 지워진 곳에 있었을 때 남은 상위에 닿은 것으로 적는다. 뷰가 그리로 가서 남기는 이력과 같다.
+    public TrailMove Follow(byte[] from, byte[]? to, bool isDetached)
     {
-        var move = new TrailMove(from, to, Searches, _savedSearches);
-        Searches.RemoveAll(move.Stale.Contains);
-        History.Rewrite(entry => move.Unsearched(entry) is var place && move.Moved(place) is { } moved ? moved : place);
+        var move = new TrailMove(from, to, _searches, _savedSearches);
+        var owner = _owner;
+
+        // 지워졌으면 남은 상위를 판정 전에 묻는다. 셸 조회는 메시지를 돌려 그사이 다음 완료가 닿거나 새 뷰가 이어받을 수 있다.
+        // 판정·차례 올리기·뷰 없는 탭의 기록은 조회 뒤의 지금 위치로 한다. 묻는 동안 닿은 무관한 완료를 버리거나 새 주인의 이력을 덮지 않게 한다.
+        if (_history.Current is { } before)
+        {
+            move.Remaining(before);
+        }
+
+        // 지금 위치가 이름이 바뀌었거나 지워진 곳 아래이면 그 앞의 완료 알림을 버린다(뷰가 따라가 새로 닿는다).
+        if (_history.Current is { } current && move.IsAffected(current))
+        {
+            _version++;
+        }
+
+        _searches.RemoveAll(move.Stale.Contains);
+        _history.Rewrite(entry => move.Unsearched(entry) is var place && move.Moved(place) is { } moved ? moved : place);
 
         // 저장된 검색 파일이 든 폴더의 이름이 바뀌면 고쳐 적은 이력이 새 이름 아래를 가리키므로, 그 아래를 알아보도록 결과 위치도 고친다.
         for (var at = 0; at < _savedSearches.Count; at++)
@@ -59,14 +153,25 @@ internal sealed class TabTrail
             }
         }
 
+        if (isDetached && owner == _owner && _history.Current is { } gone && move.Remaining(gone) is { } remaining)
+        {
+            Arrive(remaining, pending: null, out _);
+        }
+
         return move;
     }
 
     // 뷰가 끝났다. 끝나지 않은 뒤로·앞으로와 가는 중이던 검색은 알림 없이 끝난 것이다.
-    // 남기면 다음 뷰의 뒤로·앞으로가 막히고, 검색이 이름을 차지한다.
-    public void Detach()
+    // 남기면 다음 뷰의 뒤로·앞으로가 막히고, 검색이 이름을 차지한다. 이미 새 뷰가 이어받았으면 그 뷰의 것이라 둔다.
+    public void Detach(object owner)
     {
-        History.Abandon();
+        if (owner != _owner)
+        {
+            return;
+        }
+
+        _owner = null;
+        _history.Abandon();
         Prune(pending: null);
     }
 
@@ -76,8 +181,8 @@ internal sealed class TabTrail
     // 저장된 검색은 그 결과나 그 아래가 이력에 있을 때만 둔다.
     private void Prune(byte[]? pending)
     {
-        Searches.RemoveAll(search => !History.Exists(entry => Native.ILIsEqual(entry, search.Results)) && !(pending is not null && Native.ILIsEqual(pending, search.Results)));
-        _savedSearches.RemoveAll(saved => !History.Exists(entry => ShellPath.Below(saved, entry) is not null));
+        _searches.RemoveAll(search => !_history.Exists(entry => Native.ILIsEqual(entry, search.Results)) && !(pending is not null && Native.ILIsEqual(pending, search.Results)));
+        _savedSearches.RemoveAll(saved => !_history.Exists(entry => ShellPath.Below(saved, entry) is not null));
     }
 }
 
@@ -88,7 +193,8 @@ internal sealed class TabTrail
 internal sealed class TrailMove
 {
     private readonly byte[] _from;
-    private readonly byte[]? _to;
+    private byte[]? _remaining;
+    private bool _isRemainingKnown;
     private readonly List<byte[]> _searches;
     private readonly string? _fromPath;
     private readonly string? _toPath;
@@ -96,7 +202,7 @@ internal sealed class TrailMove
     public TrailMove(byte[] from, byte[]? to, List<FolderSearch> searches, List<byte[]> savedSearches)
     {
         _from = from;
-        _to = to;
+        To = to;
         _searches = [.. searches.Select(search => search.Results), .. savedSearches];
         _fromPath = _searches.Count > 0 ? ShellPath.FileSystemPathOf(from) : null;
         _toPath = _fromPath is null || to is null ? null : ShellPath.FileSystemPathOf(to);
@@ -105,18 +211,41 @@ internal sealed class TrailMove
         Stale = searches.FindAll(search => IsBelow(search.Origin));
     }
 
+    // 지워졌으면 null이다.
+    public byte[]? To { get; }
+
     // 버린 검색이다(검색한 폴더가 옮겨짐).
     public List<FolderSearch> Stale { get; }
 
-    public bool IsBelow(byte[] location) =>
+    private bool IsBelow(byte[] location) =>
         ShellPath.Below(_from, location) is not null || SearchedPath(location) is { } path && TabPath.IsAtOrBelow(path, _fromPath!);
 
     // 이름이 바뀐 뒤의 위치다. 지워졌거나 옮겨지지 않는 위치면 null이다.
     public byte[]? Moved(byte[] location) =>
-        _to is null ? null
-        : ShellPath.Below(_from, location) is { } below ? ShellPath.Join(_to, below)
-        : _toPath is not null && SearchedPath(location) is { } path ? ShellPath.Moved(location, path, _fromPath!, _to, _toPath)
+        To is null ? null
+        : ShellPath.Below(_from, location) is { } below ? ShellPath.Join(To, below)
+        : _toPath is not null && SearchedPath(location) is { } path ? ShellPath.Moved(location, path, _fromPath!, To, _toPath)
         : null;
+
+    // location(검색 결과면 검색한 폴더)이 옮겨질 곳이다. 지워졌으면 남은 상위로 옮겨질 때만이다(그사이 다시 만들어졌으면 그대로 둠).
+    public bool IsAffected(byte[] location) => To is null ? Remaining(location) is not null : IsBelow(Unsearched(location));
+
+    // location(검색 결과면 검색한 폴더)이 지워진 폴더나 그 아래이면 남아 있는 가장 가까운 상위다. 디스크를 물어 한 번만 구한다.
+    public byte[]? Remaining(byte[] location)
+    {
+        if (To is not null || !IsBelow(Unsearched(location)))
+        {
+            return null;
+        }
+
+        if (!_isRemainingKnown)
+        {
+            _remaining = ShellPath.Remaining(_from);
+            _isRemainingKnown = true;
+        }
+
+        return _remaining;
+    }
 
     // 버린 검색의 결과이면 그 검색한 폴더다.
     public byte[] Unsearched(byte[] location) => Stale.Find(search => Native.ILIsEqual(search.Results, location))?.Origin ?? location;

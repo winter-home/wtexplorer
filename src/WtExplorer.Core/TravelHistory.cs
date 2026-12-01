@@ -15,6 +15,9 @@ public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
 
     public bool Exists(Predicate<T> match) => _entries.Exists(match);
 
+    // 마지막으로 닿은 위치다. 닿은 곳이 없으면 기본값이다.
+    public T? Current => _at >= 0 ? _entries[_at] : default;
+
     // 뒤로(-1)·앞으로(+1) 갈 위치를 준다. 다음에 닿은 곳이 그 위치이면 이력의 자리만 옮긴다.
     // 앞선 이동이 끝나지 않았으면 주지 않는다. 겹쳐 받으면 둘 다 지금 자리에서 세어 같은 곳을 가리키고, 어느 쪽이 닿거나 실패했는지 가릴 수 없다.
     public bool TryTarget(int step, [MaybeNullWhen(false)] out T location)

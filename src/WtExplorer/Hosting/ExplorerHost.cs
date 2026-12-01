@@ -49,6 +49,7 @@ internal sealed class ExplorerHost : HwndHost
     {
         _initialPath = initialPath;
         _trail = trail;
+        trail.Attach(this);
         _dark = dark;
         _tracker = new ViewTracker(view, sort);
         _sink = new Sink(this);
@@ -106,9 +107,12 @@ internal sealed class ExplorerHost : HwndHost
     // 폴더 여럿을 고른 열기면 here가 이 탭이 갈 폴더다. 받은 쪽이 이 탭을 옮긴다(Navigate).
     public event Action<ShellLocation?, IReadOnlyList<ShellLocation>>? Opened;
 
-    public bool CanGoBack => _trail.History.CanGoBack;
+    public bool CanGoBack => _trail.CanGoBack;
 
-    public bool CanGoForward => _trail.History.CanGoForward;
+    public bool CanGoForward => _trail.CanGoForward;
+
+    // 닿은 곳이나 가는 곳이 있다. 없으면(열지 못함 등) 이름 바뀜·지워짐을 이력이 스스로 따라간다.
+    public bool IsPlaced => _location is not null || _pending is not null;
 
     public bool CanGoUp { get; private set; }
 
@@ -222,19 +226,13 @@ internal sealed class ExplorerHost : HwndHost
 
             // 탐색이 Browse 안에서 끝날 수도 있어 먼저 적는다. 시작하지 못했으면 되돌린다. 남기면 다음 검색이 그 이름을 피해 번호를 받는다.
             var search = new FolderSearch(query, origin, results);
-            _trail.Searches.RemoveAll(other => other == named);
-            _trail.Searches.Add(search);
+            _trail.AddSearch(this, search, named);
             if (Browse(results))
             {
                 return true;
             }
 
-            _trail.Searches.Remove(search);
-            if (named is not null)
-            {
-                _trail.Searches.Add(named);
-            }
-
+            _trail.RevertSearch(this, search, named);
             return false;
         }
     }
@@ -251,7 +249,7 @@ internal sealed class ExplorerHost : HwndHost
 
     private bool Travel(int step)
     {
-        if (!_trail.History.TryTarget(step, out var location))
+        if (!_trail.TryTarget(this, step, out var location))
         {
             return false;
         }
@@ -261,20 +259,20 @@ internal sealed class ExplorerHost : HwndHost
             return true;
         }
 
-        _trail.History.Abandon();
+        _trail.Abandon(this);
         return false;
     }
 
-    // 폴더 from의 이름이 to로 바뀌었거나(to가 null이면) 지워졌다. 보던 곳이 그 폴더나 그 아래이면 새 위치로 가고,
-    // 지워졌으면 탐색기처럼 남아 있는 가장 가까운 상위로 간다. 지나온 위치는 이력이 고쳐 적는다(TabTrail.Follow).
-    public void Follow(byte[] from, byte[]? to)
+    // 폴더의 이름이 바뀌었거나 지워졌다(move). 보던 곳이 그 폴더나 그 아래이면 새 위치로 가고,
+    // 지워졌으면 탐색기처럼 남아 있는 가장 가까운 상위로 간다. 지나온 위치는 창이 이력에서 먼저 고쳐 적는다(TabTrail.Follow).
+    public void Follow(TrailMove move)
     {
-        var move = _trail.Follow(from, to);
+        var to = move.To;
 
         // 열지 못한 탭(다시 푸는 중 포함)은 뷰가 닿은 곳이 없다. 창이 탭의 경로를 먼저 고쳤으면 그 경로로 다시 연다.
         // 다시 연 탐색이 가는 중이거나 끝났는데 그 알림이 아직 처리되지 않았으면 보던 탭처럼 따라간다.
         // 다시 풀기만 하면 옛 경로의 탐색이 먼저 끝나 그 경로를 탭에 다시 적는다.
-        if (Problem is not null && _location is null && _pending is null)
+        if (Problem is not null && !IsPlaced)
         {
             if (_initialPath() != _openedPath)
             {
@@ -312,7 +310,7 @@ internal sealed class ExplorerHost : HwndHost
 
             Browse(destination);
         }
-        else if (move.IsBelow(place) && ShellPath.Remaining(from) is { } remaining)
+        else if (move.Remaining(current) is { } remaining)
         {
             Browse(remaining);
         }
@@ -495,7 +493,7 @@ internal sealed class ExplorerHost : HwndHost
         }
 
         // 마지막 알림이 지난 뒤에 정리한다.
-        _trail.Detach();
+        _trail.Detach(this);
 
         Native.DestroyWindow(hwnd.Handle);
     }
@@ -800,7 +798,7 @@ internal sealed class ExplorerHost : HwndHost
 
             var location = new byte[Native.ILGetSize(pidlFolder)];
             Marshal.Copy(pidlFolder, location, 0, location.Length);
-            var search = owner._trail.Arrive(location, owner._pending);
+            var search = owner._trail.Arrive(owner, location, owner._pending, out var version);
             owner._location = location;
             owner._pending = null;
             owner._placeActions = PlaceActions(location);
@@ -826,16 +824,33 @@ internal sealed class ExplorerHost : HwndHost
             {
                 owner.Dispatcher.BeginInvoke(() =>
                 {
+                    owner._isOpening = false;
+                    owner.SetProblem(null);
+
+                    // 주소 단계·검색어·탭 경로·아이콘은 그 뒤로 이력의 지금 위치가 그대로일 때만 알린다. 미룬 사이(셸 조회·알림 처리 중에도 메시지가 돎)
+                    // 이름 바뀜·지워짐을 따라갔거나 다음 탐색이 닿았거나 새 뷰가 이력을 이어받았으면 옛 위치로 되돌린다. 단계를 구하는 셸 조회 뒤에 다시 본다.
+                    if (!owner._trail.IsLatest(version))
+                    {
+                        return;
+                    }
+
+                    var steps = ShellPath.Steps(location);
+                    var placeSteps = search is null ? steps : ShellPath.Steps(search.Origin);
+                    if (!owner._trail.IsLatest(version))
+                    {
+                        return;
+                    }
+
+                    owner.Steps = steps;
+                    owner.PlaceSteps = placeSteps;
+                    owner.SearchQuery = search?.Query;
+
                     // 경로를 정하지 못한 위치는 탭에 적지 않아 탭 이름이 앞 위치의 것으로 남는다. 아이콘도 앞 위치의 것을 둔다.
                     if (path is not null)
                     {
                         owner.Icon = icon;
                     }
-                    owner.Steps = ShellPath.Steps(location);
-                    owner.PlaceSteps = search is null ? owner.Steps : ShellPath.Steps(search.Origin);
-                    owner.SearchQuery = search?.Query;
-                    owner._isOpening = false;
-                    owner.SetProblem(null);
+
                     owner.Navigated?.Invoke(path, title);
                 });
             }
@@ -847,7 +862,7 @@ internal sealed class ExplorerHost : HwndHost
 
         private int NavigationFailed()
         {
-            owner._trail.History.Abandon();
+            owner._trail.Abandon(owner);
             owner._pending = null;
 
             // 뷰를 만든 뒤에 실패했으면 연결이 보이지 않는 뷰에 가 있다. 브라우저가 보이는 뷰에 다시 잇는다.

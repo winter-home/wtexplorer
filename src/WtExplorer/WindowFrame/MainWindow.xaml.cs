@@ -146,14 +146,27 @@ public partial class MainWindow : Window
 
     private void Follow(byte[] from, byte[]? to)
     {
-        var tabs = _workspace.Groups.SelectMany(group => group.Tabs).ToList();
-        FollowPaths(tabs, from, to);
-        foreach (var tab in tabs)
+        // 이력은 열어 본 탭에만 있다. 탭 경로와 뷰보다 모든 이력을 먼저 고친다. 경로를 고치거나 뷰가 따라가는 동안 셸 조회·탐색이
+        // 메시지를 돌려, 그사이 아직 고치지 않은 탭의 미뤄 둔 완료 알림이 고친 탭 경로를 옛 위치로 되돌리지 않게 한다(이력을 고치면 그 알림은 버려진다).
+        var moves = new List<(FolderTab Tab, ExplorerHost Host, TrailMove Move)>();
+        foreach (var (tab, trail) in _trails.ToList())
         {
-            // 앞 탭의 따라가는 탐색이 메시지를 돌리는 사이에 탭이 닫혔을 수 있다.
-            if (_hosts.TryGetValue(tab, out var host) && _workspace.Contains(tab))
+            var host = _hosts.GetValueOrDefault(tab);
+            var move = trail.Follow(from, to, isDetached: host is not { IsPlaced: true });
+            if (host is not null)
             {
-                host.Follow(from, to);
+                moves.Add((tab, host, move));
+            }
+        }
+
+        FollowPaths([.. _workspace.Groups.SelectMany(group => group.Tabs)], from, to);
+
+        // 앞 탭의 따라가는 탐색이 메시지를 돌리는 사이에 탭이 닫혔을 수 있다.
+        foreach (var (tab, host, move) in moves)
+        {
+            if (_workspace.Contains(tab) && _hosts.GetValueOrDefault(tab) == host)
+            {
+                host.Follow(move);
             }
         }
     }
@@ -360,7 +373,7 @@ public partial class MainWindow : Window
         var host = new ExplorerHost(() => tab.Path, trail, _dark, tab.View, tab.Sort);
         host.Navigated += (path, title) =>
         {
-            // 알림이 메시지 처리로 넘어오는 사이에 탭이 닫혔을 수 있다.
+            // 알림이 메시지 처리로 넘어오는 사이에 탭이 닫혔을 수 있다. 그룹을 지우면 탭이 먼저 빠지고 뷰는 하나씩 지워져, 아직 지우지 않은 뷰의 알림도 온다.
             if (!_workspace.Contains(tab))
             {
                 return;
