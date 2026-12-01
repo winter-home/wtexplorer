@@ -274,6 +274,7 @@ internal static partial class Native
     public const uint WS_CLIPSIBLINGS = 0x04000000;
 
     public const uint WM_THEMECHANGED = 0x031A;
+    public const int WM_SETTINGCHANGE = 0x001A;
 
     public const int APPMODE_FORCEDARK = 2;
     public const int APPMODE_FORCELIGHT = 3;
@@ -360,6 +361,20 @@ internal static partial class Native
 
             // 보호된 파일은 숨긴 항목을 보일 때만 보인다.
             return (bits & 1) == 0 ? 0 : SHCONTF_INCLUDEHIDDEN | ((bits & 0x8000) == 0 ? 0 : SHCONTF_INCLUDESUPERHIDDEN);
+        }
+    }
+
+    // 셸 상태에 없는 탐색기의 보기 설정(탐색 창 설정, 간격 좁게 보기)이다. 폴더 옵션과 탐색기의 메뉴가 이 값을 쓴다.
+    // 값이 없거나 읽지 못하면 꺼진 것이다. 설정 하나를 읽지 못해 탐색 창을 만들지 못하면 안 된다.
+    public static bool ExplorerSetting(string name)
+    {
+        try
+        {
+            return Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", name, null) is int value && value != 0;
+        }
+        catch (Exception exception) when (exception is System.Security.SecurityException or System.IO.IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 

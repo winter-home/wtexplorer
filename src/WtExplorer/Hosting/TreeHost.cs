@@ -16,8 +16,9 @@ internal sealed class TreeHost : HwndHost
     // 넣기가 끊기지 않아도 선택을 옮기고 이만큼(ms)이 지나면 끝난 것으로 본다. 다른 프로그램이 펼쳐 둔 폴더에 항목을 계속 만들면 넣기가 끊기지 않는다.
     private const int RevealLimit = 10000;
 
-    // 뷰의 자세히 보기에서 한 줄의 높이다. 탐색기는 탐색 창의 줄도 그만큼 높이는데, 그 일은 컨트롤이 아니라 탐색기의 창이 한다.
-    private const double RowHeight = 28;
+    // 탐색기의 탐색 창에서 한 줄의 높이다(「간격 좁게 보기」면 좁은 쪽). 그 높이는 컨트롤이 아니라 탐색기의 창이 정한다.
+    private const double RowHeight = 32;
+    private const double CompactRowHeight = 24;
 
     private bool _dark;
     private IntPtr _hwnd;
@@ -266,7 +267,7 @@ internal sealed class TreeHost : HwndHost
             return;
         }
 
-        var location = ShellPath.At(selected);
+        var location = ShellPath.Location(selected);
         var target = ShellPath.Target(location);
         _settled = selected;
         _place = target;
@@ -283,7 +284,7 @@ internal sealed class TreeHost : HwndHost
 
     private void Open(byte[] clicked)
     {
-        var location = ShellPath.At(clicked);
+        var location = ShellPath.Location(clicked);
         var target = ShellPath.Target(location);
 
         // Ctrl을 누른 채 누르면 트리가 선택을 그 항목으로 옮긴다(가운데 버튼은 옮기지 않는다).
@@ -312,11 +313,12 @@ internal sealed class TreeHost : HwndHost
             | Native.NSTCS_SHOWSELECTIONALWAYS | Native.NSTCS_NOINFOTIP | Native.NSTCS_AUTOHSCROLL | Native.NSTCS_ALLOWJUNCTIONS);
 
         // 「고정된 것만」은 탐색기의 탐색 창에 나오는 항목만 남긴다. 뿌리(바탕 화면) 아래에서 홈·즐겨찾기로 고정한 폴더·내 PC·네트워크가 그렇게 나온다.
-        // 이 표시가 없으면 바탕 화면에 놓인 폴더가 모두 나온다.
+        // 「모든 폴더 표시」를 켠 탐색기는 이 표시 없이 뿌리를 보이고, 바탕 화면에 놓인 폴더가 모두 나온다. 탐색기는 그 설정을 새 창부터 따른다.
         // 「파일 시스템 알림」이 없으면 밖에서 만든 폴더가 트리에 나타나지 않고, 「여백」이 없으면 묶음 사이의 구분선이 항목에 붙는다.
         // 「하나뿐인 자식을 따라 펼치지 않음」이 없으면 하위 폴더가 하나인 폴더를 펼칠 때 그 아래까지 이어서 펼쳐진다.
+        var showsAll = Native.ExplorerSetting("NavPaneShowAllFolders");
         const uint Style = Native.NSTCS2_INTERRUPTNOTIFICATIONS | Native.NSTCS2_DISPLAYPADDING | Native.NSTCS2_DISPLAYPINNEDONLY | Native.NTSCS2_NOSINGLETONAUTOEXPAND;
-        _tree.SetControlStyle2(Style, Style);
+        _tree.SetControlStyle2(Style, showsAll ? Style & ~Native.NSTCS2_DISPLAYPINNEDONLY : Style);
 
         // 컨트롤의 창 없이 찾으면 화면의 최상위 창 가운데서 찾아, 남의 창에 색과 줄 높이를 보내게 된다.
         if (((IOleWindow)_tree).GetWindow(out _control) == 0 && _control != IntPtr.Zero)
@@ -342,7 +344,7 @@ internal sealed class TreeHost : HwndHost
             {
                 // 뿌리를 넣지 못하면 탐색 창은 빈 채로 남는다.
                 _tree.AppendRoot(root, Native.SHCONTF_FOLDERS | Native.SHCONTF_NAVIGATION_ENUM | Native.HiddenItemFlags,
-                    Native.NSTCRS_HIDDEN | Native.NSTCRS_EXPANDED, IntPtr.Zero);
+                    (showsAll ? Native.NSTCRS_VISIBLE : Native.NSTCRS_HIDDEN) | Native.NSTCRS_EXPANDED, IntPtr.Zero);
             }
             finally
             {
@@ -422,8 +424,12 @@ internal sealed class TreeHost : HwndHost
         FitRows();
     }
 
-    private void FitRows() =>
-        Native.SendMessage(_list, Native.TVM_SETITEMHEIGHT, (int)(RowHeight * VisualTreeHelper.GetDpi(this).DpiScaleY), IntPtr.Zero);
+    // 탐색기는 열린 창에서도 바뀐 「간격 좁게 보기」를 따른다.
+    public void FitRows()
+    {
+        var height = Native.ExplorerSetting("UseCompactMode") ? CompactRowHeight : RowHeight;
+        Native.SendMessage(_list, Native.TVM_SETITEMHEIGHT, (int)(height * VisualTreeHelper.GetDpi(this).DpiScaleY), IntPtr.Zero);
+    }
 
     private void ApplyMode()
     {

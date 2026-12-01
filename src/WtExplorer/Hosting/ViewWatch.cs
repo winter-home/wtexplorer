@@ -482,7 +482,7 @@ internal sealed class ViewWatch : IDisposable
             }
         }
 
-        return ShellPath.Selected(idLists);
+        return [.. idLists.Select(ShellPath.Location)];
     }
 
     private void ReadSelection(out long? bytes, out ViewActions actions)

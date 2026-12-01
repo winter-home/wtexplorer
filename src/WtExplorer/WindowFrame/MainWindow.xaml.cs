@@ -69,6 +69,7 @@ public partial class MainWindow : Window
         HwndSource.FromHwnd(hwnd)!.AddHook(TravelProc);
         _shellChanges = new ShellChanges(hwnd, ShellChangeMessage);
         HwndSource.FromHwnd(hwnd)!.AddHook(ShellChangeProc);
+        HwndSource.FromHwnd(hwnd)!.AddHook(SettingProc);
         AttachClipboard(hwnd);
         RestorePlacement(hwnd);
     }
@@ -94,6 +95,17 @@ public partial class MainWindow : Window
     }
 
     private void OnWorkspaceChanged(object? sender, EventArgs e) => Refresh();
+
+    // 설정이 바뀌었다는 알림은 최상위 창에만 온다. 내장한 트리는 그 알림을 받지 못한다.
+    private IntPtr SettingProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == Native.WM_SETTINGCHANGE)
+        {
+            Tree.FitRows();
+        }
+
+        return IntPtr.Zero;
+    }
 
     private const int ShellChangeMessage = Native.WM_APP + 1;
 

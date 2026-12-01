@@ -6,7 +6,7 @@ using WtExplorer.Core;
 namespace WtExplorer.Interop;
 
 // 이름 공간의 한 위치다. IdList는 그 위치의 절대 PIDL이다.
-// PointsElsewhere는 다른 곳의 폴더를 가리키는 항목이라는 표시다. 그런 위치로는 PIDL이 아니라 가리키는 폴더로 간다.
+// PointsElsewhere는 다른 곳의 폴더를 가리키는 항목(빠른 실행의 항목, 홈 아래 항목)이라는 표시다. 그런 위치로는 PIDL이 아니라 가리키는 폴더로 간다.
 internal sealed record ShellLocation(string Name, byte[] IdList, bool PointsElsewhere = false)
 {
     // 읽을 때마다 셸에 묻는다.
@@ -90,20 +90,15 @@ internal static class ShellPath
         // 비교 결과는 아래 16비트에 부호 있는 수로 온다. 실패한 비교를 순서로 읽으면 두 항목이 서로의 뒤가 되어 정렬이 예외를 낼 수 있다.
         children.Sort((a, b) => folder.CompareIDs(IntPtr.Zero, a, b) is var result and >= 0 ? (short)result : 0);
 
-        // 홈 아래의 항목은 다른 곳의 폴더를 가리킨다. 뷰에서 열면(탐색기도) 가리키는 폴더로 가는데, 그 PIDL로 가면 「홈 › 이름」이라는 위치가 된다.
-        // 홈만 가린다. 라이브러리나 바탕 화면 아래의 폴더도 경로로 다시 찾으면 다른 PIDL이 되지만, 그쪽은 뷰도 PIDL 그대로 연다.
-        var pointsElsewhere = IsHome(idList);
         var parent = idList.AsSpan(0, idList.Length - sizeof(ushort));
         var locations = new List<ShellLocation>(children.Count);
         foreach (var child in children)
         {
-            locations.Add(Location([.. parent, .. child]) with { PointsElsewhere = pointsElsewhere });
+            locations.Add(Location([.. parent, .. child]));
         }
 
         return locations;
     }
-
-    private static bool IsHome(byte[] idList) => Home.Equals(Native.NameOf(idList, Native.SIGDN_DESKTOPABSOLUTEPARSING), StringComparison.OrdinalIgnoreCase);
 
     // 홈과 갤러리는 뷰가 항목의 순서를 정한다. 탐색기도 두 곳에서 정렬을 끈다.
     public static bool SortsItself(byte[] idList) =>
@@ -342,20 +337,6 @@ internal static class ShellPath
     [DllImport("kernel32.dll", EntryPoint = "GetFileAttributesW", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint GetFileAttributes(string name);
 
-    // 탐색 창의 항목의 위치다. 뿌리 바로 아래에 놓였는데 이름이 경로인 항목은 가리키는 항목으로 준다.
-    // 즐겨찾기로 고정한 폴더가 탐색 창에 그렇게 나온다. 그 PIDL로 가면 상위 단계가 없는 「이름」이라는 위치가 된다.
-    // 바탕 화면에 놓인 폴더도 이 조건에 맞지만(뷰는 그것을 PIDL 그대로 연다: Children의 주석) 탐색 창은 「고정된 것만」 보여 그런 항목이 고정한 폴더뿐이다.
-    // 탐색 창 밖의 PIDL에는 쓰지 않는다.
-    public static ShellLocation At(byte[] idList)
-    {
-        var first = BitConverter.ToUInt16(idList, 0);
-        var isRootChild = first > 0 && BitConverter.ToUInt16(idList, first) == 0;
-        return Location(idList) with
-        {
-            PointsElsewhere = isRootChild && System.IO.Path.IsPathFullyQualified(Native.NameOf(idList, Native.SIGDN_DESKTOPABSOLUTEPARSING) ?? ""),
-        };
-    }
-
     // 탭의 경로로 적는 글자다. Resolve로 다시 풀린다. 이름이 없는 위치면 null이다.
     // 파싱 이름이 없거나 셸이 그것을 다시 풀지 못하면(휴대폰 안의 저장소·폴더) 표시 이름을 이은 글자(DisplayPath)를 준다.
     // 파일 시스템 경로는 언제나 풀리므로 「::」로 시작하는 이름만 다시 풀어 본다. 네트워크 경로를 풀면 서버에 묻는다. 다른 위치로 풀리면 그 이름으로 적지 않는다.
@@ -485,12 +466,34 @@ internal static class ShellPath
             ? path
             : Target(location) is { } target ? PathOf(target) : null;
 
-    // 뷰에서 고른 항목들의 위치다. 홈 아래의 항목은 Children처럼 가리키는 항목으로 준다.
-    public static IReadOnlyList<ShellLocation> Selected(IReadOnlyList<byte[]> idLists)
-    {
-        var pointsElsewhere = idLists.Count > 0 && Parent(idLists[0]) is { } parent && IsHome(parent);
-        return [.. idLists.Select(idList => Location(idList) with { PointsElsewhere = pointsElsewhere })];
-    }
+    public static ShellLocation Location(byte[] idList) =>
+        new(Native.NameOf(idList, Native.SIGDN_NORMALDISPLAY) ?? "", idList, IsQuickAccessItem(idList) || IsUnderHome(idList));
 
-    private static ShellLocation Location(byte[] idList) => new(Native.NameOf(idList, Native.SIGDN_NORMALDISPLAY) ?? "", idList);
+    // 홈이 없는 이전 빌드에서는 찾지 못한 결과도 적어 둔다. 다시 찾게 하면 목록의 항목마다 셸에 묻는다.
+    private static readonly Lazy<byte[]?> HomeIdList = new(() => Parse(Home, out _));
+
+    // 홈 바로 아래의 항목(빠른 실행, 최근 항목)이다. 뷰에서 열면(탐색기도) 가리키는 곳으로 가는데, 그 PIDL로 가면 「홈 › 이름」이 된다.
+    private static bool IsUnderHome(byte[] idList) => HomeIdList.Value is { } home && Native.ILIsParent(home, idList, true);
+
+    // 셸의 위임 항목은 끝에 위임 표시와 그 항목을 내놓은 폴더의 CLSID를 단다.
+    private static readonly Guid DelegateItem = new("5E591A74-DF96-48D3-8D67-1733BCEE28BA");
+    private static readonly Guid QuickAccess = new("3936E9E4-D92C-4EEE-A85A-BC16D5EA0819");
+
+    // 빠른 실행이 내놓은 항목(탐색 창의 고정 항목)이고 가리키는 곳이 파일 시스템 경로인지다. 그 PIDL로 가면 상위 단계가 없는 「이름」이 되고, 탐색기는 가리키는 폴더로 간다.
+    // 경로가 아닌 이름(휴대폰 안 폴더 등)은 다시 풀지 못할 수 있어 PIDL 그대로 연다.
+    // 바탕 화면 바로 아래에 놓여 경로 이름이 있어도 바탕 화면에 놓인 폴더, 알려진 폴더, 이름 공간 항목(iCloud Drive 등)은 아니다. 탐색기는 그것들을 PIDL 그대로 연다.
+    // 위임 항목의 끝 모양은 공개된 형식이 아니다. 바뀌면 고정 항목이 상위 단계 없는 「이름」으로 열린다(멈추거나 실패하지는 않는다).
+    private static bool IsQuickAccessItem(byte[] idList)
+    {
+        var last = -1;
+        for (var at = 0; BitConverter.ToUInt16(idList, at) is var size and > 0; at += size)
+        {
+            last = at;
+        }
+
+        var end = last < 0 ? 0 : last + BitConverter.ToUInt16(idList, last);
+        return end - last >= sizeof(ushort) + 32
+            && new Guid(idList.AsSpan(end - 32, 16)) == DelegateItem && new Guid(idList.AsSpan(end - 16, 16)) == QuickAccess
+            && FileSystemPathOf(idList) is not null;
+    }
 }

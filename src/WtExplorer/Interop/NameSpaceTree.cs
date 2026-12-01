@@ -87,6 +87,7 @@ internal static partial class Native
     public const uint NSTCECT_BUTTON = 0x3;
     public const uint NSTCECT_DBLCLICK = 0x4;
 
+    public const uint NSTCRS_VISIBLE = 0x0000;
     public const uint NSTCRS_HIDDEN = 0x0001;
     public const uint NSTCRS_EXPANDED = 0x0002;
 
