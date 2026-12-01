@@ -494,6 +494,10 @@ internal static partial class Native
     [DllImport("user32.dll")]
     public static extern bool IsZoomed(IntPtr hwnd);
 
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindow(IntPtr hwnd, int command);
+
+    public const int SW_RESTORE = 9;
     public const uint SW_HIDE = 0;
     public const uint SW_SHOWMINIMIZED = 2;
     public const uint SW_SHOWMAXIMIZED = 3;

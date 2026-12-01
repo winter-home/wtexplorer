@@ -113,20 +113,26 @@ internal static class ShellPath
     // 파일 시스템 밖의 위치를 주소 칸에 보이는 글자다. Find가 뿌리부터 이름으로 따라갈 수 있는 꼴이어야 한다. 단계에는 뿌리가 없다.
     public static string DisplayPath(IReadOnlyList<ShellLocation> steps) => string.Join('\\', steps.Select(step => step.Name));
 
-    public static ShellLocation? Find(string typed)
-    {
-        if (TypedPath.Clean(typed) is not { } text)
-        {
-            return null;
-        }
+    // 넣은 글자로 찾은 폴더다. 글자가 파일이면 그 파일이 든 폴더이고 IsFile이다. 파일을 어떻게 다룰지는 부른 쪽이 정한다.
+    public sealed record Found(ShellLocation Folder, bool IsFile);
 
+    public static Found? Find(string typed) => TypedPath.Clean(typed) is { } text ? FindClean(text) : null;
+
+    // 실행 인자처럼 실행한 쪽에서 이미 다듬은 글자(환경 변수를 푼 완전한 경로)를 UI 스레드 밖에서 찾는다.
+    // 다시 다듬지 않는다. 받는 프로세스의 환경 변수로 한 번 더 풀면 「%」가 든 실제 이름이 바뀐다.
+    // 없는 네트워크 경로는 푸는 데 수십 초가 걸린다.
+    // 끊긴 드라이브·공유의 뿌리는 셸이 폴더로 풀어도 열 수 없어 없는 것으로 본다(탭을 열 때와 같다).
+    public static Task<Found?> FindAsync(string text) => OnShellThread(() => IsUnreachableRoot(text) ? null : FindClean(text), null);
+
+    private static Found? FindClean(string text)
+    {
         // 셸이 파일로 푼 글자를 이름으로 다시 찾지는 않는다.
         if (Parse(text, out var isFolder) is { } idList)
         {
-            return isFolder ? Location(idList) : null;
+            return isFolder ? new(Location(idList), false) : Parent(idList) is { } parent ? new(Location(parent), true) : null;
         }
 
-        return Walk(text, isStored: false);
+        return Walk(text, isStored: false) is { } named ? new(named, false) : null;
     }
 
     // 표시 이름을 이은 글자(DisplayPath)를 뿌리부터 이름으로 따라간다. 셸은 그 글자를 풀지 못한다.
@@ -260,22 +266,25 @@ internal static class ShellPath
     private const int ERROR_BAD_NETPATH = unchecked((int)0x80070035);
 
     // 탭의 경로를 푼다. 없는 네트워크 경로나 드라이브는 푸는 데 수십 초가 걸려 UI 스레드 밖에서 한다.
-    // 셸의 이름 풀기는 STA에서 부른다. 셸 확장이 처리하는 이름(「::{…}」 등)도 있다.
     // exact이면 폴더가 없을 때 상위로 물러나지 않는다.
-    public static Task<Resolution> ResolveAsync(string path, bool exact = false)
+    public static Task<Resolution> ResolveAsync(string path, bool exact = false) =>
+        OnShellThread(() => Resolve(path, exact), new Resolution(null, FolderLookup.UnknownFailure));
+
+    // 셸의 이름 풀기는 STA에서 부른다. 셸 확장이 처리하는 이름(「::{…}」 등)도 있다.
+    // 풀다 난 예외는 failed로 다룬다. 기다리는 쪽에서 다시 던지면 앱이 끝난다.
+    private static Task<T> OnShellThread<T>(Func<T> work, T failed)
     {
-        var done = new TaskCompletionSource<Resolution>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
         {
-            // 풀다 난 예외도 그 탭을 열지 못한 것으로 다룬다. 기다리는 쪽에서 다시 던지면 앱이 끝난다.
-            Resolution result;
+            T result;
             try
             {
-                result = Resolve(path, exact);
+                result = work();
             }
             catch (Exception)
             {
-                result = new(null, FolderLookup.UnknownFailure);
+                result = failed;
             }
 
             done.SetResult(result);
@@ -312,8 +321,7 @@ internal static class ShellPath
 
             // 끊긴 매핑 드라이브·공유 폴더의 뿌리는 연결 없이도 폴더로 풀릴 수 있다. 그리로 옮겨 저장하면 원래 경로를 잃으므로 실제로 열리는지 본다.
             // 열리지 않으면 그 까닭(권한 등)을 쓰되, 「없음」이면 더 올라가지 않도록 연결 문제로 본다. 서버(「\\서버」)는 공유 목록이라 셸에 맡긴다.
-            // 공유 폴더의 뿌리는 끝에 「\」를 붙여야 속성을 물을 수 있다. 붙이지 않으면 열리는 공유도 ERROR_BAD_NETPATH로 실패할 수 있다.
-            if (found is not null && IsVolumeRoot(name) && GetFileAttributes(name.TrimEnd('\\') + '\\') == INVALID_FILE_ATTRIBUTES)
+            if (found is not null && IsUnreachableRoot(name))
             {
                 var rootError = Marshal.GetHRForLastWin32Error();
                 var isShare = name.StartsWith(@"\\", StringComparison.Ordinal);
@@ -331,6 +339,10 @@ internal static class ShellPath
         return Path.IsPathFullyQualified(name) && Path.GetPathRoot(name)?.TrimEnd('\\') == trimmed
             && (!name.StartsWith(@"\\", StringComparison.Ordinal) || trimmed.IndexOf('\\', 2) > 0);
     }
+
+    // 열리지 않는 드라이브 뿌리나 공유다. 마지막 Win32 오류가 그 까닭이다.
+    // 공유 폴더의 뿌리는 끝에 「\」를 붙여야 속성을 물을 수 있다. 붙이지 않으면 열리는 공유도 ERROR_BAD_NETPATH로 실패할 수 있다.
+    private static bool IsUnreachableRoot(string name) => IsVolumeRoot(name) && GetFileAttributes(name.TrimEnd('\\') + '\\') == INVALID_FILE_ATTRIBUTES;
 
     private const uint INVALID_FILE_ATTRIBUTES = uint.MaxValue;
 

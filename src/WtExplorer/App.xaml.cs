@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Interop;
 using Microsoft.Win32;
 using WtExplorer.Core;
+using WtExplorer.Dialogs;
 using WtExplorer.Interop;
 using WtExplorer.WindowFrame;
 
@@ -11,6 +12,7 @@ namespace WtExplorer;
 public partial class App : Application
 {
     private SessionAutoSave? _autoSave;
+    private SingleInstance? _instance;
     private MainWindow? _window;
     private ResourceDictionary? _colors;
     private bool _dark;
@@ -19,13 +21,37 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        var args = LaunchArgs.Parse(e.Args, DefaultSessionDirectory(), Environment.CurrentDirectory);
+
+        // 세션 폴더를 알 수 없는 실행은 저장하지 않으므로 다른 실행과 겹쳐도 된다.
+        var sessionDirectory = args.SessionDirectory;
+        var outcome = SingleInstance.Outcome.Unavailable;
+        if (sessionDirectory is not null)
+        {
+            _instance = SingleInstance.Claim(sessionDirectory, args.Paths, out outcome);
+        }
+
+        if (outcome == SingleInstance.Outcome.Forwarded)
+        {
+            Shutdown();
+            return;
+        }
+
+        // 맡지 못한 세션 폴더에는 쓰지 않는다.
+        if (outcome == SingleInstance.Outcome.Unavailable)
+        {
+            sessionDirectory = null;
+        }
+
+        // 창을 만들기 전에 받기 시작한다. 받은 것은 이 시작 처리가 끝나 창이 있을 때 처리된다.
+        _instance?.Listen(paths => Dispatcher.BeginInvoke(() => _window?.Receive(paths)));
+
         // 키 포커스는 대개 내장 뷰(다른 창)에 있다. 기본값에서는 그때 연 메뉴가 키를 받지 못한다.
         // 창을 만들기 전에 정해야 한다. 메뉴의 창도 이 값을 따른다.
         HwndSource.DefaultAcquireHwndFocusInMenuMode = false;
 
         // 실행 인자로 모드를 정했으면 시스템을 따라가지 않는다.
-        var dark = e.Args.Contains("--dark");
-        if (!dark && !e.Args.Contains("--light"))
+        if (args.Dark is not { } dark)
         {
             // 값을 읽기 전에 구독해야 시작하는 사이에 바뀐 모드를 놓치지 않는다.
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
@@ -35,6 +61,13 @@ public partial class App : Application
         // 뷰 창이 만들어지기 전에 정해야 내장 뷰가 같은 모드로 생성된다.
         ApplyMode(dark);
 
+        if (outcome == SingleInstance.Outcome.Refused)
+        {
+            ConfirmDialog.Tell(null, "WtExplorer", "같은 세션을 쓰는 WtExplorer가 이미 실행 중이지만 응답하지 않거나 다른 권한·다른 로그인 세션에서 실행되어 넘기지 못했습니다.");
+            Shutdown();
+            return;
+        }
+
         // 기본 탭 경로는 뷰가 탐색을 마치고 알려 주는 경로와 같은 표기여야 한다. 모델이 기본 위치의 탭을 경로로 알아본다.
         // 프로필 폴더를 찾지 못하면 빈 문자열이 온다. 기본 탭 경로가 비면 작업 공간을 만들 수 없으므로 항상 있는 내 PC로 대신한다.
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -42,7 +75,7 @@ public partial class App : Application
             ? new WorkspaceDefaults("그룹", GroupColor.Blue, home, Path.GetFileName(home))
             : new WorkspaceDefaults("그룹", GroupColor.Blue, "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}", "내 PC");
 
-        var store = OpenSessionStore(e.Args, out var restored);
+        var store = OpenSessionStore(sessionDirectory, out var restored);
         var workspace = new Workspace(defaults, restored?.Workspace);
         _window = new MainWindow(_dark, workspace, restored?.Window, restored?.TreeWidth);
         if (store is not null)
@@ -51,8 +84,15 @@ public partial class App : Application
         }
 
         // 창이 닫힌 뒤에도 종료 처리 전에 대기하던 모드 알림이 처리될 수 있다. 닫힌 창에는 적용하지 않는다.
-        _window.Closed += (_, _) => _window = null;
+        _window.Closed += (_, _) =>
+        {
+            _window = null;
+            _instance?.StopListening();
+        };
         _window.Show();
+
+        // 경로는 복원한 세션 위에 새 탭으로 연다.
+        _window.OpenPaths(args.Paths);
     }
 
     private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
@@ -98,6 +138,7 @@ public partial class App : Application
     {
         SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         _autoSave?.Save();
+        _instance?.Dispose();
         base.OnExit(e);
     }
 
@@ -112,12 +153,12 @@ public partial class App : Application
 
     // 저장소를 열지 못하면 null을 돌려준다. 그 실행은 기본 작업 공간으로 시작하고 저장하지 않는다.
     // 읽어 보지 못한 세션을 기본 상태로 덮지 않기 위해서다(docs/wiki/session.md).
-    private static SessionStore? OpenSessionStore(string[] args, out SessionState? restored)
+    private static SessionStore? OpenSessionStore(string? directory, out SessionState? restored)
     {
         restored = null;
         try
         {
-            return SessionDirectory(args) is { } directory ? SessionStore.Open(directory, out restored) : null;
+            return directory is not null ? SessionStore.Open(directory, out restored) : null;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -125,19 +166,17 @@ public partial class App : Application
         }
     }
 
-    // 세션 폴더 인자를 줬는데 값을 알 수 없으면 null을 돌려준다.
-    // 기본 폴더로 넘어가면 실제 세션을 건드리지 않으려고 준 인자가 실제 세션을 열게 된다.
-    private static string? SessionDirectory(string[] args)
+    // 찾지 못하면 null이다. 그 실행은 저장하지 않는다.
+    private static string? DefaultSessionDirectory()
     {
-        const string option = "--session-dir";
-        var index = Array.FindIndex(args, arg => arg.StartsWith(option, StringComparison.Ordinal));
-        if (index < 0)
+        try
         {
             return SessionStore.DefaultDirectory;
         }
-
-        var value = args.ElementAtOrDefault(index + 1);
-        return args[index] == option && value is not null && !value.StartsWith("--", StringComparison.Ordinal) ? value : null;
+        catch (DirectoryNotFoundException)
+        {
+            return null;
+        }
     }
 
     private static bool SystemUsesDarkApps()

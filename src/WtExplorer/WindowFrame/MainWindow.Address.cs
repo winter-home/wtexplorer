@@ -100,12 +100,12 @@ public partial class MainWindow
 
         // 고치지 않은 글자는 입력을 시작할 때의 탭의 위치다. 표시 이름을 이은 글자는 다시 찾지 못할 수 있어(뿌리의 목록에 없는 위치) 찾지 않는다.
         // 그때 검색 결과를 보고 있었으면 뷰가 보이는 곳과 달라 그 폴더로 간다. 지금의 검색 상태로 정하지 않는다. 입력하는 동안 달라졌을 수 있다.
-        // 빈 글자도 이동하지 않는다. 셸은 빈 글자를 내 PC로 푼다.
+        // 빈 글자도 이동하지 않는다. 셸은 빈 글자를 내 PC로 푼다. 파일 경로는 열 수 없는 위치로 알린다.
         var shownFolder = text == _pathShown ? _pathShownFolder : null;
         var stays = e.Key == Key.Escape || string.IsNullOrWhiteSpace(text) || (text == _pathShown && shownFolder is null);
         Submit(
             _pathInput,
-            stays ? null : host => (shownFolder ?? ShellPath.Find(text)) is { } location && host.Navigate(location),
+            stays ? null : host => (shownFolder ?? (ShellPath.Find(text) is { IsFile: false } found ? found.Folder : null)) is { } location && host.Navigate(location),
             "주소",
             $"이 위치를 열 수 없습니다.\n\n{text.Trim()}");
     }
