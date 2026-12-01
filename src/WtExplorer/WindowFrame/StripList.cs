@@ -31,6 +31,7 @@ internal sealed class StripList : ListBox
     private ScrollViewer? _scroll;
     private FrameworkElement? _dropMark;
     private Drag? _drag;
+    private HwndSource? _source;
 
     // 스크롤 요청은 다음 배치에서 반영된다. 그 전에 이어 온 입력은 아직 반영되지 않은 이 위치에 더해야 사라지지 않는다.
     private double? _pendingOffset;
@@ -42,6 +43,34 @@ internal sealed class StripList : ListBox
 
         // 누른 항목이 누름을 처리한 뒤에 받는다. 그때 목록이 포인터를 잡았는지로 항목을 누른 것인지 가린다.
         AddHandler(MouseLeftButtonDownEvent, new MouseButtonEventHandler(OnPressed), handledEventsToo: true);
+
+        Loaded += (_, _) => (_source = PresentationSource.FromVisual(this) as HwndSource)?.AddHook(HorizontalWheelProc);
+        Unloaded += (_, _) =>
+        {
+            _source?.RemoveHook(HorizontalWheelProc);
+            _source = null;
+        };
+    }
+
+    // 터치패드의 가로 제스처와 가로 휠은 WM_MOUSEHWHEEL로 온다. WPF는 이것을 휠 이벤트로 올리지 않아 창 메시지에서 받는다.
+    private IntPtr HorizontalWheelProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        // 닫히는 창은 창 핸들이 사라지기 전에 화면 트리에서 먼저 떨어지고, 그 뒤의 좌표 변환은 예외를 던진다.
+        if (msg != Native.WM_MOUSEHWHEEL || PresentationSource.FromVisual(this) is null)
+        {
+            return IntPtr.Zero;
+        }
+
+        // 포인터가 이 줄 위에 있는지는 메시지의 화면 좌표로 본다. 끄는 중에는 끌기를 시작한 줄이 포인터를 잡아 다른 줄 위에서도 IsMouseOver가 참이다.
+        var pointer = PointFromScreen(new Point((short)(long)lParam, (short)((long)lParam >> 16)));
+        if (pointer.X >= 0 && pointer.X < ActualWidth && pointer.Y >= 0 && pointer.Y < ActualHeight)
+        {
+            // 양수가 오른쪽이다.
+            ScrollBy((short)((long)wParam >> 16));
+            handled = true;
+        }
+
+        return IntPtr.Zero;
     }
 
     // 항목을 끌기 시작할 때와 끄는 포인터가 움직일 때 끄는 항목을 알린다.
