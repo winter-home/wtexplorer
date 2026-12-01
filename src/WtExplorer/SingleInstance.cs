@@ -130,7 +130,18 @@ internal sealed class SingleInstance : IDisposable
 
     // 넘겨받은 경로를 received로 건넨다. received는 받는 스레드에서 불리므로 UI 스레드에 맡기기만 해야 한다.
     // 받았다는 답은 맡긴 즉시 한다. UI 처리를 기다리면 그 사이 보낸 쪽이 시간을 넘겨 같은 경로를 다시 보낸다.
-    public void Listen(Action<IReadOnlyList<string>> received) => _serving = Task.Run(() => Serve(received, _stop.Token));
+    // 받기 작업은 끝까지 쥐고 있어 관찰되지 않은 작업으로도 알려지지 않는다. 예기치 못한 예외는 여기서 남긴다.
+    public void Listen(Action<IReadOnlyList<string>> received) => _serving = Task.Run(async () =>
+    {
+        try
+        {
+            await Serve(received, _stop.Token);
+        }
+        catch (Exception exception)
+        {
+            ErrorLog.Write(exception, "경로 받기");
+        }
+    });
 
     private async Task Serve(Action<IReadOnlyList<string>> received, CancellationToken stop)
     {

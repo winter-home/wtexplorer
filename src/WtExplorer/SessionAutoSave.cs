@@ -15,6 +15,7 @@ internal sealed class SessionAutoSave
     private readonly Func<int> _treeWidth;
     private readonly DispatcherTimer _afterChange = new() { Interval = QuietTime };
     private readonly DispatcherTimer _periodic = new() { Interval = Period };
+    private bool _isStopped;
 
     public SessionAutoSave(Workspace workspace, SessionStore store, Func<WindowPlacement?> window, Func<int> treeWidth)
     {
@@ -32,12 +33,23 @@ internal sealed class SessionAutoSave
         workspace.Changed += (_, _) =>
         {
             _afterChange.Stop();
-            _afterChange.Start();
+            if (!_isStopped)
+            {
+                _afterChange.Start();
+            }
         };
 
         // 주기 저장은 직전 쓰기가 실패했거나 변경 알림을 놓친 경우를 메운다. 내용이 같으면 저장소가 쓰지 않는다.
         _periodic.Tick += (_, _) => Save();
         _periodic.Start();
+    }
+
+    // 세션 폴더의 잠금을 놓기 전에 부른다. 시작한 타이머는 디스패처가 쥐고 있어 참조를 버려도 계속 돈다.
+    public void Stop()
+    {
+        _isStopped = true;
+        _afterChange.Stop();
+        _periodic.Stop();
     }
 
     // 저장 실패는 여기서 삼킨다. 저장이 안 돼도 앱은 계속 쓸 수 있어야 하고, 다음 저장이 다시 시도한다.

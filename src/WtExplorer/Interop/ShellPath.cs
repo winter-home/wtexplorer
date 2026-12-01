@@ -271,7 +271,7 @@ internal static class ShellPath
         OnShellThread(() => Resolve(path, exact), new Resolution(null, FolderLookup.UnknownFailure));
 
     // 셸의 이름 풀기는 STA에서 부른다. 셸 확장이 처리하는 이름(「::{…}」 등)도 있다.
-    // 풀다 난 예외는 failed로 다룬다. 기다리는 쪽에서 다시 던지면 앱이 끝난다.
+    // 풀다 난 예외는 남기고 failed로 다룬다. 기다리는 쪽에서 다시 던지면 앱이 끝난다. 셸의 실패는 결과 코드로 와 여기까지 오지 않는다.
     private static Task<T> OnShellThread<T>(Func<T> work, T failed)
     {
         var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -282,8 +282,9 @@ internal static class ShellPath
             {
                 result = work();
             }
-            catch (Exception)
+            catch (Exception exception)
             {
+                ErrorLog.Write(exception, "셸 스레드");
                 result = failed;
             }
 

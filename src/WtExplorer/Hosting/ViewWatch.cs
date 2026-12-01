@@ -271,9 +271,27 @@ internal sealed class ViewWatch : IDisposable
         }
     }
 
-    // 뷰 창에 오는 메시지를 뷰보다 먼저 받는다. 여기서 난 예외는 받을 곳이 없어 앱을 끝낸다.
+    // 뷰 창에 오는 메시지를 뷰보다 먼저 받는다. 여기서 난 예외는 받을 곳이 없어 앱을 끝내므로 받아 남기고, 뷰의 처리는 그대로 잇는다.
     // 메뉴는 뷰가 만들고 띄우고 실행한다. 앱이 띄우면 누른 자리(그룹 머리 등)와 키 상태에 따라 뷰가 바꾸는 항목과 동작을 따라 만들어야 한다.
     private IntPtr OnMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, UIntPtr id, UIntPtr data)
+    {
+        try
+        {
+            if (Watch(hwnd, msg, wParam, lParam) is { } handled)
+            {
+                return handled;
+            }
+        }
+        catch (Exception exception)
+        {
+            ErrorLog.Write(exception, nameof(ViewWatch));
+        }
+
+        return Native.DefSubclassProc(hwnd, msg, wParam, lParam);
+    }
+
+    // 뷰의 처리를 이미 거친 결과를 주거나, 아직이면 null을 준다.
+    private IntPtr? Watch(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
     {
         switch (msg)
         {
@@ -287,7 +305,15 @@ internal sealed class ViewWatch : IDisposable
             case Native.WM_INITMENUPOPUP when _awaitsMenu && ((lParam.ToInt64() >> 16) & 0xffff) == 0:
                 _awaitsMenu = false;
                 var result = Native.DefSubclassProc(hwnd, msg, wParam, lParam);
-                AddOpenInNewTab(wParam);
+                try
+                {
+                    AddOpenInNewTab(wParam);
+                }
+                catch (Exception exception)
+                {
+                    ErrorLog.Write(exception, nameof(ViewWatch));
+                }
+
                 return result;
 
             case Native.WM_EXITMENULOOP:
@@ -304,7 +330,7 @@ internal sealed class ViewWatch : IDisposable
                 break;
         }
 
-        return Native.DefSubclassProc(hwnd, msg, wParam, lParam);
+        return null;
     }
 
     // 폴더만 고른 메뉴의 여는 항목 다음에 넣는다. 탐색기가 두는 자리다.
@@ -362,6 +388,7 @@ internal sealed class ViewWatch : IDisposable
     // 그러면 메뉴는 아무것도 고르지 않은 것으로 끝나 뷰가 실행하지 않는다.
     // 버튼은 놓은 자리의 창이 맨 위 메뉴의 창일 때만 본다. 화면 끝에서는 하위 메뉴가 맨 위 메뉴를 덮고 펼쳐질 수 있다.
     // 메뉴 창은 이 스레드의 창이다. 다른 스레드의 창(메뉴 밖에서 놓은 버튼)에는 묻지 않는다. 그 창이 응답하지 않으면 이 스레드가 멈춘다.
+    // 본문이 Win32 호출뿐이라 예외를 받지 않는다. 셸이나 관리 코드를 부르게 되면 OnMessage처럼 받아 남겨야 한다(예외가 앱을 끝낸다).
     private IntPtr OnMenuInput(int code, IntPtr wParam, IntPtr lParam)
     {
         // 메뉴 안에서 띄운 메뉴가 떠 있는 동안에는 보지 않는다. 그 메뉴의 Enter가 바깥 메뉴에서 밝혀진 항목을 고른 것이 된다.

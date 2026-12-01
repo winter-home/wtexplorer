@@ -47,12 +47,21 @@ internal sealed class ShellMenu : IDisposable
         (menu as IObjectWithSite)?.SetSite(view);
 
         // 메뉴에 항목을 채워야 이름으로 동작을 시킬 수 있다.
+        // 돌려주기 전에는 이 메서드가 핸들을 쥔다. 셸 확장이 채우다 던져도 놓는다(예외 뒤에도 앱은 계속 돈다).
         var handle = Native.CreatePopupMenu();
         var opened = new ShellMenu(view, menu, handle, owner);
-        if (handle == IntPtr.Zero || menu.QueryContextMenu(handle, 0, FirstId, LastId, how) < 0)
+        try
+        {
+            if (handle == IntPtr.Zero || menu.QueryContextMenu(handle, 0, FirstId, LastId, how) < 0)
+            {
+                opened.Dispose();
+                return null;
+            }
+        }
+        catch
         {
             opened.Dispose();
-            return null;
+            throw;
         }
 
         return opened;

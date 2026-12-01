@@ -746,7 +746,9 @@ internal sealed class ExplorerHost : HwndHost
         // 폴더를 여럿 골라 열면 포커스 항목으로 가고 나머지는 새 탭으로 연다. 뷰에 맡기면(탐색기도) 나머지를 탐색기 창으로 연다.
         // 가운데 버튼은 시스템에 묻는다. WPF에 물으면 내장 창 위에서 누른 버튼이 눌린 것으로 나오지 않는다.
         // 선택은 알린 뷰에서 읽는다. 호스트가 붙은 뷰(_watch)는 탐색 중 새 뷰가 보이기 전에 바뀐다.
-        public int OnDefaultCommand(IntPtr view)
+        public int OnDefaultCommand(IntPtr view) => ErrorLog.Guard(() => DefaultCommand(view), failed: 1);
+
+        private int DefaultCommand(IntPtr view)
         {
             if (view == IntPtr.Zero)
             {
@@ -792,7 +794,9 @@ internal sealed class ExplorerHost : HwndHost
             return 0;
         }
 
-        public int OnNavigationPending(IntPtr pidlFolder)
+        public int OnNavigationPending(IntPtr pidlFolder) => ErrorLog.Guard(() => NavigationPending(pidlFolder), Native.E_FAIL);
+
+        private int NavigationPending(IntPtr pidlFolder)
         {
             var pending = new byte[Native.ILGetSize(pidlFolder)];
             Marshal.Copy(pidlFolder, pending, 0, pending.Length);
@@ -807,14 +811,18 @@ internal sealed class ExplorerHost : HwndHost
             return 0;
         }
 
-        public int OnViewCreated(object psv)
-        {
-            Native.SetDarkMode(owner._hwnd, owner._dark);
-            owner.Watch(psv, isNew: true);
-            return 0;
-        }
+        public int OnViewCreated(object psv) => ErrorLog.Guard(
+            () =>
+            {
+                Native.SetDarkMode(owner._hwnd, owner._dark);
+                owner.Watch(psv, isNew: true);
+                return 0;
+            },
+            Native.E_FAIL);
 
-        public int OnNavigationComplete(IntPtr pidlFolder)
+        public int OnNavigationComplete(IntPtr pidlFolder) => ErrorLog.Guard(() => NavigationComplete(pidlFolder), Native.E_FAIL);
+
+        private int NavigationComplete(IntPtr pidlFolder)
         {
             Native.SetDarkMode(owner._hwnd, owner._dark);
             owner.FitFirstView();
@@ -845,7 +853,7 @@ internal sealed class ExplorerHost : HwndHost
             var path = ShellPath.PathOf(place);
             var title = Native.NameOf(place, Native.SIGDN_NORMALDISPLAY) ?? path ?? "";
 
-            // 이 콜백에서 난 예외는 COM 경계에서 사라진다. 구독자의 실패가 묻히지 않도록 창의 메시지 처리로 넘겨 알린다.
+            // 구독자의 실패는 셸 알림의 경계가 아니라 창의 메시지 처리에서 나도록 넘겨 알린다.
             // 아이콘을 구하다 실패해도 경로·제목의 알림은 나가야 한다. 그때는 아이콘이 없는 것으로 알린다.
             ImageSource? icon = null;
             try
@@ -873,7 +881,9 @@ internal sealed class ExplorerHost : HwndHost
             return 0;
         }
 
-        public int OnNavigationFailed(IntPtr pidlFolder)
+        public int OnNavigationFailed(IntPtr pidlFolder) => ErrorLog.Guard(() => NavigationFailed(), Native.E_FAIL);
+
+        private int NavigationFailed()
         {
             owner._history.Abandon();
             owner._pending = null;

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using WtExplorer.Core;
 using WtExplorer.Dialogs;
@@ -16,10 +17,20 @@ public partial class App : Application
     private MainWindow? _window;
     private ResourceDictionary? _colors;
     private bool _dark;
+    private bool _isShown;
+    private bool _isTold;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        DispatcherUnhandledException += OnUnhandledException;
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => ErrorLog.Write((Exception)e.ExceptionObject, "백그라운드 스레드");
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            ErrorLog.Write(e.Exception, "작업");
+            e.SetObserved();
+        };
 
         var args = LaunchArgs.Parse(e.Args, DefaultSessionDirectory(), Environment.CurrentDirectory);
 
@@ -37,13 +48,16 @@ public partial class App : Application
             return;
         }
 
-        // 맡지 못한 세션 폴더에는 쓰지 않는다.
+        // 맡지 못한 세션 폴더에는 쓰지 않는다. 오류 기록도 맡은 폴더에만 남긴다.
         if (outcome == SingleInstance.Outcome.Unavailable)
         {
             sessionDirectory = null;
         }
 
+        ErrorLog.Start(outcome == SingleInstance.Outcome.Owned ? sessionDirectory : null);
+
         // 창을 만들기 전에 받기 시작한다. 받은 것은 이 시작 처리가 끝나 창이 있을 때 처리된다.
+        // 시작이 오래 걸려도 보낸 쪽이 시간을 넘기지 않게 곧바로 받는다. 받은 뒤 시작이 실패하면 그 경로는 열리지 않는다.
         _instance?.Listen(paths => Dispatcher.BeginInvoke(() => _window?.Receive(paths)));
 
         // 키 포커스는 대개 내장 뷰(다른 창)에 있다. 기본값에서는 그때 연 메뉴가 키를 받지 못한다.
@@ -90,9 +104,42 @@ public partial class App : Application
             _instance?.StopListening();
         };
         _window.Show();
+        _isShown = true;
 
         // 경로는 복원한 세션 위에 새 탭으로 연다.
         _window.OpenPaths(args.Paths);
+    }
+
+    // UI 스레드의 예외는 남기고 계속 실행한다. 셸 연동 하나가 실패했다고 열린 탭과 저장을 잃지 않게 한다.
+    // 창을 띄우기 전이면 이어 갈 수 없어 알리고 끝낸다. 알림은 실행마다 한 번이다. 같은 예외가 그릴 때마다 날 수 있다.
+    private void OnUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        var where = ErrorLog.Write(e.Exception, "UI 스레드") ? $"\n\n기록: {ErrorLog.FilePath}" : "";
+        e.Handled = true;
+        if (!_isShown)
+        {
+            // 알림이 떠 있는 동안 난 다음 예외는 남기기만 한다. 끝내면 사용자가 읽기 전에 알림이 닫힌다. 알림을 닫으면 끝낸다.
+            if (_isTold)
+            {
+                return;
+            }
+
+            _isTold = true;
+
+            // 알림이 떠 있는 동안 뜬 실행이 이 세션 폴더를 이어받아 넘기려던 경로를 열게 한다. 이 실행에는 열 창이 없다.
+            // 저장하지 않는다. 이 실행은 복원한 세션을 바꾸지 않았다.
+            ReleaseSessionFolder(save: false);
+
+            // 알림이 유일한 창이라 닫힐 때 종료 코드 0으로 끝나지 않게 한다.
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            ConfirmDialog.Tell(null, "WtExplorer", "시작하는 중에 예기치 못한 오류가 나서 끝냅니다." + where);
+            Shutdown(1);
+        }
+        else if (!_isTold && _window is not null)
+        {
+            _isTold = true;
+            ConfirmDialog.Tell(_window, "WtExplorer", "예기치 못한 오류가 났지만 계속 실행합니다." + where);
+        }
     }
 
     private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
@@ -137,9 +184,23 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
-        _autoSave?.Save();
-        _instance?.Dispose();
+        ReleaseSessionFolder(save: true);
         base.OnExit(e);
+    }
+
+    // 저장과 오류 기록을 모두 멈춘 뒤에 잠금을 놓는다. 놓은 뒤에 쓰면 그 폴더를 이어받은 실행의 파일을 덮는다.
+    private void ReleaseSessionFolder(bool save)
+    {
+        if (save)
+        {
+            _autoSave?.Save();
+        }
+
+        _autoSave?.Stop();
+        _autoSave = null;
+        ErrorLog.Stop();
+        _instance?.Dispose();
+        _instance = null;
     }
 
     // 로그오프·시스템 종료에서는 종료 처리가 끝나기 전에 프로세스가 끝날 수 있어 알림을 받은 자리에서 쓴다.

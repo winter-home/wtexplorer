@@ -227,6 +227,7 @@ internal static partial class Native
     public const uint FVM_CONTENT = 8;
 
     public const int E_NOINTERFACE = unchecked((int)0x80004002);
+    public const int E_FAIL = unchecked((int)0x80004005);
     public const uint CDB2GVF_NOSELECTVERB = 0x08;
     public const uint CDB2GVF_NOINCLUDEITEM = 0x10;
     public const uint SVGIO_BACKGROUND = 0;

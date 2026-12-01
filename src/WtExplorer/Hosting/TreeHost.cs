@@ -563,14 +563,16 @@ internal sealed class TreeHost : HwndHost
         return color.R | color.G << 8 | color.B << 16;
     }
 
-    // 알림은 메시지 처리로 넘겨 다룬다. 트리의 알림 안에서 난 예외는 COM 경계에서 사라지고, 알림 안에서 탭을 옮기면 트리가 알리는 도중에 다시 불린다.
+    // 알림은 메시지 처리로 넘겨 다룬다. 알림 안에서 탭을 옮기면 트리가 알리는 도중에 다시 불린다.
     private sealed class Sink(TreeHost owner) : INameSpaceTreeControlEvents
     {
         private const int Done = 0;
         private const int NotHandled = 1;
         private const int NotImplemented = unchecked((int)0x80004001);
 
-        public int OnItemClick(object item, uint hit, uint click)
+        public int OnItemClick(object item, uint hit, uint click) => ErrorLog.Guard(() => ItemClick(item, hit, click), NotHandled);
+
+        private int ItemClick(object item, uint hit, uint click)
         {
             try
             {
@@ -668,7 +670,16 @@ internal sealed class TreeHost : HwndHost
             return NotImplemented;
         }
 
+        // 감싸지 못하면(예외 포함) 트리가 쥔 메뉴를 그대로 쓴다.
         public int OnAfterContextMenu(IntPtr item, IntPtr menu, IntPtr iid, out IntPtr result)
+        {
+            var wrapped = IntPtr.Zero;
+            var answer = ErrorLog.Guard(() => WrapMenu(item, menu, iid, out wrapped), NotImplemented);
+            result = wrapped;
+            return answer;
+        }
+
+        private int WrapMenu(IntPtr item, IntPtr menu, IntPtr iid, out IntPtr result)
         {
             result = IntPtr.Zero;
             if (item == IntPtr.Zero || menu == IntPtr.Zero)
