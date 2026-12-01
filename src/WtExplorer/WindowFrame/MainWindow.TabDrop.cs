@@ -23,10 +23,11 @@ public partial class MainWindow
     private byte[]? _dropRefused;
     private uint _dropEffect;
 
-    // 뷰가 없는 탭의 경로를 푸는 일이다. 탭의 경로가 바뀌면(이름 바뀜을 따라감) 새 경로로 다시 푼다.
-    // 끌기가 끝나면 끝난 결과만 버린다. 응답 없는 경로는 푸는 데 수십 초가 걸려, 진행 중인 일을 버리면 다시 지날 때마다 스레드가 쌓인다.
-    // 대소문자까지 견준다. 표시 이름 경로는 대소문자만 다른 기기를 가리킬 수 있다.
+    // 한 끌기 동안 뷰가 없는 탭의 경로 풀기와 해제한 탭의 이력 위치 확인이다. DragOver마다 셸 스레드로 다시 묻지 않고, 끌기마다 새로 묻는다.
+    // 진행 중인 조회는 ShellPath가 다른 뷰·끌기와 함께 쓴다. ShellPath는 끝난 작업을 곧 버리므로 끌기가 끝날 때까지 작업을 여기서 쥔다. 탭의 경로·이력 위치가 바뀌면(이름 바뀜을 따라감) 새 것으로 다시 묻는다.
+    // 경로는 대소문자까지 견준다(표시 이름 경로는 대소문자만 다른 기기를 가리킬 수 있다). 이력 위치는 배열로 가린다(TabTrail.Place).
     private readonly Dictionary<string, Task<ShellPath.Resolution>> _dropResolving = new(StringComparer.Ordinal);
+    private readonly Dictionary<byte[], Task<bool>> _dropChecking = new(ReferenceEqualityComparer.Instance);
     private bool _isDropShown;
     private bool _isDropLeaving;
 
@@ -170,6 +171,8 @@ public partial class MainWindow
     // 뷰가 없는 탭은 경로를 UI 스레드 밖에서 풀고 풀릴 때까지 받지 않는다. 응답 없는 네트워크 경로는 푸는 데 수십 초가 걸린다.
     // 셸이 포인터가 멈춰 있어도 DragOver를 보내므로 풀린 뒤의 알림에서 받는다.
     // 탭을 열 때와 달리 폴더가 없으면 상위로 물러나지 않는다. 물러나면 다른 폴더에 놓인다.
+    // 뷰를 해제한 탭은 다시 열 때 보일 이력의 지금 위치에 놓는다. 머물러 다시 열면 이력 위치에 닿을 때까지 뷰의 위치가 없어 그동안도 이력의 것을 쓴다.
+    // 뷰가 없는 동안 셸 밖에서 지워졌으면 알림이 오지 않아, 그 위치도 UI 스레드 밖에서 있는지 본 뒤에 받는다.
     private byte[]? PlaceOf(FolderTab? tab)
     {
         if (tab is null)
@@ -179,7 +182,12 @@ public partial class MainWindow
 
         if (_hosts.TryGetValue(tab, out var host))
         {
-            return host is { Problem: null, Place: { } place } ? place : null;
+            return host.Problem is not null ? null : host.Place ?? (host.ResumePlace is { } resume ? Checked(resume) : null);
+        }
+
+        if (_trails.GetValueOrDefault(tab)?.Place is { } last)
+        {
+            return Checked(last);
         }
 
         if (!_dropResolving.TryGetValue(tab.Path, out var resolving))
@@ -189,6 +197,17 @@ public partial class MainWindow
         }
 
         return resolving.IsCompletedSuccessfully ? resolving.Result.IdList : null;
+    }
+
+    private byte[]? Checked(byte[] place)
+    {
+        if (!_dropChecking.TryGetValue(place, out var checking))
+        {
+            checking = ShellPath.ExistsAsync(place);
+            _dropChecking[place] = checking;
+        }
+
+        return checking.IsCompletedSuccessfully && checking.Result ? place : null;
     }
 
     // 줄이 바뀌면(탭 닫힘, 그룹 바뀜, 앞 탭이 닫혀 밀림) 머물던 탭이 포인터 밑에서 빠질 수 있다. 떨어진 요소의 DragLeave는 줄까지 오지 않고,
@@ -233,10 +252,8 @@ public partial class MainWindow
     {
         _isDropLeaving = false;
         LeaveDropTab();
-        foreach (var path in _dropResolving.Where(pair => pair.Value.IsCompleted).Select(pair => pair.Key).ToList())
-        {
-            _dropResolving.Remove(path);
-        }
+        _dropResolving.Clear();
+        _dropChecking.Clear();
 
         if (_isDropShown)
         {

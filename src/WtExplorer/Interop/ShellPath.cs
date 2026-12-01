@@ -267,28 +267,48 @@ internal static class ShellPath
 
     // 탭의 경로를 푼다. 없는 네트워크 경로나 드라이브는 푸는 데 수십 초가 걸려 UI 스레드 밖에서 한다.
     // exact이면 폴더가 없을 때 상위로 물러나지 않는다.
-    // 같은 경로를 푸는 중이면 그 결과를 함께 쓴다. 뷰를 해제했다 다시 만들 때마다 응답 없는 경로의 조회 스레드가 쌓이지 않게 한다. 끝난 결과는 다시 쓰지 않는다.
-    public static Task<Resolution> ResolveAsync(string path, bool exact = false)
-    {
-        lock (Resolving)
-        {
-            foreach (var done in Resolving.Where(pair => pair.Value.IsCompleted).Select(pair => pair.Key).ToList())
-            {
-                Resolving.Remove(done);
-            }
-
-            if (!Resolving.TryGetValue((path, exact), out var resolving))
-            {
-                resolving = OnShellThread(() => Resolve(path, exact), new Resolution(null, FolderLookup.UnknownFailure));
-                Resolving[(path, exact)] = resolving;
-            }
-
-            return resolving;
-        }
-    }
+    public static Task<Resolution> ResolveAsync(string path, bool exact = false) =>
+        Shared(
+            Resolving,
+            $"{(exact ? '=' : '~')}{path}",
+            () => OnShellThread(() => Resolve(path, exact), new Resolution(null, FolderLookup.UnknownFailure)));
 
     // 대소문자까지 견준다. 표시 이름 경로는 대소문자만 다른 기기를 가리킬 수 있다.
-    private static readonly Dictionary<(string Path, bool Exact), Task<Resolution>> Resolving = [];
+    private static readonly Dictionary<string, Task<Resolution>> Resolving = new(StringComparer.Ordinal);
+
+    private static readonly Dictionary<string, Task<bool>> Checking = new(StringComparer.Ordinal);
+
+    // 같은 조회가 진행 중이면 그 작업을 함께 쓴다. 뷰를 해제했다 다시 만들거나 끌어 지날 때마다 응답 없는 위치의 조회 스레드가 쌓이지 않게 한다.
+    // 끝나면 지운다. 끝난 결과는 그사이 바뀌었을 수 있어 다시 쓰지 않는다.
+    private static Task<T> Shared<T>(Dictionary<string, Task<T>> running, string key, Func<Task<T>> start)
+    {
+        Task<T> task;
+        lock (running)
+        {
+            // 끝났는데 아직 지워지지 않은 작업은 쓰지 않는다(지우는 일은 끝난 뒤 따로 돈다).
+            if (running.TryGetValue(key, out var shared) && !shared.IsCompleted)
+            {
+                return shared;
+            }
+
+            task = start();
+            running[key] = task;
+        }
+
+        task.ContinueWith(
+            done =>
+            {
+                lock (running)
+                {
+                    if (running.TryGetValue(key, out var current) && current == done)
+                    {
+                        running.Remove(key);
+                    }
+                }
+            },
+            TaskScheduler.Default);
+        return task;
+    }
 
     // 셸의 이름 풀기는 STA에서 부른다. 셸 확장이 처리하는 이름(「::{…}」 등)도 있다.
     // 풀다 난 예외는 남기고 failed로 다룬다. 기다리는 쪽에서 다시 던지면 앱이 끝난다. 셸의 실패는 결과 코드로 와 여기까지 오지 않는다.
@@ -409,14 +429,14 @@ internal static class ShellPath
     // 서버 뿌리(\\서버)는 공유 목록이라 셸에 맡긴다. 이름은 탭 경로(PathOf)와 같이 고른다. 파싱 이름이 없거나 셸이 그것을 다시 풀지 못하는 위치
     // (끊긴 휴대폰 안 등)는 탭에 적는 표시 이름 경로가 같은 위치로 풀릴 때만 있다.
     public static Task<bool> ExistsAsync(byte[] idList) =>
-        OnShellThread(
+        Shared(Checking, Convert.ToBase64String(idList), () => OnShellThread(
             () => Native.NameOf(idList, Native.SIGDN_DESKTOPABSOLUTEPARSING) is { } name && !string.IsNullOrWhiteSpace(name)
                 && (!name.StartsWith("::", StringComparison.Ordinal) || Parse(name, out _) is { } reparsed && Native.ILIsEqual(reparsed, idList))
                 ? !Path.IsPathFullyQualified(name)
                     || name.StartsWith(@"\\", StringComparison.Ordinal) && name.TrimEnd('\\').IndexOf('\\', 2) < 0
                     || Resolve(name, exact: true).IdList is not null
                 : NamedPath(idList) is { } named && Resolve(named, exact: true).IdList is { } found && Native.ILIsEqual(found, idList),
-            false);
+            false));
 
     // 위치의 표시 이름 경로다. 이름을 읽지 못한 단계가 있으면 null이다.
     public static string? NamedPath(byte[] idList)

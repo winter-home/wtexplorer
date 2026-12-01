@@ -25,9 +25,6 @@ internal sealed class TabTrail
     // 이력을 쓰는 뷰다. 뷰를 해제하는 동안 메시지가 돌아 같은 탭의 새 뷰가 이어받을 수 있다. 그 뒤 앞 뷰의 알림·조작은 이력에 쓰지 않는다.
     private object? _owner;
 
-    // 지금 위치가 있는지 보는 중인 조회다. 다시 만든 뷰가 같은 위치면 이어받는다. 느린 공유에서 조회가 쌓이지 않게 한다.
-    private (byte[] Place, Task<bool> Check)? _checking;
-
     // 이력의 지금 위치가 바뀐 차례다. 미뤄 둔 완료 알림을 낸 뒤에 위치가 바뀌었는지 본다.
     // 위치로는 가리지 못한다. 같은 이름의 검색 폴더는 셸 비교로 같고, 지워진 곳은 뷰가 상위에 닿을 때까지 지금 위치로 남는다.
     private int _version;
@@ -46,20 +43,8 @@ internal sealed class TabTrail
     }
 
     // 지금 위치(검색 결과면 검색한 폴더)다. 닿은 곳이 없으면 null이다.
+    // 고쳐 적기 전까지 같은 배열이고 고쳐 적은 칸은 새 배열이다. 다시 열기와 놓기는 배열로 위치가 바뀌었는지 가린다(복사해 내놓지 않는다).
     public byte[]? Place => _history.Current is { } current ? SearchAt(current)?.Origin ?? current : null;
-
-    // 위치가 아직 있는지 UI 스레드 밖에서 본다. 끝난 결과는 다시 쓰지 않는다(그사이 바뀌었을 수 있다).
-    public Task<bool> CheckAsync(byte[] place)
-    {
-        if (_checking is { } checking && ReferenceEquals(checking.Place, place) && !checking.Check.IsCompleted)
-        {
-            return checking.Check;
-        }
-
-        var check = ShellPath.ExistsAsync(place);
-        _checking = (place, check);
-        return check;
-    }
 
     // 완료 알림을 낸 뒤로 이력의 지금 위치가 그대로다.
     public bool IsLatest(int version) => version == _version;

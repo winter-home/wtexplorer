@@ -27,6 +27,9 @@ internal sealed class ExplorerHost : HwndHost
 
     // 이력의 위치로 가는 탐색을 시키는 중이다. 셸이 호출 안에서 실패 알림을 처리하면 그 처리는 열지 않고 시킨 쪽이 연다(둘이 열면 탐색이 겹친다).
     private bool _isResumeStarting;
+
+    // 이력의 위치로 시킨 탐색이 가는 곳이다. 다른 탐색이 그것을 대신했는지 가린다.
+    private byte[]? _resumeTarget;
     private byte[]? _location;
     private byte[]? _pending;
 
@@ -123,6 +126,13 @@ internal sealed class ExplorerHost : HwndHost
     public bool CanGoBack => _trail.CanGoBack;
 
     public bool CanGoForward => _trail.CanGoForward;
+
+    // 아직 닿은 곳이 없을 때 첫 탐색이 가는 이력의 위치다. 다시 만든 뷰가 그 위치를 확인하는 중(다른 탐색이 없음)이거나
+    // 그리로 시킨 탐색이 지금 가는 곳일 때만 있다. 탭 경로로 여는 중이거나 다른 탐색이 대신했으면 그 탐색이 닿을 때까지 없다.
+    public byte[]? ResumePlace =>
+        !_isResumeTried && _pending is null ? _trail.Place
+        : _isResumeBrowsing && _pending is { } going && ReferenceEquals(going, _resumeTarget) ? _trail.Place
+        : null;
 
     // 닿은 곳이나 가는 곳이 있다. 없으면(다시 만들어 첫 탐색 전, 열지 못함) 이름 바뀜·지워짐을 이력이 스스로 따라간다.
     public bool IsPlaced => _location is not null || _pending is not null;
@@ -438,7 +448,7 @@ internal sealed class ExplorerHost : HwndHost
             _isResolving = true;
             try
             {
-                exists = await _trail.CheckAsync(last).WaitAsync(_closing.Token);
+                exists = await ShellPath.ExistsAsync(last).WaitAsync(_closing.Token);
             }
             catch (OperationCanceledException)
             {
@@ -455,12 +465,18 @@ internal sealed class ExplorerHost : HwndHost
         if (checkedPlace is not null)
         {
             _isResumeTried = true;
-            if (exists)
+            if (exists && _trail.TryTarget(this, 0, out var here))
             {
+                // 가는 곳은 시키기 전에 적는다. 호출 안에서 메시지가 돌 때 오는 놓기도 이 탐색으로 알아본다.
                 _isResumeBrowsing = true;
                 _isResumeStarting = true;
-                var started = Travel(0);
+                _resumeTarget = here;
+                var started = Browse(here);
                 _isResumeStarting = false;
+                if (!started)
+                {
+                    _trail.Abandon(this);
+                }
 
                 // 호출 안에서 닿았거나(첫 탐색은 알림이 호출 안에서 올 수 있음) 아직 가는 중이면 탭 경로를 풀지 않는다.
                 if (started && (_isResumeBrowsing || _location is not null))
