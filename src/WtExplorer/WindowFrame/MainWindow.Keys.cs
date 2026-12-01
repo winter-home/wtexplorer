@@ -284,6 +284,27 @@ public partial class MainWindow
             or Native.WM_NCLBUTTONDOWN or Native.WM_NCRBUTTONDOWN or Native.WM_NCMBUTTONDOWN or Native.WM_NCXBUTTONDOWN)
         {
             _reclaim = null;
+            WatchDragSource(msg);
+        }
+    }
+
+    // 보이는 뷰 안의 왼쪽·오른쪽 누르기면 그 탭이 끌기를 시작할 수 있고, 창의 다른 곳(탭 머리글·테두리 등)이나 다른 버튼의 누르기, 키 입력이면 놓는다.
+    // 끄는 동안의 키는 끌기 루프가 받아 여기 오지 않는다. 수정 키는 놓지 않는다(누른 채 Ctrl·Shift·Alt를 누르고 끌기를 시작할 수 있다). 메뉴 등 창 밖의 누르기는 보지 않는다(놓은 뒤의 메뉴를 누르는 동안에도 끌기는 이어진다).
+    // 키와 누르기만 받는다(WatchInput).
+    private void WatchDragSource(MSG msg)
+    {
+        if (msg.message is Native.WM_KEYDOWN or Native.WM_SYSKEYDOWN)
+        {
+            if ((int)msg.wParam is not (Native.VK_SHIFT or Native.VK_CONTROL or Native.VK_MENU))
+            {
+                _dragSource = null;
+            }
+        }
+        else if (new WindowInteropHelper(this).Handle is var window && (msg.hwnd == window || Native.IsChild(window, msg.hwnd)))
+        {
+            _dragSource = msg.message is Native.WM_LBUTTONDOWN or Native.WM_RBUTTONDOWN && ActiveHost is { } shown && Native.IsChild(shown.Handle, msg.hwnd)
+                ? _workspace.ActiveGroup.ActiveTab
+                : null;
         }
     }
 

@@ -267,8 +267,28 @@ internal static class ShellPath
 
     // 탭의 경로를 푼다. 없는 네트워크 경로나 드라이브는 푸는 데 수십 초가 걸려 UI 스레드 밖에서 한다.
     // exact이면 폴더가 없을 때 상위로 물러나지 않는다.
-    public static Task<Resolution> ResolveAsync(string path, bool exact = false) =>
-        OnShellThread(() => Resolve(path, exact), new Resolution(null, FolderLookup.UnknownFailure));
+    // 같은 경로를 푸는 중이면 그 결과를 함께 쓴다. 뷰를 해제했다 다시 만들 때마다 응답 없는 경로의 조회 스레드가 쌓이지 않게 한다. 끝난 결과는 다시 쓰지 않는다.
+    public static Task<Resolution> ResolveAsync(string path, bool exact = false)
+    {
+        lock (Resolving)
+        {
+            foreach (var done in Resolving.Where(pair => pair.Value.IsCompleted).Select(pair => pair.Key).ToList())
+            {
+                Resolving.Remove(done);
+            }
+
+            if (!Resolving.TryGetValue((path, exact), out var resolving))
+            {
+                resolving = OnShellThread(() => Resolve(path, exact), new Resolution(null, FolderLookup.UnknownFailure));
+                Resolving[(path, exact)] = resolving;
+            }
+
+            return resolving;
+        }
+    }
+
+    // 대소문자까지 견준다. 표시 이름 경로는 대소문자만 다른 기기를 가리킬 수 있다.
+    private static readonly Dictionary<(string Path, bool Exact), Task<Resolution>> Resolving = [];
 
     // 셸의 이름 풀기는 STA에서 부른다. 셸 확장이 처리하는 이름(「::{…}」 등)도 있다.
     // 풀다 난 예외는 남기고 failed로 다룬다. 기다리는 쪽에서 다시 던지면 앱이 끝난다. 셸의 실패는 결과 코드로 와 여기까지 오지 않는다.
@@ -383,6 +403,20 @@ internal static class ShellPath
             yield return named;
         }
     }
+
+    // 위치가 아직 있는지 UI 스레드 밖에서 본다. 이름을 얻는 일도 끊긴 공유에서는 멈출 수 있어 셸 스레드에서 한다.
+    // 파일 시스템 경로가 아닌 위치는 있다고 보고, 파일 시스템 경로는 탭 경로처럼 폴더로 풀릴 때만 있다(압축 파일 안 포함, 끊긴 드라이브 뿌리는 없음).
+    // 서버 뿌리(\\서버)는 공유 목록이라 셸에 맡긴다. 이름은 탭 경로(PathOf)와 같이 고른다. 파싱 이름이 없거나 셸이 그것을 다시 풀지 못하는 위치
+    // (끊긴 휴대폰 안 등)는 탭에 적는 표시 이름 경로가 같은 위치로 풀릴 때만 있다.
+    public static Task<bool> ExistsAsync(byte[] idList) =>
+        OnShellThread(
+            () => Native.NameOf(idList, Native.SIGDN_DESKTOPABSOLUTEPARSING) is { } name && !string.IsNullOrWhiteSpace(name)
+                && (!name.StartsWith("::", StringComparison.Ordinal) || Parse(name, out _) is { } reparsed && Native.ILIsEqual(reparsed, idList))
+                ? !Path.IsPathFullyQualified(name)
+                    || name.StartsWith(@"\\", StringComparison.Ordinal) && name.TrimEnd('\\').IndexOf('\\', 2) < 0
+                    || Resolve(name, exact: true).IdList is not null
+                : NamedPath(idList) is { } named && Resolve(named, exact: true).IdList is { } found && Native.ILIsEqual(found, idList),
+            false);
 
     // 위치의 표시 이름 경로다. 이름을 읽지 못한 단계가 있으면 null이다.
     public static string? NamedPath(byte[] idList)

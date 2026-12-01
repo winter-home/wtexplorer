@@ -16,13 +16,26 @@ internal sealed class ExplorerHost : HwndHost
     private readonly Func<string> _initialPath;
     private readonly Sink _sink;
 
-    // 이력·검색 목록·아이콘은 탭의 것이다.
+    // 이력·검색 목록·아이콘은 탭의 것이다. 뷰를 해제해도 남는다.
     private readonly TabTrail _trail;
+
+    // 이번 시도에서 이력의 지금 위치로 가 보았다(다시 만든 뷰). 그 뒤의 첫 탐색은 탭 경로로 한다. 사용자가 다시 시도하면 지운다.
+    private bool _isResumeTried;
+
+    // 이력의 위치로 간 탐색을 기다린다. 셸이 실패를 알리면 탭 경로로 한 번 연다.
+    private bool _isResumeBrowsing;
+
+    // 이력의 위치로 가는 탐색을 시키는 중이다. 셸이 호출 안에서 실패 알림을 처리하면 그 처리는 열지 않고 시킨 쪽이 연다(둘이 열면 탐색이 겹친다).
+    private bool _isResumeStarting;
     private byte[]? _location;
     private byte[]? _pending;
 
-    // 첫 탐색(Open)의 경로를 푸는 중이다.
+    // 첫 탐색(Open)의 이력 위치를 확인하거나 경로를 푸는 중이다.
     private bool _isResolving;
+
+    // 뷰가 끝나면 첫 탐색의 셸 조회 기다림을 그만둔다. 조회는 같은 위치·경로의 다른 뷰와 함께 쓰여, 응답 없는 위치에서
+    // 해제했다 다시 열기를 거듭하면 끝난 뷰가 조회가 끝날 때까지 쌓인다.
+    private readonly CancellationTokenSource _closing = new();
 
     // 첫 탐색(Open)이 마지막으로 푼 탭의 경로다.
     private string? _openedPath;
@@ -69,7 +82,7 @@ internal sealed class ExplorerHost : HwndHost
     // 검색 결과를 보는 중이면 그 검색어다. Steps와 같은 때에 바뀐다.
     public string? SearchQuery { get; private set; }
 
-    // 지금 위치의 아이콘이다. 탭의 것이라 뷰를 새로 만들어도 첫 탐색 전부터 앞 아이콘이 있다.
+    // 지금 위치의 아이콘이다. 탭의 것이라 뷰를 해제했다 다시 만들어도 첫 탐색 전부터 앞 아이콘이 있다.
     public ImageSource? Icon
     {
         get => _trail.Icon;
@@ -111,7 +124,7 @@ internal sealed class ExplorerHost : HwndHost
 
     public bool CanGoForward => _trail.CanGoForward;
 
-    // 닿은 곳이나 가는 곳이 있다. 없으면(열지 못함 등) 이름 바뀜·지워짐을 이력이 스스로 따라간다.
+    // 닿은 곳이나 가는 곳이 있다. 없으면(다시 만들어 첫 탐색 전, 열지 못함) 이름 바뀜·지워짐을 이력이 스스로 따라간다.
     public bool IsPlaced => _location is not null || _pending is not null;
 
     public bool CanGoUp { get; private set; }
@@ -397,8 +410,12 @@ internal sealed class ExplorerHost : HwndHost
         return new HandleRef(this, _hwnd);
     }
 
-    // 탭의 경로로 첫 탐색을 다시 한다. 열지 못했던 탭의 드라이브·네트워크가 돌아왔을 때 쓴다.
-    public void Retry() => Open();
+    // 첫 탐색을 다시 한다(다시 만든 뷰면 이력의 지금 위치부터). 열지 못했던 탭의 드라이브·네트워크가 돌아왔을 때 쓴다.
+    public void Retry()
+    {
+        _isResumeTried = false;
+        Open();
+    }
 
     // attempt는 탐색이 「없음」으로 실패해 다시 푼 횟수다. 푼 뒤 탐색하기 전에 폴더가 지워지면 다시 풀어 상위로 간다.
     private async void Open(int attempt = 0)
@@ -409,10 +426,65 @@ internal sealed class ExplorerHost : HwndHost
             return;
         }
 
+        // 해제했다 다시 만든 뷰는 이력의 지금 위치로 간다(검색 결과, 경로 문자열이 없는 위치 포함). 가지 못하면 탭의 경로로 연다.
+        // 그 위치가 아직 있는지 먼저 UI 스레드 밖에서 본다. 뷰가 없는 동안 셸 밖에서 지워진 폴더는 알림이 오지 않고(감시하는 뷰가 없음),
+        // 지워진 폴더로 바로 가면 셸이 오류 창을 띄운다. 끊긴 네트워크로 바로 가면 UI 스레드가 멈춘다.
+        // 보는 동안 이름 바뀜·지워짐으로 이력의 위치가 바뀌면 새 위치를 다시 본다.
+        byte[]? checkedPlace = null;
+        var exists = false;
+        while (!_isResumeTried && _trail.Place is { } last && !ReferenceEquals(last, checkedPlace))
+        {
+            checkedPlace = last;
+            _isResolving = true;
+            try
+            {
+                exists = await _trail.CheckAsync(last).WaitAsync(_closing.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            _isResolving = false;
+            if (_browser is null || IsPlaced)
+            {
+                return;
+            }
+        }
+
+        if (checkedPlace is not null)
+        {
+            _isResumeTried = true;
+            if (exists)
+            {
+                _isResumeBrowsing = true;
+                _isResumeStarting = true;
+                var started = Travel(0);
+                _isResumeStarting = false;
+
+                // 호출 안에서 닿았거나(첫 탐색은 알림이 호출 안에서 올 수 있음) 아직 가는 중이면 탭 경로를 풀지 않는다.
+                if (started && (_isResumeBrowsing || _location is not null))
+                {
+                    return;
+                }
+
+                _isResumeBrowsing = false;
+            }
+        }
+
         var path = _initialPath();
         _openedPath = path;
         _isResolving = true;
-        var resolution = await ShellPath.ResolveAsync(path);
+        ShellPath.Resolution resolution;
+        try
+        {
+            resolution = await ShellPath.ResolveAsync(path).WaitAsync(_closing.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
         _isResolving = false;
 
         // 푸는 동안 탭이 닫혔거나 다른 곳으로 갔으면(탐색 창·주소 입력) 버린다. 탭의 경로가 바뀌었으면(그 폴더의 이름이 바뀜) 새 경로로 다시 푼다.
@@ -482,6 +554,7 @@ internal sealed class ExplorerHost : HwndHost
 
     protected override void DestroyWindowCore(HandleRef hwnd)
     {
+        _closing.Cancel();
         Watch(null, isNew: false);
         if (_browser is not null)
         {
@@ -496,6 +569,16 @@ internal sealed class ExplorerHost : HwndHost
         _trail.Detach(this);
 
         Native.DestroyWindow(hwnd.Handle);
+    }
+
+    // 창을 만들기 전에 지운 뷰는 DestroyWindowCore가 불리지 않는다. 이력이 이 뷰를 주인으로 쥐고 남지 않게 한다.
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing)
+        {
+            _trail.Detach(this);
+        }
     }
 
     protected override void OnWindowPositionChanged(Rect rcBoundingBox)
@@ -799,6 +882,7 @@ internal sealed class ExplorerHost : HwndHost
             var location = new byte[Native.ILGetSize(pidlFolder)];
             Marshal.Copy(pidlFolder, location, 0, location.Length);
             var search = owner._trail.Arrive(owner, location, owner._pending, out var version);
+            owner._isResumeBrowsing = false;
             owner._location = location;
             owner._pending = null;
             owner._placeActions = PlaceActions(location);
@@ -877,7 +961,20 @@ internal sealed class ExplorerHost : HwndHost
                 }
 
                 owner._isOpening = false;
-                owner.ReopenIfBlank();
+
+                // 이력의 위치로 간 탐색이 실패했으면 열지 못한 안내가 떠 있어도(다시 시도) 탭 경로로 연다.
+                if (owner._isResumeBrowsing)
+                {
+                    owner._isResumeBrowsing = false;
+                    if (!owner._isResumeStarting)
+                    {
+                        owner.Open();
+                    }
+                }
+                else
+                {
+                    owner.ReopenIfBlank();
+                }
 
                 owner.Failed?.Invoke();
             });

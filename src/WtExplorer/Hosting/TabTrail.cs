@@ -25,6 +25,9 @@ internal sealed class TabTrail
     // 이력을 쓰는 뷰다. 뷰를 해제하는 동안 메시지가 돌아 같은 탭의 새 뷰가 이어받을 수 있다. 그 뒤 앞 뷰의 알림·조작은 이력에 쓰지 않는다.
     private object? _owner;
 
+    // 지금 위치가 있는지 보는 중인 조회다. 다시 만든 뷰가 같은 위치면 이어받는다. 느린 공유에서 조회가 쌓이지 않게 한다.
+    private (byte[] Place, Task<bool> Check)? _checking;
+
     // 이력의 지금 위치가 바뀐 차례다. 미뤄 둔 완료 알림을 낸 뒤에 위치가 바뀌었는지 본다.
     // 위치로는 가리지 못한다. 같은 이름의 검색 폴더는 셸 비교로 같고, 지워진 곳은 뷰가 상위에 닿을 때까지 지금 위치로 남는다.
     private int _version;
@@ -40,6 +43,22 @@ internal sealed class TabTrail
     {
         location = null;
         return owner == _owner && _history.TryTarget(step, out location);
+    }
+
+    // 지금 위치(검색 결과면 검색한 폴더)다. 닿은 곳이 없으면 null이다.
+    public byte[]? Place => _history.Current is { } current ? SearchAt(current)?.Origin ?? current : null;
+
+    // 위치가 아직 있는지 UI 스레드 밖에서 본다. 끝난 결과는 다시 쓰지 않는다(그사이 바뀌었을 수 있다).
+    public Task<bool> CheckAsync(byte[] place)
+    {
+        if (_checking is { } checking && ReferenceEquals(checking.Place, place) && !checking.Check.IsCompleted)
+        {
+            return checking.Check;
+        }
+
+        var check = ShellPath.ExistsAsync(place);
+        _checking = (place, check);
+        return check;
     }
 
     // 완료 알림을 낸 뒤로 이력의 지금 위치가 그대로다.
@@ -125,8 +144,8 @@ internal sealed class TabTrail
     // 따라갈 뷰가 없으면(isDetached) 지워진 곳에 있었을 때 남은 상위에 닿은 것으로 적는다. 뷰가 그리로 가서 남기는 이력과 같다.
     public TrailMove Follow(byte[] from, byte[]? to, bool isDetached)
     {
-        var move = new TrailMove(from, to, _searches, _savedSearches);
         var owner = _owner;
+        var move = new TrailMove(from, to, _searches, _savedSearches);
 
         // 지워졌으면 남은 상위를 판정 전에 묻는다. 셸 조회는 메시지를 돌려 그사이 다음 완료가 닿거나 새 뷰가 이어받을 수 있다.
         // 판정·차례 올리기·뷰 없는 탭의 기록은 조회 뒤의 지금 위치로 한다. 묻는 동안 닿은 무관한 완료를 버리거나 새 주인의 이력을 덮지 않게 한다.
@@ -153,8 +172,13 @@ internal sealed class TabTrail
             }
         }
 
-        if (isDetached && owner == _owner && _history.Current is { } gone && move.Remaining(gone) is { } remaining)
+        // 아이콘은 뷰가 닿아야 구한다. 지워진 폴더의 것을 남기지 않고 보통 폴더의 것으로 둔다(다시 보면 뷰가 구함).
+        // 닿기 전에 비운다. 닿을 때 저장된 검색인지 셸에 묻는 동안 새 뷰가 닿아 아이콘을 적을 수 있다.
+        // 주인과 지금 위치는 판정(검색 결과 아래면 셸에 경로를 물음) 뒤에 본다. 그사이 새 뷰가 이어받아 다른 곳에 닿았으면 덮지 않는다.
+        if (isDetached && _history.Current is { } gone && move.Remaining(gone) is { } remaining
+            && owner == _owner && ReferenceEquals(gone, _history.Current))
         {
+            Icon = null;
             Arrive(remaining, pending: null, out _);
         }
 

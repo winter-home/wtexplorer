@@ -22,7 +22,18 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<TabEntry> _tabEntries = [];
     private readonly Dictionary<FolderTab, ExplorerHost> _hosts = [];
 
-    // 탭의 이력·검색·아이콘이다. 탭을 닫으면 지운다.
+    // 살아 있는 뷰 수의 상한이다. 뷰마다 셸 뷰 창과 폴더 감시를 쥐어, 열어 본 탭이 많으면 메모리와 핸들이 그만큼 는다.
+    private const int MaxViews = 8;
+
+    // 뷰가 있는 탭을 보인 순서다(오래된 것부터). 상한을 넘으면 앞에서부터 해제한다.
+    private readonly List<FolderTab> _shown = [];
+
+    // 마지막으로 뷰 안에서 버튼을 누를 때 보이던 탭이다. 뷰에서 시작한 끌기는 그 누르기로 시작하므로 끌기를 시작한 뷰가 이 탭에 있다.
+    // 그 뷰는 해제하지 않는다. 끌기가 끝난 것은 창이 알 수 없고(뷰에 놓으면 알림이 없다) 놓기가 끝나도(오른쪽 끌기의 메뉴 등) 끌기는 이어질 수 있으며,
+    // 끄는 동안 탭에 머물거나 다른 탭이 저절로 열려(경로 인자) 보이는 탭이 바뀐다. 그래서 창 안의 다음 누르기나 키 입력에서야 바꾼다.
+    private FolderTab? _dragSource;
+
+    // 탭의 이력·검색·아이콘이다. 뷰를 해제해도 남고 탭을 닫으면 지운다.
     private readonly Dictionary<FolderTab, TabTrail> _trails = [];
     private ShellChanges? _shellChanges;
     private readonly Queue<(byte[] From, byte[]? To)> _shellChangeQueue = [];
@@ -33,6 +44,8 @@ public partial class MainWindow : Window
     private FolderTab? _shownTab;
     private FolderTab? _middlePressedTab;
     private bool _dark;
+    private bool _isClosed;
+    private int _trimHolds;
 
     public MainWindow(bool dark, Workspace workspace, WindowPlacement? placement, int? treeWidth)
     {
@@ -90,6 +103,7 @@ public partial class MainWindow : Window
     // 닫히는 도중에 넘어온 완료가 종료 시 저장에 들어갈 수 있게 하기 위해서다.
     protected override void OnClosed(EventArgs e)
     {
+        _isClosed = true;
         _workspace.Changed -= OnWorkspaceChanged;
         ComponentDispatcher.ThreadPreprocessMessage -= WatchPress;
         ComponentDispatcher.ThreadFilterMessage -= WatchInput;
@@ -144,7 +158,9 @@ public partial class MainWindow : Window
         return IntPtr.Zero;
     }
 
-    private void Follow(byte[] from, byte[]? to)
+    private void Follow(byte[] from, byte[]? to) => HoldTrim(() => FollowCore(from, to));
+
+    private void FollowCore(byte[] from, byte[]? to)
     {
         // 이력은 열어 본 탭에만 있다. 탭 경로와 뷰보다 모든 이력을 먼저 고친다. 경로를 고치거나 뷰가 따라가는 동안 셸 조회·탐색이
         // 메시지를 돌려, 그사이 아직 고치지 않은 탭의 미뤄 둔 완료 알림이 고친 탭 경로를 옛 위치로 되돌리지 않게 한다(이력을 고치면 그 알림은 버려진다).
@@ -268,7 +284,30 @@ public partial class MainWindow : Window
     }
 
     // 모델은 속성·목록 단위 알림을 내지 않으므로 변경 알림마다 화면 전체를 모델에 맞춘다.
-    private void Refresh()
+    private void Refresh() => HoldTrim(RefreshCore);
+
+    // 뷰 해제는 갱신·폴더 변경 따라가기가 모두 끝난 뒤에 한다. 둘 안의 셸 호출(트리 선택, 셸 조회, 따라가는 탐색)도 메시지를 돌려 예약한 해제가 그 안에서 돌 수 있다.
+    // 갱신 중이면 뷰를 지우는 동안 끼어든 갱신이 보이는 탭을 바꾸고 바깥 갱신이 정한 탭·뷰·트리 선택으로 되돌린다.
+    // 따라가기 중이면 따라가기를 맡긴 뷰가 없어져 이력이 지워진 곳에 남는다.
+    private void HoldTrim(Action action)
+    {
+        _trimHolds++;
+        try
+        {
+            action();
+        }
+        finally
+        {
+            _trimHolds--;
+        }
+
+        if (_trimHolds == 0 && _hosts.Count > MaxViews)
+        {
+            Dispatcher.BeginInvoke(TrimViews);
+        }
+    }
+
+    private void RefreshCore()
     {
         // 목록을 맞추는 동안의 선택 변경은 사용자의 선택이 아니다.
         _isRefreshing = true;
@@ -303,11 +342,14 @@ public partial class MainWindow : Window
 
         // 뷰가 없는 탭도 닫으면 지운다. 뷰를 지우는 동안 메시지가 돌아 새 탭이 열릴 수 있어 지울 탭을 먼저 정한다.
         var closed = _trails.Keys.Where(tab => !open.Contains(tab)).ToList();
-        foreach (var (tab, host) in _hosts.Where(pair => !open.Contains(pair.Key)).ToList())
+        if (_dragSource is not null && !open.Contains(_dragSource))
         {
-            _hosts.Remove(tab);
-            ViewArea.Children.Remove(host);
-            host.Dispose();
+            _dragSource = null;
+        }
+
+        foreach (var tab in _hosts.Keys.Where(tab => !open.Contains(tab)).ToList())
+        {
+            ReleaseHost(tab);
         }
 
         foreach (var tab in closed)
@@ -316,11 +358,15 @@ public partial class MainWindow : Window
         }
 
         // 뷰는 탭을 처음 열 때만 만든다. 그룹·탭이 많아도 열지 않은 탭은 자원을 쓰지 않는다.
+        // 상한을 넘으면 오래 보지 않은 탭의 뷰를 해제한다. 그 탭을 다시 보면 이력의 지금 위치로 다시 연다.
         var active = _workspace.ActiveGroup.ActiveTab;
         if (!_hosts.TryGetValue(active, out var current))
         {
             current = CreateHost(active);
         }
+
+        _shown.Remove(active);
+        _shown.Add(active);
 
         foreach (var host in _hosts.Values.Where(host => host != current))
         {
@@ -359,6 +405,27 @@ public partial class MainWindow : Window
         foreach (var entry in _tabEntries)
         {
             entry.Update(_workspace.CanCloseTab(entry.Tab), _trails.GetValueOrDefault(entry.Tab)?.Icon);
+        }
+    }
+
+    // 보이는 탭과 끌기를 시작한 탭은 두고 그 밖의 오래된 뷰를 해제한다. 끌기를 시작한 뷰가 끌기·놓기 도중에 없어지면 안 된다.
+    // 뷰를 지우는 동안 메시지가 돌아 탭이 바뀌거나 보인 순서가 바뀔 수 있어, 해제할 때마다 지금 상태에서 다음 후보를 고른다.
+    private void TrimViews()
+    {
+        while (!_isClosed && _trimHolds == 0 && _hosts.Count > MaxViews
+            && _shown.Find(tab => tab != _workspace.ActiveGroup.ActiveTab && tab != _dragSource) is { } oldest)
+        {
+            ReleaseHost(oldest);
+        }
+    }
+
+    private void ReleaseHost(FolderTab tab)
+    {
+        _shown.Remove(tab);
+        if (_hosts.Remove(tab, out var host))
+        {
+            ViewArea.Children.Remove(host);
+            host.Dispose();
         }
     }
 
@@ -466,7 +533,7 @@ public partial class MainWindow : Window
         };
         host.ViewChanged += () =>
         {
-            if (_workspace.Contains(tab))
+            if (_hosts.GetValueOrDefault(tab) == host && _workspace.Contains(tab))
             {
                 _workspace.SetTabView(tab, host.View, host.Sort);
             }
