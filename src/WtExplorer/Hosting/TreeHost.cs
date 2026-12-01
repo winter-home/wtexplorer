@@ -1,8 +1,10 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using WtExplorer.Core;
 using WtExplorer.Interop;
 
 namespace WtExplorer.Hosting;
@@ -48,6 +50,25 @@ internal sealed class TreeHost : HwndHost
     private bool _isSelecting;
     private bool _awaitsPlace;
 
+    // 탭을 바꿔 온 뒤 그 탭의 첫 위치를 아직 받지 않았다. 사용자가 트리를 만져 자리 맞추기(_awaitsPlace)를 끝내도 남는다.
+    private bool _awaitsTabPlace;
+
+    // 탭마다 그 탭에서 받아들인 선택과 그것이 나타내는 폴더다. 탐색기는 탭마다 탐색 창을 따로 두어, 탭에 돌아오면 그 탭의 선택(고정 항목 등)이 그대로다.
+    // 이 트리는 탭들이 함께 쓰므로 적어 두었다가 돌아올 때 그 항목을 고른다. 적지 않으면 고정 항목을 골라 간 탭이 내 PC 아래의 같은 폴더로 간다. 탭이 없어지면 함께 놓인다.
+    // 펼침 상태는 탭들이 함께 쓴다. 탭마다 흉내 내려고 펼치면 「현재 폴더로 확장」을 끈 설정을 어기고 다른 탭에서 접은 것을 되돌린다.
+    private readonly ConditionalWeakTable<FolderTab, Mark> _marks = [];
+    private FolderTab? _shownTab;
+
+    // 사용자가 트리에서 고른 항목(Item)과 그 이동이 갈 곳(Target)이다. 그곳에 닿으면 그 탭의 것으로 적는다.
+    // 닿지 못하면(실패, 셸이 알리지 않는 권한 없는 폴더) 적지 않아 고르기 전의 것이 남는다. 적어 두면 돌아올 때 고정 항목 대신 내 PC 쪽을 고른다.
+    private Choice? _choice;
+
+    // 보이는 탭의 위치다. 이미 그곳을 가리키는 항목을 고르면 이동이 일어나지 않아 곧바로 적는다.
+    private byte[]? _shownPlace;
+
+    // 보이는 탭이 트리에 없는 위치(휴지통)에 있다. 트리가 그 뒤 스스로 고른 항목(갤러리)을 그 탭의 것으로 적는다.
+    private byte[]? _unplaced;
+
     // 사용자가 트리에서 고른 위치(누름, 키보드로 옮긴 선택)와 그 위치를 열 때 가는 폴더다. 폴더를 찾지 못했으면 null이다.
     public event Action<ShellLocation, byte[]?>? Chosen;
 
@@ -68,12 +89,17 @@ internal sealed class TreeHost : HwndHost
 
     // 보이는 탭이 바뀌었다. 선택이 그 탭의 폴더를 나타내게 한다. 위치를 아직 모르는 탭이면(place가 null) 지금의 선택을 받아들이기만 한다.
     // 사용자가 옮기고 아직 알려지지 않은 선택은 앞 탭에서 고른 것이라 버린다. 두면 그 알림이 새로 보이는 탭을 옮긴다.
-    public void Show(byte[]? place)
+    public void Show(FolderTab tab, byte[]? place)
     {
-        Settle(place, keepsUnnoticed: false);
+        _shownTab = tab;
+        _shownPlace = place;
+        _choice = null;
+        _unplaced = null;
+        Settle(place, keepsUnnoticed: false, Marked(place));
 
         // 위치를 아직 모르는 탭이면 첫 위치를 받을 때 한다.
         _awaitsPlace = place is null;
+        _awaitsTabPlace = place is null;
         if (place is not null)
         {
             Reshow(place);
@@ -83,7 +109,21 @@ internal sealed class TreeHost : HwndHost
     // 보이는 탭의 위치가 바뀌었다. 사용자가 옮기고 아직 알려지지 않은 선택이 있으면 그것을 둔다. 곧 그 선택으로 탭이 이동한다.
     public void Follow(byte[] place)
     {
-        Settle(place, keepsUnnoticed: true);
+        // 고른 이동이 그곳에 닿지 못했으면 고르기 전의 기억으로 돌아온다.
+        _shownPlace = place;
+        var isChoiceFailed = _choice is not null && !IsSame(_choice.Target, place);
+        if (_choice is not null && !isChoiceFailed)
+        {
+            Remember(_choice.Item, place);
+        }
+
+        _choice = null;
+
+        // 탭을 바꿔 온 뒤의 첫 위치는 탭을 바꿔 온 것으로 다룬다. 앞 탭의 선택이 같은 폴더를 나타내도(같은 고정 항목을 새 탭으로 엶) 그 탭의 선택은 아니다.
+        // 선택이 이 폴더를 나타내지 않을 때(새 탭으로 열지 못한 Ctrl+누름이 옮긴 선택 등)도 적어 둔 항목으로 돌아온다. 폴더를 고르면 그 탭의 고정 항목을 잃는다.
+        var reselects = _awaitsTabPlace || isChoiceFailed || !IsSame(_place, place);
+        Settle(place, keepsUnnoticed: true, reselects ? Marked(place) : null);
+        _awaitsTabPlace = false;
         if (_awaitsPlace)
         {
             _awaitsPlace = false;
@@ -102,6 +142,21 @@ internal sealed class TreeHost : HwndHost
         }
     }
 
+    // 보이는 탭에서 적어 둔 항목이다. 없거나 그 뒤 탭이 다른 곳으로 갔으면 폴더다.
+    private byte[]? Marked(byte[]? place) =>
+        place is not null && _shownTab is not null && _marks.TryGetValue(_shownTab, out var mark) && IsSame(mark.Place, place) ? mark.Item : place;
+
+    // 보이는 탭의 선택을 받아들였다. 고르라고 한 항목(item)을 그 탭이 그 폴더(place)에 있는 동안 돌아올 때 고를 항목으로 적는다.
+    // 펼치지 않아 대신 선택된 상위는 적지 않는다. 그것은 돌아올 때의 펼침과 설정으로 다시 정해진다.
+    // 새 탭으로 여는 누름이 받아들인 선택(Open)은 새 탭의 것이라 적지 않는다.
+    private void Remember(byte[]? item, byte[]? place)
+    {
+        if (_shownTab is not null && item is not null && place is not null)
+        {
+            _marks.AddOrUpdate(_shownTab, new Mark(item, place));
+        }
+    }
+
     private void Arm()
     {
         var now = Environment.TickCount64;
@@ -114,7 +169,9 @@ internal sealed class TreeHost : HwndHost
     // 트리에서 고른 이동이면 버릴 것이 없다. 그 이동을 시키는 호출 안에서 알려 오고, 고른 선택은 그 전에 받아들였다.
     public void Leave() => Settle(null, keepsUnnoticed: false);
 
-    private void Settle(byte[]? place, bool keepsUnnoticed)
+    // marked는 탭을 바꿔 올 때 그 탭을 나타낼 항목이다(적어 둔 항목, 아니면 폴더). 같은 폴더라도 선택이 그 항목이 아니면 다시 고른다.
+    // 적어 둔 항목이 없어졌으면(고정을 풂, 지워짐) 폴더를 고른다.
+    private void Settle(byte[]? place, bool keepsUnnoticed, byte[]? marked = null)
     {
         var selected = Selected();
         if (!IsSame(selected, _settled))
@@ -134,24 +191,50 @@ internal sealed class TreeHost : HwndHost
         }
 
         // 선택이 이미 그 폴더를 나타내면 둔다. 고정한 항목을 골라 간 폴더는 트리의 다른 자리(내 PC 아래)에도 있어, 옮기면 선택이 고른 항목을 떠난다.
-        // 트리에 나오지 않는 위치면 선택은 앞서의 자리에 남는다.
-        if (place is null || IsSame(_place, place))
+        if (place is null || IsSame(_place, place) && (marked is null || IsSame(marked, _settled)))
         {
             return;
         }
 
         // 넣기는 선택하는 호출 안에서도 온다. 그 호출이 오래 걸려도(느린 폴더) 뒤의 넣기를 기다리게, 선택한 뒤에 다시 연다.
+        // 「현재 폴더로 확장」을 끈 탐색기는 펼치지 않고, 보이는 가장 가까운 상위를 선택한다. 탐색기는 열린 창에서도 바뀐 설정을 따르므로 옮길 때마다 읽는다.
+        var expands = Native.ExplorerSetting("NavPaneExpandToCurrentFolder");
         Arm();
-        if (Select(place))
+        var chosen = marked is not null && Select(marked, expands, IsSame(marked, place)) ? marked
+            : !IsSame(marked, place) && Select(place, expands, acceptsRoot: true) ? place : null;
+        if (chosen is not null)
         {
             _settled = Selected();
             _place = place;
+            _unplaced = null;
+
+            // 적어 둔 항목을 고르지 못해 폴더를 골랐으면 기억은 그대로 둔다. 가려졌을 뿐일 수 있고(모든 폴더 표시에서 뿌리를 접음), 없어졌으면 돌아올 때마다 폴더로 물러난다.
+            if (marked is null || IsSame(chosen, marked))
+            {
+                Remember(chosen, place);
+            }
+
             Arm();
+            return;
         }
-        else
+
+        // 트리에 없는 위치(휴지통)다. 셸이 그 자리에서 고른 항목(갤러리)은 이 탭의 것으로 적는다. 트리가 뒤늦게 고르기도 한다(Notice).
+        // 고른 것 없이 앞 탭의 선택이 남았으면 지운다. 두면 다른 탭의 선택이 이 탭의 것으로 보이고, 돌아올 때마다 남는다.
+        _revealsUntil = 0;
+        _unplaced = place;
+        var remaining = Selected();
+        if (!IsSame(remaining, selected))
         {
-            _revealsUntil = 0;
+            Remember(remaining, place);
         }
+        else if (remaining is not null)
+        {
+            SetState(remaining, Native.NSTCIS_SELECTED, 0);
+            remaining = Selected();
+        }
+
+        _settled = remaining;
+        _place = place;
     }
 
     private void Reveal()
@@ -197,8 +280,19 @@ internal sealed class TreeHost : HwndHost
         }
     }
 
-    // 그 위치의 항목을 선택한다. 트리는 거기까지 펼치고 보이는 자리로 옮긴다.
-    private bool Select(byte[] idList)
+    // 그 위치의 항목을 선택한다. 펼치면(expands) 거기까지 펼치고, 아니면 보이는 가장 가까운 상위를 선택한다. 트리는 선택을 보이는 자리로 옮긴다.
+    // 보이는 상위가 없는 위치(휴지통)면 셸은 성공을 돌려주고 선택을 그대로 두거나 다른 항목(갤러리)을 고른다. 그것은 고르지 못한 것으로 본다.
+    // 적어 둔 항목(acceptsRoot가 거짓)을 고를 때는 뿌리(바탕 화면)를 상위로 치지 않는다. 뿌리는 모든 위치의 상위라, 뿌리가 보일 때(모든 폴더 표시) 없어진 고정 항목을 골라도 성공이 되어 폴더로 물러나지 않는다.
+    // 탭의 폴더는 뿌리를 접어 두었으면 뿌리가 보이는 가장 가까운 상위다.
+    private bool Select(byte[] idList, bool expands, bool acceptsRoot)
+    {
+        var state = expands ? Native.NSTCIS_SELECTED : Native.NSTCIS_SELECTEDNOEXPAND;
+        return SetState(idList, state, state)
+            && Selected() is { } selected
+            && (IsSame(selected, idList) || (acceptsRoot || selected.Length > sizeof(ushort)) && Native.ILIsParent(selected, idList, false));
+    }
+
+    private bool SetState(byte[] idList, uint mask, uint state)
     {
         var iid = typeof(IShellItem2).GUID;
         if (_tree is null || Native.SHCreateItemFromIDList(idList, ref iid, out var item) != 0 || item is null)
@@ -209,7 +303,7 @@ internal sealed class TreeHost : HwndHost
         _isSelecting = true;
         try
         {
-            return _tree.SetItemState(item, Native.NSTCIS_SELECTED, Native.NSTCIS_SELECTED) == 0;
+            return _tree.SetItemState(item, mask, state) == 0;
         }
         finally
         {
@@ -247,6 +341,10 @@ internal sealed class TreeHost : HwndHost
         }
     }
 
+    private sealed record Mark(byte[] Item, byte[] Place);
+
+    private sealed record Choice(byte[] Item, byte[]? Target);
+
     private static bool IsSame(byte[]? a, byte[]? b) => a is null || b is null ? a == b : Native.ILIsEqual(a, b);
 
     // 선택이 바뀌었다고 알려 왔거나 항목(clicked)이 눌렸다. 사용자가 트리를 만진 뒤 선택이 받아들인 것과 달라졌으면 사용자가 고른 것이다.
@@ -263,7 +361,15 @@ internal sealed class TreeHost : HwndHost
         if (!isTouched)
         {
             _settled = selected;
-            _place = null;
+            if (_unplaced is not null)
+            {
+                Remember(selected, _unplaced);
+            }
+            else
+            {
+                _place = null;
+            }
+
             return;
         }
 
@@ -271,6 +377,16 @@ internal sealed class TreeHost : HwndHost
         var target = ShellPath.Target(location);
         _settled = selected;
         _place = target;
+        _unplaced = null;
+        if (target is not null && IsSame(target, _shownPlace))
+        {
+            Remember(selected, target);
+        }
+        else
+        {
+            _choice = new Choice(selected, target);
+        }
+
         Chosen?.Invoke(location, target);
     }
 

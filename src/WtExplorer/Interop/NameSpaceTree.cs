@@ -79,6 +79,7 @@ internal static partial class Native
     public const uint NTSCS2_NOSINGLETONAUTOEXPAND = 0x00000010;
 
     public const uint NSTCIS_SELECTED = 0x0001;
+    public const uint NSTCIS_SELECTEDNOEXPAND = 0x0010;
 
     public const uint NSTCEHT_ONITEMBUTTON = 0x0010;
 
