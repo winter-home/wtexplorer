@@ -16,18 +16,8 @@ internal sealed class ExplorerHost : HwndHost
     private readonly Func<string> _initialPath;
     private readonly Sink _sink;
 
-    // 위치는 PIDL 바이트로 적는다. 경로 문자열이 없는 가상 폴더도 그대로 돌아갈 수 있다.
-    // 검색 폴더도 PIDL만 적힌다. 그것이 어느 검색인지는 _searches가 안다.
-    private readonly TravelHistory<byte[]> _history = new(Native.ILIsEqual);
-
-    // 이 탭에서 만든 검색 폴더다. 닿은 곳이 검색 결과인지와 어느 검색인지를 여기서 찾는다.
-    // 뒤로·앞으로나 주소 줄의 단계로 다시 닿을 수 있고, 탐색은 요청한 순서대로 끝난다는 보장이 없다.
-    // 셸의 비교로 찾는다. 뷰가 알리는 PIDL은 만든 것과 바이트가 다르다.
-    private readonly List<FolderSearch> _searches = [];
-
-    // 닿은 저장된 검색(.search-ms)의 결과 위치다. 그 아래도 이 탭이 만든 검색처럼 이름 바뀜을 파싱 경로로 따라간다(Follow).
-    // 닿을 때 적어 두어, 알림마다 위치의 상위를 거슬러 오르며 셸에 묻지 않는다.
-    private readonly List<byte[]> _savedSearches = [];
+    // 이력·검색 목록·아이콘은 탭의 것이다.
+    private readonly TabTrail _trail;
     private byte[]? _location;
     private byte[]? _pending;
 
@@ -55,9 +45,10 @@ internal sealed class ExplorerHost : HwndHost
 
     private readonly ViewTracker _tracker;
 
-    public ExplorerHost(Func<string> initialPath, bool dark, ViewKind view, SortOrder? sort)
+    public ExplorerHost(Func<string> initialPath, TabTrail trail, bool dark, ViewKind view, SortOrder? sort)
     {
         _initialPath = initialPath;
+        _trail = trail;
         _dark = dark;
         _tracker = new ViewTracker(view, sort);
         _sink = new Sink(this);
@@ -77,9 +68,14 @@ internal sealed class ExplorerHost : HwndHost
     // 검색 결과를 보는 중이면 그 검색어다. Steps와 같은 때에 바뀐다.
     public string? SearchQuery { get; private set; }
 
-    // 지금 위치의 아이콘과, 뿌리 쪽부터 그 위치까지의 단계다. 첫 탐색을 마치기 전에는 없다.
-    public ImageSource? Icon { get; private set; }
+    // 지금 위치의 아이콘이다. 탭의 것이라 뷰를 새로 만들어도 첫 탐색 전부터 앞 아이콘이 있다.
+    public ImageSource? Icon
+    {
+        get => _trail.Icon;
+        private set => _trail.Icon = value;
+    }
 
+    // 뿌리 쪽부터 지금 위치까지의 단계다. 첫 탐색을 마치기 전에는 없다.
     public IReadOnlyList<ShellLocation> Steps { get; private set; } = [];
 
     // 탭의 위치(검색 결과에서는 검색한 폴더)까지의 단계다.
@@ -110,9 +106,9 @@ internal sealed class ExplorerHost : HwndHost
     // 폴더 여럿을 고른 열기면 here가 이 탭이 갈 폴더다. 받은 쪽이 이 탭을 옮긴다(Navigate).
     public event Action<ShellLocation?, IReadOnlyList<ShellLocation>>? Opened;
 
-    public bool CanGoBack => _history.CanGoBack;
+    public bool CanGoBack => _trail.History.CanGoBack;
 
-    public bool CanGoForward => _history.CanGoForward;
+    public bool CanGoForward => _trail.History.CanGoForward;
 
     public bool CanGoUp { get; private set; }
 
@@ -218,7 +214,7 @@ internal sealed class ExplorerHost : HwndHost
             }
 
             // 같은 폴더의 같은 검색이면 새로 만든 것으로 바꾼다. 앞서 만든 것은 「오늘」 같은 상대 날짜가 그때의 시각으로 풀려 있다.
-            var named = _searches.Find(other => Native.ILIsEqual(other.Results, results));
+            var named = _trail.SearchAt(results);
             if (named is not null && !(named.Query == query && Native.ILIsEqual(named.Origin, origin)))
             {
                 continue;
@@ -226,17 +222,17 @@ internal sealed class ExplorerHost : HwndHost
 
             // 탐색이 Browse 안에서 끝날 수도 있어 먼저 적는다. 시작하지 못했으면 되돌린다. 남기면 다음 검색이 그 이름을 피해 번호를 받는다.
             var search = new FolderSearch(query, origin, results);
-            _searches.RemoveAll(other => other == named);
-            _searches.Add(search);
+            _trail.Searches.RemoveAll(other => other == named);
+            _trail.Searches.Add(search);
             if (Browse(results))
             {
                 return true;
             }
 
-            _searches.Remove(search);
+            _trail.Searches.Remove(search);
             if (named is not null)
             {
-                _searches.Add(named);
+                _trail.Searches.Add(named);
             }
 
             return false;
@@ -255,7 +251,7 @@ internal sealed class ExplorerHost : HwndHost
 
     private bool Travel(int step)
     {
-        if (!_history.TryTarget(step, out var location))
+        if (!_trail.History.TryTarget(step, out var location))
         {
             return false;
         }
@@ -265,44 +261,15 @@ internal sealed class ExplorerHost : HwndHost
             return true;
         }
 
-        _history.Abandon();
+        _trail.History.Abandon();
         return false;
     }
 
     // 폴더 from의 이름이 to로 바뀌었거나(to가 null이면) 지워졌다. 보던 곳이 그 폴더나 그 아래이면 새 위치로 가고,
-    // 지워졌으면 탐색기처럼 남아 있는 가장 가까운 상위로 간다. 이름이 바뀌면 지나온 위치도 고쳐 적어 뒤로·앞으로 그곳에 갈 수 있게 한다.
+    // 지워졌으면 탐색기처럼 남아 있는 가장 가까운 상위로 간다. 지나온 위치는 이력이 고쳐 적는다(TabTrail.Follow).
     public void Follow(byte[] from, byte[]? to)
     {
-        // 검색 결과에서 연 폴더는 PIDL로는 그 폴더의 아래로 보이지 않고, 셸도 검색 폴더 쪽으로는 알리지 않는다. 탭의 경로는 파싱 경로로 따라가므로(창의 FollowPaths)
-        // 검색 결과 아래의 위치는 뷰도 파싱 경로로 판정한다. 라이브러리 등은 셸이 그 이름 공간으로도 알려 PIDL로 따라가며 그 이름 공간에 남는다(탐색기와 같다).
-        // 파싱 경로로 먼저 옮기면 그 알림을 놓쳐 실제 폴더 쪽 이름 공간으로 바뀐다.
-        var searches = _searches.Select(search => search.Results).Concat(_savedSearches).ToList();
-        var fromPath = searches.Count > 0 ? ShellPath.FileSystemPathOf(from) : null;
-        var toPath = fromPath is null || to is null ? null : ShellPath.FileSystemPathOf(to);
-        string? SearchedPath(byte[] location) =>
-            fromPath is not null && searches.Exists(results => ShellPath.Below(results, location) is not null) ? ShellPath.FileSystemPathOf(location) : null;
-        bool IsBelow(byte[] location) => ShellPath.Below(from, location) is not null || SearchedPath(location) is { } path && TabPath.IsAtOrBelow(path, fromPath!);
-        byte[]? Moved(byte[] location) =>
-            to is null ? null
-            : ShellPath.Below(from, location) is { } below ? ShellPath.Join(to, below)
-            : toPath is not null && SearchedPath(location) is { } path ? ShellPath.Moved(location, path, fromPath!, to, toPath)
-            : null;
-
-        // 검색 폴더는 만들 때의 폴더가 범위로 박혀 있어 고쳐 적지 못한다. 그 검색은 버리고, 그 결과를 가리키던 곳은 검색한 폴더로 본다.
-        var stale = _searches.FindAll(search => IsBelow(search.Origin));
-        _searches.RemoveAll(stale.Contains);
-        byte[] Unsearched(byte[] location) => stale.Find(search => Native.ILIsEqual(search.Results, location))?.Origin ?? location;
-
-        _history.Rewrite(entry => Unsearched(entry) is var place && Moved(place) is { } moved ? moved : place);
-
-        // 저장된 검색 파일이 든 폴더의 이름이 바뀌면 고쳐 적은 이력이 새 이름 아래를 가리키므로, 그 아래를 알아보도록 결과 위치도 고친다.
-        for (var at = 0; at < _savedSearches.Count; at++)
-        {
-            if (to is not null && ShellPath.Below(from, _savedSearches[at]) is { } below)
-            {
-                _savedSearches[at] = ShellPath.Join(to, below);
-            }
-        }
+        var move = _trail.Follow(from, to);
 
         // 열지 못한 탭(다시 푸는 중 포함)은 뷰가 닿은 곳이 없다. 창이 탭의 경로를 먼저 고쳤으면 그 경로로 다시 연다.
         // 다시 연 탐색이 가는 중이거나 끝났는데 그 알림이 아직 처리되지 않았으면 보던 탭처럼 따라간다.
@@ -323,10 +290,10 @@ internal sealed class ExplorerHost : HwndHost
             return;
         }
 
-        var place = Unsearched(current);
+        var place = move.Unsearched(current);
         if (to is not null)
         {
-            if (Moved(place) is not { } destination)
+            if (move.Moved(place) is not { } destination)
             {
                 return;
             }
@@ -345,7 +312,7 @@ internal sealed class ExplorerHost : HwndHost
 
             Browse(destination);
         }
-        else if (IsBelow(place) && ShellPath.Remaining(from) is { } remaining)
+        else if (move.IsBelow(place) && ShellPath.Remaining(from) is { } remaining)
         {
             Browse(remaining);
         }
@@ -526,6 +493,9 @@ internal sealed class ExplorerHost : HwndHost
             Marshal.ReleaseComObject(_browser);
             _browser = null;
         }
+
+        // 마지막 알림이 지난 뒤에 정리한다.
+        _trail.Detach();
 
         Native.DestroyWindow(hwnd.Handle);
     }
@@ -717,9 +687,6 @@ internal sealed class ExplorerHost : HwndHost
             : ((kinds & Native.SFGAO_DROPTARGET) != 0 ? ViewActions.Paste : 0) | ((kinds & Native.SFGAO_STREAM) == 0 ? ViewActions.Create : 0);
     }
 
-    // 폴더(Origin)와 그 아래에서 글자(Query)로 찾은 검색이다. Results는 그 결과를 보이는 검색 폴더다.
-    private sealed record FolderSearch(string Query, byte[] Origin, byte[] Results);
-
     private sealed class Sink(ExplorerHost owner) : IExplorerBrowserEvents, IShellServiceProvider, ICommDlgBrowser, ICommDlgBrowser2
     {
         public int QueryService(ref Guid service, ref Guid iid, out IntPtr result)
@@ -833,18 +800,13 @@ internal sealed class ExplorerHost : HwndHost
 
             var location = new byte[Native.ILGetSize(pidlFolder)];
             Marshal.Copy(pidlFolder, location, 0, location.Length);
-            owner._history.Arrive(location);
+            var search = owner._trail.Arrive(location, owner._pending);
             owner._location = location;
             owner._pending = null;
             owner._placeActions = PlaceActions(location);
             owner.CanSort = !ShellPath.SortsItself(location);
             owner.QueueStatus();
-            var search = owner._searches.Find(search => Native.ILIsEqual(search.Results, location));
             owner._search = search;
-            if (search is null && ShellPath.IsSavedSearch(location) && !owner._savedSearches.Exists(saved => Native.ILIsEqual(saved, location)))
-            {
-                owner._savedSearches.Add(location);
-            }
 
             // 바탕 화면(이름 공간의 뿌리)의 PIDL은 끝 표시뿐이다.
             owner.CanGoUp = location.Length > sizeof(ushort);
@@ -885,7 +847,7 @@ internal sealed class ExplorerHost : HwndHost
 
         private int NavigationFailed()
         {
-            owner._history.Abandon();
+            owner._trail.History.Abandon();
             owner._pending = null;
 
             // 뷰를 만든 뒤에 실패했으면 연결이 보이지 않는 뷰에 가 있다. 브라우저가 보이는 뷰에 다시 잇는다.

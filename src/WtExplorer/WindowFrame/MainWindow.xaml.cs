@@ -21,6 +21,9 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<GroupEntry> _groupEntries = [];
     private readonly ObservableCollection<TabEntry> _tabEntries = [];
     private readonly Dictionary<FolderTab, ExplorerHost> _hosts = [];
+
+    // 탭의 이력·검색·아이콘이다. 탭을 닫으면 지운다.
+    private readonly Dictionary<FolderTab, TabTrail> _trails = [];
     private ShellChanges? _shellChanges;
     private readonly Queue<(byte[] From, byte[]? To)> _shellChangeQueue = [];
     private readonly FrameInput _pathInput;
@@ -284,11 +287,19 @@ public partial class MainWindow : Window
 
         // 그룹 간 이동은 닫기가 아니므로, 뷰를 해제할지는 작업 공간의 전체 탭과 비교해 정한다.
         var open = _workspace.Groups.SelectMany(group => group.Tabs).ToHashSet();
+
+        // 뷰가 없는 탭도 닫으면 지운다. 뷰를 지우는 동안 메시지가 돌아 새 탭이 열릴 수 있어 지울 탭을 먼저 정한다.
+        var closed = _trails.Keys.Where(tab => !open.Contains(tab)).ToList();
         foreach (var (tab, host) in _hosts.Where(pair => !open.Contains(pair.Key)).ToList())
         {
             _hosts.Remove(tab);
             ViewArea.Children.Remove(host);
             host.Dispose();
+        }
+
+        foreach (var tab in closed)
+        {
+            _trails.Remove(tab);
         }
 
         // 뷰는 탭을 처음 열 때만 만든다. 그룹·탭이 많아도 열지 않은 탭은 자원을 쓰지 않는다.
@@ -334,13 +345,19 @@ public partial class MainWindow : Window
     {
         foreach (var entry in _tabEntries)
         {
-            entry.Update(_workspace.CanCloseTab(entry.Tab), _hosts.GetValueOrDefault(entry.Tab)?.Icon);
+            entry.Update(_workspace.CanCloseTab(entry.Tab), _trails.GetValueOrDefault(entry.Tab)?.Icon);
         }
     }
 
     private ExplorerHost CreateHost(FolderTab tab)
     {
-        var host = new ExplorerHost(() => tab.Path, _dark, tab.View, tab.Sort);
+        if (!_trails.TryGetValue(tab, out var trail))
+        {
+            trail = new TabTrail();
+            _trails.Add(tab, trail);
+        }
+
+        var host = new ExplorerHost(() => tab.Path, trail, _dark, tab.View, tab.Sort);
         host.Navigated += (path, title) =>
         {
             // 알림이 메시지 처리로 넘어오는 사이에 탭이 닫혔을 수 있다.

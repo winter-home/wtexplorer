@@ -13,6 +13,8 @@ public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
 
     public bool CanGoForward => _at < _entries.Count - 1;
 
+    public bool Exists(Predicate<T> match) => _entries.Exists(match);
+
     // 뒤로(-1)·앞으로(+1) 갈 위치를 준다. 다음에 닿은 곳이 그 위치이면 이력의 자리만 옮긴다.
     // 앞선 이동이 끝나지 않았으면 주지 않는다. 겹쳐 받으면 둘 다 지금 자리에서 세어 같은 곳을 가리키고, 어느 쪽이 닿거나 실패했는지 가릴 수 없다.
     public bool TryTarget(int step, [MaybeNullWhen(false)] out T location)
@@ -64,20 +66,26 @@ public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
         _target = target;
     }
 
-    public void Arrive(T location)
+    // 새 이동으로 적었으면 참이다(뒤로·앞으로나 같은 곳에 다시 닿은 것은 아님).
+    public bool Arrive(T location)
     {
         var target = _target;
         _target = null;
         if (target is { } to && isSame(_entries[to], location))
         {
             _at = to;
+            return false;
         }
-        else if (_at < 0 || !isSame(_entries[_at], location))
+
+        if (_at >= 0 && isSame(_entries[_at], location))
         {
-            // 가려던 곳이 아니면 새 이동이다. 지금 자리에서 앞으로 갈 곳은 없어진다. 같은 곳에 다시 닿은 것은 적지 않는다.
-            _entries.RemoveRange(_at + 1, _entries.Count - _at - 1);
-            _entries.Add(location);
-            _at = _entries.Count - 1;
+            return false;
         }
+
+        // 가려던 곳이 아니면 새 이동이다. 지금 자리에서 앞으로 갈 곳은 없어진다. 같은 곳에 다시 닿은 것은 적지 않는다.
+        _entries.RemoveRange(_at + 1, _entries.Count - _at - 1);
+        _entries.Add(location);
+        _at = _entries.Count - 1;
+        return true;
     }
 }

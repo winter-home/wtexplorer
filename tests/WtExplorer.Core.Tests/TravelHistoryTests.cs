@@ -17,10 +17,10 @@ public class TravelHistoryTests
         Assert.True(history.CanGoForward);
 
         // 같은 곳에 다시 닿은 것(같은 주소를 다시 입력)은 이력을 바꾸지 않는다.
-        history.Arrive("B");
+        Assert.False(history.Arrive("B"));
         Assert.True(history.CanGoForward);
 
-        history.Arrive("D");
+        Assert.True(history.Arrive("D"));
         Assert.False(history.CanGoForward);
         Travel(history, -1, "B");
 
@@ -55,6 +55,6 @@ public class TravelHistoryTests
     {
         Assert.True(history.TryTarget(step, out var location));
         Assert.Equal(expected, location);
-        history.Arrive(location);
+        Assert.False(history.Arrive(location));
     }
 }
