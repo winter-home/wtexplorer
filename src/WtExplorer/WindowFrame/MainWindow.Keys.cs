@@ -218,6 +218,9 @@ public partial class MainWindow
         {
             _wasTreeFocused = ((IKeyboardInputSink)Tree).HasFocusWithin();
             _pressedHost = null;
+
+            // 하위 폴더를 기다리던 화살표는 메뉴를 열지 않는다. 입력 없이 돌아와도 돌아온 뒤의 키를 늦게 열린 메뉴가 가로챈다.
+            _menuTurn++;
         }
         else if (msg == Native.WM_SETFOCUS && !_isFocusFixPending)
         {
@@ -285,6 +288,13 @@ public partial class MainWindow
         {
             _reclaim = null;
             WatchDragSource(msg);
+
+            // 하위 폴더를 기다리던 화살표는 메뉴를 열지 않는다. 늦게 열린 메뉴가 그 뒤의 키(Esc, 단축키)나 다른 곳을 누른 뒤의 입력을 가로챈다.
+            // 누르고 있는 키의 되풀이는 새 입력이 아니다.
+            if (!(msg.message is Native.WM_KEYDOWN or Native.WM_SYSKEYDOWN && ((long)msg.lParam & Native.KF_PREVIOUSLY_DOWN) != 0))
+            {
+                _menuTurn++;
+            }
         }
     }
 

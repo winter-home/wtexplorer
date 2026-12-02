@@ -11,7 +11,8 @@ internal static class ShellIcons
     // 아직 열지 않은 탭과 열지 못한 탭에 쓴다. 폴더의 실제 아이콘을 구하려면 그 위치를 읽어야 해서, 끊긴 네트워크 경로의 탭 하나가 탭 줄을 멈출 수 있다.
     public static ImageSource? Folder { get; } = LoadFolder();
 
-    // 닿는 것을 아는 위치(탐색을 마친 위치와 그 조상, 방금 열거한 폴더)에만 쓴다.
+    // 탐색을 마친 위치와 그 조상, 단계 메뉴의 항목에 쓴다. 메뉴의 하위 폴더에는 닿지 않는 위치(내 PC 아래의 끊긴 네트워크 드라이브,
+    // 홈에 고정한 오프라인 네트워크 폴더)도 있어, 그 아이콘을 구하는 동안 창이 멈출 수 있다.
     public static ImageSource? Of(byte[] pidl)
     {
         var info = new Native.SHFILEINFO();

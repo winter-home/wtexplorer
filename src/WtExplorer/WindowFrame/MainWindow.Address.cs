@@ -15,6 +15,8 @@ public partial class MainWindow
 
     private void ShowAddress()
     {
+        // 하위 폴더를 기다리던 화살표는 메뉴를 열지 않는다. 뿌리의 화살표는 단계 밖에 있어 탭을 바꾼 뒤에도 그 자리에 보인다.
+        _menuTurn++;
         var host = ActiveHost;
 
         // 탐색을 마치지 못한 탭은 지나온 단계를 알 수 없다. 탭의 경로를 글자로만 보인다.
@@ -34,29 +36,99 @@ public partial class MainWindow
 
     private IEnumerable<ShellLocation> HiddenCrumbs => CrumbList.Items.OfType<ShellLocation>().Take(CrumbPanel.GetHiddenCount(CrumbList));
 
-    private void OnCrumbOverflowClick(object sender, RoutedEventArgs e) => OpenLocationMenu(sender, [.. HiddenCrumbs.Reverse()]);
-
-    private void OnCrumbArrowClick(object sender, RoutedEventArgs e)
+    private void OnCrumbOverflowClick(object sender, RoutedEventArgs e)
     {
-        var parent = ((FrameworkElement)sender).DataContext switch
-        {
-            ShellLocation crumb => crumb.IdList,
-
-            // 접힌 단계를 여는 항목 뒤의 화살표는 접힌 마지막 단계의 것이다.
-            // 접힌 단계가 없으면 이 화살표는 가려져 있지만 UI 자동화로는 눌린다. 그때 첫 단계의 앞은 뿌리다.
-            CrumbOverflow => HiddenCrumbs.LastOrDefault()?.IdList ?? ShellPath.Root,
-            _ => ShellPath.Root,
-        };
-        OpenLocationMenu(sender, ShellPath.Children(parent));
+        _menuTurn++;
+        OpenLocationMenu(sender, [.. HiddenCrumbs.Reverse()]);
     }
 
-    private void OpenLocationMenu(object button, IReadOnlyList<ShellLocation> locations)
+    // 단계의 메뉴를 열려고 누르거나, 단계를 다시 그리거나, 키나 마우스 단추를 누르거나, 창이 비활성이 될 때마다 바뀐다. 하위 폴더를 기다리는 사이 바뀌면 앞의 화살표는 메뉴를 열지 않는다.
+    private int _menuTurn;
+
+    // 접힌 단계를 여는 항목 뒤의 화살표는 접힌 마지막 단계의 것이다.
+    // 접힌 단계가 없으면 이 화살표는 가려져 있지만 UI 자동화로는 눌린다. 그때 첫 단계의 앞은 뿌리다.
+    private byte[] ArrowParent(FrameworkElement button) => button.DataContext switch
+    {
+        ShellLocation crumb => crumb.IdList,
+        CrumbOverflow => HiddenCrumbs.LastOrDefault()?.IdList ?? ShellPath.Root,
+        _ => ShellPath.Root,
+    };
+
+    // 하위 폴더는 셸 스레드에서 읽는다. 대개 곧 끝나므로 잠깐 기다렸다가 메뉴를 열어, 「불러오는 중」이 잠깐 보였다 바뀌지 않게 한다.
+    // 그보다 오래 걸리면(검색 결과, 응답이 느린 위치) 메뉴를 먼저 열고 읽은 뒤 채운다. 메뉴를 닫으면 기다리기를 그만둔다.
+    private async void OnCrumbArrowClick(object sender, RoutedEventArgs e)
+    {
+        var button = (FrameworkElement)sender;
+        var parent = ArrowParent(button);
+        var turn = ++_menuTurn;
+        ContextMenu? menu = null;
+        var closed = new TaskCompletionSource();
+
+        // 다시 읽어도 기다리는 시각은 누른 때부터 센다.
+        var shown = Task.Delay(TimeSpan.FromMilliseconds(150));
+        while (true)
+        {
+            IReadOnlyList<ShellLocation>? locations;
+            using (var wait = ShellPath.WaitChildren(parent))
+            {
+                if (menu is null)
+                {
+                    await Task.WhenAny(wait.Task, shown);
+
+                    // 창이 좁아지면 누른 단계가 접혔거나 「…」 뒤의 화살표가 다른 단계의 것이 됐을 수 있다.
+                    // 접힌 단계는 크기 0의 자리에 잘려 놓일 뿐이라 IsVisible과 ActualWidth로는 알 수 없다.
+                    if (_isClosed || turn != _menuTurn || !button.IsVisible
+                        || button.DataContext is ShellLocation crumb && HiddenCrumbs.Contains(crumb)
+                        || !ArrowParent(button).AsSpan().SequenceEqual(parent))
+                    {
+                        return;
+                    }
+
+                    if (!wait.Task.IsCompleted)
+                    {
+                        menu = OpenLocationMenu(button, null);
+                        menu.Closed += (_, _) => closed.TrySetResult();
+                    }
+                }
+
+                if (await Task.WhenAny(wait.Task, closed.Task) == closed.Task)
+                {
+                    return;
+                }
+
+                locations = wait.Task.Result;
+            }
+
+            if (locations is null)
+            {
+                continue;
+            }
+
+            if (menu is null)
+            {
+                OpenLocationMenu(button, locations);
+            }
+            else
+            {
+                menu.ItemsSource = MenuItems(locations);
+            }
+
+            return;
+        }
+    }
+
+    // locations가 null이면 아직 읽는 중이다.
+    private ContextMenu OpenLocationMenu(object button, IReadOnlyList<ShellLocation>? locations)
     {
         var menu = (ContextMenu)FindResource("LocationMenu");
         menu.PlacementTarget = (UIElement)button;
-        menu.ItemsSource = locations.Count > 0 ? locations : (object[])[new MenuItem { Header = "하위 폴더 없음", IsEnabled = false }];
+        menu.ItemsSource = MenuItems(locations);
         menu.IsOpen = true;
+        return menu;
     }
+
+    private static System.Collections.IEnumerable MenuItems(IReadOnlyList<ShellLocation>? locations) =>
+        locations is { Count: > 0 } ? locations : (object[])[new MenuItem { Header = locations is null ? "불러오는 중…" : "하위 폴더 없음", IsEnabled = false }];
 
     private void OnLocationMenuClick(object sender, RoutedEventArgs e)
     {

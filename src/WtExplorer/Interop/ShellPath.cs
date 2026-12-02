@@ -44,11 +44,20 @@ internal static class ShellPath
     // 위치 바로 아래의 폴더(압축 파일 포함)를 셸이 놓는 순서로 준다. 읽을 수 없는 위치는 폴더가 없는 것으로 준다.
     // 탐색기의 주소 줄 목록처럼 숨긴 항목은 보기 설정과 상관없이 뺀다. named이면 빼지 않는다.
     // complete이면 끝까지 읽은 목록만 준다. 저장된 글자를 따라갈 때 중간에 끊긴 목록에서는 같은 이름의 형제 하나만 보고 그것을 고를 수 있다.
-    public static IReadOnlyList<ShellLocation> Children(byte[] idList, bool named = false, bool complete = false)
+    private static IReadOnlyList<ShellLocation> Children(byte[] idList, bool named = false, bool complete = false) =>
+        Read(idList, named, complete, stop: null)!;
+
+    // stop이 참이 되면 null을 준다. 셸에 묻는 사이에만 본다. 항목 하나를 기다리는 동안과 정렬하는 동안에는 멈추지 못한다.
+    private static IReadOnlyList<ShellLocation>? Read(byte[] idList, bool named, bool complete, Func<bool>? stop)
     {
         if (FolderOf(idList) is not { } folder)
         {
             return [];
+        }
+
+        if (stop?.Invoke() == true)
+        {
+            return null;
         }
 
         // 소유 창을 주지 않는다. 주면 셸이 암호나 디스크를 묻는 창을 띄울 수 있다.
@@ -62,6 +71,11 @@ internal static class ShellPath
         int next;
         try
         {
+            if (stop?.Invoke() == true)
+            {
+                return null;
+            }
+
             while ((next = items.Next(1, out var child, out _)) == 0)
             {
                 try
@@ -73,6 +87,11 @@ internal static class ShellPath
                 finally
                 {
                     Marshal.FreeCoTaskMem(child);
+                }
+
+                if (stop?.Invoke() == true)
+                {
+                    return null;
                 }
             }
         }
@@ -87,6 +106,11 @@ internal static class ShellPath
             return [];
         }
 
+        if (stop?.Invoke() == true)
+        {
+            return null;
+        }
+
         // 비교 결과는 아래 16비트에 부호 있는 수로 온다. 실패한 비교를 순서로 읽으면 두 항목이 서로의 뒤가 되어 정렬이 예외를 낼 수 있다.
         children.Sort((a, b) => folder.CompareIDs(IntPtr.Zero, a, b) is var result and >= 0 ? (short)result : 0);
 
@@ -94,10 +118,84 @@ internal static class ShellPath
         var locations = new List<ShellLocation>(children.Count);
         foreach (var child in children)
         {
+            if (stop?.Invoke() == true)
+            {
+                return null;
+            }
+
             locations.Add(Location([.. parent, .. child]));
         }
 
         return locations;
+    }
+
+    // 구분 화살표의 메뉴에 넣을 하위 폴더를 UI 스레드 밖에서 읽는다. 검색 결과의 하위를 읽는 일은 범위 전체를 검색하는 일이라,
+    // 큰 범위에서는 수십 초가 걸리고 그동안 창이 멈추면 윈도우가 응답 없는 앱으로 닫는다.
+    // 같은 위치를 읽는 중이면 그것을 함께 기다린다. 결과 없는 큰 검색은 항목 하나를 기다리는 동안 멈출 수 없어, 닫았다 다시 열 때마다 읽으면 범위 전체를 훑는 스레드가 쌓인다.
+    // 다 기다렸으면 돌려준 것을 놓는다. 기다리는 쪽이 없으면 읽기는 다음 확인에서 멈추고 null을 준다. 그 순간 함께 기다리게 된 쪽도 null을 받으니 다시 부른다.
+    public static ChildrenWait WaitChildren(byte[] idList)
+    {
+        var key = Convert.ToBase64String(idList);
+        lock (ReadingChildren)
+        {
+            // 끝났는데 아직 지워지지 않은 읽기는 쓰지 않는다. 멈춰 null을 준 읽기일 수 있다.
+            if (ReadingChildren.TryGetValue(key, out var reading) && !reading.Task.IsCompleted)
+            {
+                reading.Waiting++;
+            }
+            else
+            {
+                reading = new ChildrenReading(idList);
+                ReadingChildren[key] = reading;
+                reading.Task.ContinueWith(
+                    done =>
+                    {
+                        lock (ReadingChildren)
+                        {
+                            if (ReadingChildren.TryGetValue(key, out var current) && current.Task == done)
+                            {
+                                ReadingChildren.Remove(key);
+                            }
+                        }
+                    },
+                    TaskScheduler.Default);
+            }
+
+            return new ChildrenWait(reading.Task, () =>
+            {
+                lock (ReadingChildren)
+                {
+                    reading.Waiting--;
+                }
+            });
+        }
+    }
+
+    // 끝나면 지운다. 끝난 목록(하위 폴더가 수만 개일 수 있음)을 붙들지 않는다.
+    private static readonly Dictionary<string, ChildrenReading> ReadingChildren = new(StringComparer.Ordinal);
+
+    private sealed class ChildrenReading
+    {
+        public ChildrenReading(byte[] idList)
+        {
+            // 읽기를 시작하기 전에 센다. 셸 스레드가 먼저 확인하면 아무도 기다리지 않는 것으로 보고 멈춘다.
+            Waiting = 1;
+            Task = OnShellThread<IReadOnlyList<ShellLocation>?>(() => Read(idList, named: false, complete: false, () => Waiting == 0), []);
+        }
+
+        public Task<IReadOnlyList<ShellLocation>?> Task { get; }
+
+        // ReadingChildren을 잠그고 바꾼다. 셸 스레드는 잠그지 않고 읽기만 한다.
+        public volatile int Waiting;
+    }
+
+    public sealed class ChildrenWait(Task<IReadOnlyList<ShellLocation>?> task, Action release) : IDisposable
+    {
+        private Action? _release = release;
+
+        public Task<IReadOnlyList<ShellLocation>?> Task { get; } = task;
+
+        public void Dispose() => Interlocked.Exchange(ref _release, null)?.Invoke();
     }
 
     // 홈과 갤러리는 뷰가 항목의 순서를 정한다. 탐색기도 두 곳에서 정렬을 끈다.
