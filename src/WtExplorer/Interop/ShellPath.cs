@@ -110,19 +110,25 @@ internal static class ShellPath
         Native.NameOf(idList, Native.SIGDN_DESKTOPABSOLUTEPARSING)?.EndsWith(".library-ms", StringComparison.OrdinalIgnoreCase) == true
         && Native.HasLibrarySaveFolder(idList);
 
-    // 파일 시스템 밖의 위치를 주소 칸에 보이는 글자다. Find가 뿌리부터 이름으로 따라갈 수 있는 꼴이어야 한다. 단계에는 뿌리가 없다.
+    // 파일 시스템 밖의 위치를 주소 칸에 보이는 글자다. FindAsync가 뿌리부터 이름으로 따라갈 수 있는 꼴이어야 한다. 단계에는 뿌리가 없다.
     public static string DisplayPath(IReadOnlyList<ShellLocation> steps) => string.Join('\\', steps.Select(step => step.Name));
 
     // 넣은 글자로 찾은 폴더다. 글자가 파일이면 그 파일이 든 폴더이고 IsFile이다. 파일을 어떻게 다룰지는 부른 쪽이 정한다.
     public sealed record Found(ShellLocation Folder, bool IsFile);
 
-    public static Found? Find(string typed) => TypedPath.Clean(typed) is { } text ? FindClean(text) : null;
+    // 주소 칸에 넣은 글자를 UI 스레드 밖에서 다듬어 찾는다. 다듬기도 네트워크 경로에 물을 수 있다(「~」가 든 짧은 이름을 긴 이름으로 풂).
+    // 없는 네트워크 경로는 서버를 찾느라 푸는 데 몇 초에서 수십 초가 걸린다.
+    public static Task<Found?> FindAsync(string typed) =>
+        Shared(Finding, $"+{typed}", () => OnShellThread(() => TypedPath.Clean(typed) is { } text ? FindClean(text) : null, null));
 
-    // 실행 인자처럼 실행한 쪽에서 이미 다듬은 글자(환경 변수를 푼 완전한 경로)를 UI 스레드 밖에서 찾는다.
-    // 다시 다듬지 않는다. 받는 프로세스의 환경 변수로 한 번 더 풀면 「%」가 든 실제 이름이 바뀐다.
-    // 없는 네트워크 경로는 푸는 데 수십 초가 걸린다.
-    // 끊긴 드라이브·공유의 뿌리는 셸이 폴더로 풀어도 열 수 없어 없는 것으로 본다(탭을 열 때와 같다).
-    public static Task<Found?> FindAsync(string text) => OnShellThread(() => IsUnreachableRoot(text) ? null : FindClean(text), null);
+    // 새 탭으로 열 글자(실행 인자, 다른 실행이 넘긴 경로)를 찾는다. 끊긴 드라이브·공유의 뿌리는 셸이 폴더로 풀어도 열 수 없어 없는 것으로 본다(탭을 열 때와 같다).
+    // 이미 있는 탭을 옮기는 주소 칸은 그 뿌리로도 가게 두고 그 처리는 뷰(셸)에 맡긴다.
+    // 다시 다듬지 않는다. 실행한 쪽에서 환경 변수를 이미 풀었고, 받는 프로세스의 환경 변수로 한 번 더 풀면 「%」가 든 실제 이름이 바뀐다.
+    public static Task<Found?> FindNewTabAsync(string text) =>
+        Shared(Finding, $"*{text}", () => OnShellThread(() => IsUnreachableRoot(text) ? null : FindClean(text), null));
+
+    // 주소를 거듭 넣거나 다른 실행이 같은 경로를 거듭 넘겨도 응답 없는 위치의 조회 스레드가 쌓이지 않게 함께 쓴다.
+    private static readonly Dictionary<string, Task<Found?>> Finding = new(StringComparer.Ordinal);
 
     private static Found? FindClean(string text)
     {
@@ -352,7 +358,7 @@ internal static class ShellPath
         {
             var found = Parse(name, out var isFolder, out var parseError);
 
-            // 표시 이름을 이은 글자(PathOf)는 이름으로 따라간다. 저장된 글자라 넣은 글자처럼 다듬지 않는다(Find의 환경 변수 풀기).
+            // 표시 이름을 이은 글자(PathOf)는 이름으로 따라간다. 저장된 글자라 넣은 글자처럼 다듬지 않는다(FindAsync의 환경 변수 풀기).
             // 따라가지 못하면 셸의 실패 코드가 아니라 「없음」으로 알린다. 셸은 이 글자를 늘 풀지 못한다.
             // FolderLookup은 완전한 경로만 상위로 올라가므로 이 글자는 한 번만 따라간다.
             if (found is null && TabPath.IsDisplayPath(name))

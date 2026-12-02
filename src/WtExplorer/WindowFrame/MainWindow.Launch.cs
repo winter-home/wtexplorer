@@ -28,7 +28,7 @@ public partial class MainWindow
         var folders = new List<(string Name, string? Path)>();
         foreach (var path in paths)
         {
-            if (await ShellPath.FindAsync(path) is { } found)
+            if (await ShellPath.FindNewTabAsync(path) is { } found)
             {
                 folders.Add((found.Folder.Name, ShellPath.TabPathOf(found.Folder)));
             }

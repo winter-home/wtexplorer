@@ -25,9 +25,11 @@ internal sealed class FrameInput
             if (!IsEditing)
             {
                 IsEditing = true;
+                Edit++;
                 _began?.Invoke();
             }
         };
+        box.TextChanged += (_, _) => Edit++;
         box.LostKeyboardFocus += (_, e) =>
         {
             // 창이 비활성이 된 것(다른 앱으로 감)은 입력을 끝낸 것이 아니다.
@@ -39,6 +41,9 @@ internal sealed class FrameInput
     }
 
     public bool IsEditing { get; private set; }
+
+    // 입력을 시작하거나 글자가 바뀔 때마다 바뀐다. 찾기를 기다리던 제출이 지금 칸의 입력과 같은지 가린다. 끝난 뒤 다시 시작했거나 Enter 없이 고쳤으면 IsEditing만으로는 알 수 없다.
+    public int Edit { get; private set; }
 
     // 칸 자신의 편집 메뉴(붙여넣기 등)가 포커스를 가져간 것인지다. 그것은 입력을 끝낸 것이 아니다.
     public static bool IsOwnMenu(object box, KeyboardFocusChangedEventArgs e) => e.NewFocus is ContextMenu menu && menu.PlacementTarget == box;

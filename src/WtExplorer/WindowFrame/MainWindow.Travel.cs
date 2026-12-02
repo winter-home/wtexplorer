@@ -32,6 +32,7 @@ public partial class MainWindow
     // 그때 포커스만 옮기면 고치던 경로나 그룹 이름, 뷰 안에서 고치던 파일 이름이 이동 없이 끝난다.
     private bool Travel(Func<ExplorerHost, bool> go)
     {
+        _travelTurn++;
         if (ActiveHost is not { } host || !go(host))
         {
             return false;
@@ -66,6 +67,29 @@ public partial class MainWindow
         {
             ConfirmDialog.Tell(this, title, failure);
         }
+    }
+
+    // 틀에서 이동을 시도할 때마다(가지 못해도) 바뀐다. 이동은 성공한 뒤에야 입력을 끝내는데, 셸이 이동을 시작하며 메시지를 돌리는 사이 끝난 찾기가 그 이동에 끼어들지 않게 한다.
+    private int _travelTurn;
+
+    // 넣은 글자를 셸 스레드에서 찾은 뒤 Submit하는 제출이다. 없는 네트워크 경로는 찾는 데 몇 초 걸리고, UI 스레드에서 찾으면 그동안 창이 멈춘다.
+    // 찾는 동안 칸은 입력 중으로 남아 아직 가지 않았음을 보인다. 먼저 끝내면 뒤이은 키(다시 누른 Enter)가 옛 뷰의 선택 항목을 연다.
+    // 입력이 끝났거나(다른 곳을 누름, Esc, 탭을 바꿈, 틀에서 시킨 이동) 글자를 고쳤으면 사용자가 떠난 입력이라 결과를 버린다(이동도 알림도 없다).
+    // 활성 탭도 따로 견준다. 탭을 닫으면 활성 탭이 먼저 바뀌고, 입력은 닫힌 탭의 뷰를 놓은 뒤에 끝난다. 뷰를 놓는 동안 셸이 메시지를 돌릴 수 있다.
+    // 뷰가 스스로 시작한 탐색(탭을 열 때의 첫 탐색, 이름 바뀜 따라가기)으로는 버리지 않는다. 사용자가 그사이 고른 것이 아니다.
+    // 같은 글자로 Enter를 거듭 누르면 같은 조회를 기다리고, 먼저 이어진 쪽이 입력을 끝내 이동이나 알림은 한 번이다.
+    private async void Submit<T>(FrameInput input, Func<Task<T>> find, Func<ExplorerHost, T, bool> go, string title, string failure)
+    {
+        var edit = input.Edit;
+        var travel = _travelTurn;
+        var tab = _workspace.ActiveGroup.ActiveTab;
+        var found = await find();
+        if (_isClosed || !input.IsEditing || input.Edit != edit || travel != _travelTurn || tab != _workspace.ActiveGroup.ActiveTab)
+        {
+            return;
+        }
+
+        Submit(input, shown => go(shown, found), title, failure);
     }
 
     private void UpdateTravelButtons()
