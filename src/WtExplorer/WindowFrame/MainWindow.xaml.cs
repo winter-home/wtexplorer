@@ -108,6 +108,7 @@ public partial class MainWindow : Window
         ComponentDispatcher.ThreadPreprocessMessage -= WatchPress;
         ComponentDispatcher.ThreadFilterMessage -= WatchInput;
         _shellChanges?.Dispose();
+        EndTabDrop();
         base.OnClosed(e);
     }
 

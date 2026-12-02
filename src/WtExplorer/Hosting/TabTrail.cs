@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Windows.Media;
 using WtExplorer.Core;
 using WtExplorer.Interop;
@@ -15,7 +16,7 @@ internal sealed class TabTrail
 
     // 위치는 PIDL 바이트로 적는다. 경로 문자열이 없는 가상 폴더도 그대로 돌아갈 수 있다.
     // 검색 폴더도 PIDL만 적힌다. 그것이 어느 검색인지는 _searches가 안다.
-    private readonly TravelHistory<byte[]> _history = new(Native.ILIsEqual);
+    private readonly TravelHistory<byte[]> _history = new(TrailCompare.Same);
 
     // 이 탭에서 만든 검색 폴더다. 닿은 곳이 검색 결과인지와 어느 검색인지를 여기서 찾는다.
     // 뒤로·앞으로나 주소 줄의 단계로 다시 닿을 수 있고, 탐색은 요청한 순서대로 끝난다는 보장이 없다.
@@ -49,7 +50,8 @@ internal sealed class TabTrail
     // 완료 알림을 낸 뒤로 이력의 지금 위치가 그대로다.
     public bool IsLatest(int version) => version == _version;
 
-    public FolderSearch? SearchAt(byte[] location) => _searches.Find(search => Native.ILIsEqual(search.Results, location));
+    // 막 닿은 곳은 대개 마지막에 만든 검색이라 뒤에서부터 찾는다. 이름이 같은 검색은 함께 두지 않아 찾는 순서가 결과를 바꾸지 않는다.
+    public FolderSearch? SearchAt(byte[] location) => _searches.FindLast(search => TrailCompare.Same(search.Results, location));
 
     // 새 검색을 적는다. 같은 이름의 앞 검색(replaced)은 뺀다. 탐색을 시작하지 못하면 RevertSearch로 되돌린다.
     public void AddSearch(object owner, FolderSearch search, FolderSearch? replaced)
@@ -115,7 +117,8 @@ internal sealed class TabTrail
             Prune(pending);
         }
 
-        var search = SearchAt(location);
+        // 뒤로·앞으로나 같은 곳이면 이력의 칸(앞서 견준 배열)으로 찾는다. 알림의 위치는 매번 새 배열이라 견준 결과를 다시 쓰지 못한다.
+        var search = SearchAt(_history.Current ?? location);
         if (search is null && ShellPath.IsSavedSearch(location) && !_savedSearches.Exists(saved => Native.ILIsEqual(saved, location)))
         {
             _savedSearches.Add(location);
@@ -190,8 +193,38 @@ internal sealed class TabTrail
     // 저장된 검색은 그 결과나 그 아래가 이력에 있을 때만 둔다.
     private void Prune(byte[]? pending)
     {
-        _searches.RemoveAll(search => !_history.Exists(entry => Native.ILIsEqual(entry, search.Results)) && !(pending is not null && Native.ILIsEqual(pending, search.Results)));
-        _savedSearches.RemoveAll(saved => !_history.Exists(entry => ShellPath.Below(saved, entry) is not null));
+        _searches.RemoveAll(search => !_history.Exists(entry => TrailCompare.Same(entry, search.Results)) && !(pending is not null && TrailCompare.Same(pending, search.Results)));
+        _savedSearches.RemoveAll(saved => !_history.Exists(entry => TrailCompare.IsAtOrBelow(saved, entry)));
+    }
+}
+
+// 검색 폴더끼리의 셸 비교는 한 번에 2 ms쯤 걸린다(셸이 검색 폴더를 열어 이름을 견줌). 정리·놓기·이름 바뀜 따라가기는
+// 검색 수 × 이력 길이만큼 견주어, 검색이 쌓인 탭에서는 이동·알림마다 몇 초씩 멈춘다. 그래서 같은 두 배열을 견준 결과를 기억한다.
+// 위치 배열은 고쳐 쓰지 않고 새로 만들고, 셸 비교의 결과는 두 위치로 정해진다고 본다. 셸이 잠깐 실패해 다르다고 답하면
+// 그 결과도 배열이 사는 동안 남는다(기억이 없어도 그때의 정리는 그 결과를 따른다). 기억은 배열이 수거될 때 함께 없어진다.
+internal static class TrailCompare
+{
+    private static readonly ConditionalWeakTable<byte[], ConditionalWeakTable<byte[], object>> Equal = new();
+    private static readonly ConditionalWeakTable<byte[], ConditionalWeakTable<byte[], object>> Under = new();
+
+    // 부르는 곳마다 인자 순서가 달라 반대 순서로 기억한 것도 쓴다.
+    public static bool Same(byte[] first, byte[] second) =>
+        Equal.TryGetValue(second, out var known) && known.TryGetValue(first, out var result) ? (bool)result : Remembered(Equal, first, second, Native.ILIsEqual);
+
+    public static bool IsAtOrBelow(byte[] ancestor, byte[] location) =>
+        Remembered(Under, ancestor, location, (first, second) => ShellPath.Below(first, second) is not null);
+
+    private static bool Remembered(ConditionalWeakTable<byte[], ConditionalWeakTable<byte[], object>> table, byte[] first, byte[] second, Func<byte[], byte[], bool> compare)
+    {
+        var known = table.GetValue(first, _ => new());
+        if (known.TryGetValue(second, out var result))
+        {
+            return (bool)result;
+        }
+
+        var answer = compare(first, second);
+        known.AddOrUpdate(second, answer);
+        return answer;
     }
 }
 
@@ -257,10 +290,10 @@ internal sealed class TrailMove
     }
 
     // 버린 검색의 결과이면 그 검색한 폴더다.
-    public byte[] Unsearched(byte[] location) => Stale.Find(search => Native.ILIsEqual(search.Results, location))?.Origin ?? location;
+    public byte[] Unsearched(byte[] location) => Stale.Find(search => TrailCompare.Same(search.Results, location))?.Origin ?? location;
 
     private string? SearchedPath(byte[] location) =>
-        _fromPath is not null && _searches.Exists(results => ShellPath.Below(results, location) is not null) ? ShellPath.FileSystemPathOf(location) : null;
+        _fromPath is not null && _searches.Exists(results => TrailCompare.IsAtOrBelow(results, location)) ? ShellPath.FileSystemPathOf(location) : null;
 }
 
 // 폴더(Origin)와 그 아래에서 글자(Query)로 찾은 검색이다. Results는 그 결과를 보이는 검색 폴더다.
