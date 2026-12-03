@@ -22,10 +22,9 @@ public partial class MainWindow
 
         e.Handled = true;
         var query = SearchBox.Text.Trim();
-        var stays = e.Key == Key.Escape || query == ShownQuery;
         Submit(
             _searchInput,
-            stays ? null : host => query.Length == 0 ? host.LeaveSearch() : host.SearchFor(query),
+            e.Key == Key.Escape ? null : host => host.Search(query),
             "검색",
             query.Length == 0 ? "검색한 폴더로 돌아갈 수 없습니다." : $"검색할 수 없습니다.\n\n{query}");
     }

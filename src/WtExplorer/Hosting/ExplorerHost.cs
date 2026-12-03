@@ -34,6 +34,12 @@ internal sealed class ExplorerHost : HwndHost
     private byte[]? _location;
     private byte[]? _pending;
 
+    // 시킨 탐색과 셸이 시작한 탐색이다. 셸 알림이 어느 탐색의 것인지 가린다.
+    private readonly NavigationLog<byte[]> _log = new(Native.ILIsEqual);
+
+    // 완료를 적용하는 중이라 닿은 곳이 검색 결과인지 아직 모른다(그동안 _search는 비어 있다). 그 사이 이 뷰가 처리하는 입력은 CurrentSearch로 판정한다.
+    private byte[]? _arriving;
+
     private readonly Queue<(Action Handle, string Where)> _deferred = new();
 
     // 첫 탐색(Open)의 이력 위치를 확인하거나 경로를 푸는 중이다.
@@ -107,7 +113,11 @@ internal sealed class ExplorerHost : HwndHost
     // 뷰가 그 폴더를 보이고 있는지다. 다른 곳으로 가는 중이면 가는 곳으로 답한다. 그 폴더에서 검색한 결과를 보는 중이면 아니다.
     public bool IsAt(byte[] idList) => (_pending ?? (_search is null ? _location : null)) is { } place && Native.ILIsEqual(place, idList);
 
-    // 다른 곳으로 떠나기 시작했다. Browse로 시킨 탐색은 시키는 때에, 그 밖의 탐색(뷰 안에서 시작한 것, 일반 폴더의 위로 가기)은 셸이 알리는 때에 알린다.
+    // 지금 위치의 검색이다. 완료를 적용하는 중이면 닿은 곳으로 이력에서 찾는다.
+    // 셸 비교라 메시지를 돌려, 이 뷰가 처리하는 입력에서만 쓴다. 창이 읽는 Place·IsAt은 그동안 닿은 곳으로 답하고 뒤이은 Navigated가 맞춘다.
+    private FolderSearch? CurrentSearch => _search ?? (_arriving is { } arriving ? _trail.SearchAt(arriving) : null);
+
+    // 다른 곳으로 떠나기 시작했다. Browse로 시킨 탐색은 시키는 때에, 위로 가기는 셸이 받은 때에, 그 밖의 탐색(뷰 안에서 시작한 것)은 셸이 알리는 때에 알린다.
     public event Action? Leaving;
 
     // 탐색을 시작하지 못했거나 시작한 탐색이 실패했다.
@@ -228,12 +238,38 @@ internal sealed class ExplorerHost : HwndHost
     public bool GoForward() => Travel(1);
 
     // 검색 결과의 위는 검색한 폴더다. 셸에서 검색 결과의 상위는 바탕 화면이다.
-    public bool GoUp() => _search is not null ? LeaveSearch() : CanGoUp && _browser?.BrowseToIDList(IntPtr.Zero, Native.SBSP_PARENT) == 0;
+    public bool GoUp() => CurrentSearch is { } search ? Browse(search.Origin) : GoToParent();
+
+    // Browse처럼 시키기 전에 가는 곳(지금 위치의 바로 위)을 적는다. 시작하지 못하면 되돌리되 실패는 알리지 않아, 떠남도 셸이 받은 뒤에 알린다.
+    private bool GoToParent()
+    {
+        if (!CanGoUp || _browser is null || _location is null || ShellPath.Parent(_location) is not { } parent)
+        {
+            return false;
+        }
+
+        var pending = _pending;
+        var navigation = _log.Begin(parent);
+        _pending = parent;
+        if (_browser.BrowseToIDList(IntPtr.Zero, Native.SBSP_PARENT) != 0)
+        {
+            _log.Cancel(navigation);
+            _pending = pending;
+            return false;
+        }
+
+        Leaving?.Invoke();
+        return true;
+    }
+
+    // 검색 칸의 검색어로 찾는다. 빈 검색어면 검색한 폴더로 돌아가고, 지금 검색어와 같으면 그대로 둔다(참).
+    // SearchQuery는 닿은 뒤 미뤄 알려 그 사이 앞 위치의 것이라, 시킬지는 이 뷰가 아는 지금 검색으로 가린다.
+    public bool Search(string query) => query == (CurrentSearch?.Query ?? "") || (query.Length == 0 ? LeaveSearch() : SearchFor(query));
 
     // 지금 폴더와 그 아래에서 찾는다. 검색 결과에서 다시 찾으면 범위는 처음 검색한 폴더다.
-    public bool SearchFor(string query)
+    private bool SearchFor(string query)
     {
-        if (Place is not { } origin)
+        if ((CurrentSearch?.Origin ?? _location) is not { } origin)
         {
             return false;
         }
@@ -269,7 +305,7 @@ internal sealed class ExplorerHost : HwndHost
         }
     }
 
-    public bool LeaveSearch() => _search is { } search && Browse(search.Origin);
+    private bool LeaveSearch() => CurrentSearch is { } search && Browse(search.Origin);
 
     public void Reload() => CurrentView()?.Refresh();
 
@@ -334,6 +370,7 @@ internal sealed class ExplorerHost : HwndHost
             {
                 _location = destination;
                 _search = null;
+                _arriving = null;
             }
             else
             {
@@ -369,15 +406,33 @@ internal sealed class ExplorerHost : HwndHost
         var pending = _pending;
         _pending = location;
         Leaving?.Invoke();
+
+        // 떠남을 받은 쪽의 셸 조회가 메시지를 돌리는 사이 탭이 닫혔거나 셸이 시작한 탐색이 알려졌을 수 있다.
+        // 기록은 그 뒤에 적어 아직 시키지 않은 탐색이 그 알림의 짝이 되지 않게 하고, 거절되면 그 탐색을 가는 곳으로 둔다.
+        if (_browser is not { } browser)
+        {
+            _pending = pending;
+            return false;
+        }
+
+        if (!ReferenceEquals(_pending, location))
+        {
+            pending = _pending;
+            _pending = location;
+        }
+
+        var navigation = _log.Begin(location);
+
         var target = GCHandle.Alloc(location, GCHandleType.Pinned);
         try
         {
-            error = _browser.BrowseToIDList(target.AddrOfPinnedObject(), Native.SBSP_ABSOLUTE);
+            error = browser.BrowseToIDList(target.AddrOfPinnedObject(), Native.SBSP_ABSOLUTE);
             if (error == 0)
             {
                 return true;
             }
 
+            _log.Cancel(navigation);
             _pending = pending;
             Dispatcher.BeginInvoke(() =>
             {
@@ -869,32 +924,36 @@ internal sealed class ExplorerHost : HwndHost
             return 0;
         }
 
-        public int OnNavigationPending(IntPtr pidlFolder) => Receive(() =>
+        public int OnNavigationPending(IntPtr pidlFolder) => Receive(arrival =>
         {
             var pending = Copy(pidlFolder);
-            return () => NavigationPending(pending);
+            return () => NavigationPending(pending, arrival);
         });
 
-        public int OnViewCreated(object psv) => Receive(() => () =>
+        public int OnViewCreated(object psv) => Receive(_ => () =>
         {
             Native.SetDarkMode(owner._hwnd, owner._dark);
             owner.Watch(psv, isNew: true);
         });
 
-        public int OnNavigationComplete(IntPtr pidlFolder) => Receive(() =>
+        public int OnNavigationComplete(IntPtr pidlFolder) => Receive(arrival =>
         {
             var location = Copy(pidlFolder);
-            return () => NavigationComplete(location);
+            return () => NavigationComplete(location, arrival);
         });
 
-        public int OnNavigationFailed(IntPtr pidlFolder) => Receive(() => NavigationFailed);
+        public int OnNavigationFailed(IntPtr pidlFolder) => Receive(arrival =>
+        {
+            var location = pidlFolder == IntPtr.Zero ? null : Copy(pidlFolder);
+            return () => NavigationFailed(location, arrival);
+        });
 
         // 알림 처리 중의 셸 호출(이력 기록 안의 비교·조회, 뷰 꾸미기, 위치 조회)은 메시지를 돌려 그 사이 다음 알림이 들어올 수 있다.
         // 끼어든 알림이 앞 알림의 판정과 적용 사이에 끼면 앞 알림이 뒤 알림의 결과를 덮어(뷰 연결도 실패 알림과 뷰 생성 알림이 함께 고침) 들어온 차례대로 하나씩 끝까지 처리한다.
-        // 셸이 넘긴 위치는 콜백 안에서만 쓸 수 있어 들어올 때 복사한다.
+        // 셸이 넘긴 위치는 콜백 안에서만 쓸 수 있어 들어올 때 복사한다. 들어온 차례도 이때 받는다(그 뒤에 시킨 탐색은 이 알림의 짝이 아니다).
         // 브라우저를 없앤 뒤에 남은 알림은 버린다. 이력도 곧바로 정리되어 적을 곳이 없고, 처리하면 없앤 브라우저를 부른다.
         // 해제가 시작된 뒤 브라우저를 없애기 전까지(해제 중의 셸 호출이 메시지를 돌림) 들어온 알림은 처리한다. 상한 정리로 해제돼도 탭은 열려 있고 이 뷰가 아직 이력의 주인이라 닿은 곳을 적어야 한다.
-        private int Receive(Func<Action> receive, [CallerMemberName] string where = "") => ErrorLog.Guard(
+        private int Receive(Func<long, Action> receive, [CallerMemberName] string where = "") => ErrorLog.Guard(
             () =>
             {
                 if (owner._browser is null)
@@ -902,7 +961,7 @@ internal sealed class ExplorerHost : HwndHost
                     return 0;
                 }
 
-                var handle = receive();
+                var handle = receive(owner._log.Arrive());
                 if (owner.IsNotifying)
                 {
                     owner._deferred.Enqueue((handle, where));
@@ -945,18 +1004,39 @@ internal sealed class ExplorerHost : HwndHost
             return idList;
         }
 
-        private void NavigationPending(byte[] pending)
+        private void NavigationPending(byte[] pending, long arrival)
         {
-            // Browse로 시킨 탐색은 시킬 때 적고 알렸다. 그 밖의 탐색만 여기서 적고 알린다.
-            if (owner._pending is not { } asked || !Native.ILIsEqual(asked, pending))
+            // 시킨 탐색은 시킬 때 적고 알렸다. 셸이 받았던 탐색의 늦은 시작 알림도 그 뒤 시킨 탐색의 가는 곳을 덮지 않는다. 셸이 시작한 새 가는 곳만 여기서 적고 알린다.
+            if (owner._log.Start(pending, arrival))
             {
                 owner._pending = pending;
                 owner.Dispatcher.BeginInvoke(() => owner.Leaving?.Invoke());
             }
         }
 
-        private void NavigationComplete(byte[] location)
+        private void NavigationComplete(byte[] location, long arrival)
         {
+            // 판정과 닿은 곳·가는 곳의 적용은 메시지를 돌리는 셸 호출(이력 기록, 뷰 꾸미기)보다 먼저 해, 그 사이 처리된 입력이 닿은 곳으로 판정하게 한다.
+            // 늦은 완료는 이미 지난 곳이라 아무것도 고치지 않는다. 밀려난 완료는 뷰가 닿은 곳이라 적되 뒤 탐색의 가는 곳은 둔다.
+            var end = owner._log.End(location, arrival, isCompleted: true);
+            if (end == NavigationEnd.Late)
+            {
+                return;
+            }
+
+            // 이력 정리는 가는 곳의 검색을 남긴다. 비우기 전의 가는 곳도 넘긴다(떠남 알림 중이라 아직 기록에 없는 새 검색일 수 있음).
+            var going = owner._pending;
+            owner._location = location;
+            owner._search = null;
+            owner._arriving = location;
+            if (end == NavigationEnd.Latest)
+            {
+                owner._pending = null;
+            }
+
+            // 바탕 화면(이름 공간의 뿌리)의 PIDL은 끝 표시뿐이다.
+            owner.CanGoUp = location.Length > sizeof(ushort);
+
             Native.SetDarkMode(owner._hwnd, owner._dark);
             owner.FitFirstView();
             if (owner.IsVisible && Native.GetFocus() == owner._hwnd)
@@ -964,17 +1044,18 @@ internal sealed class ExplorerHost : HwndHost
                 owner.ActivateView();
             }
 
-            var search = owner._trail.Arrive(owner, location, owner._pending, out var version);
+            var search = owner._trail.Arrive(owner, location, owner._pending ?? going, out var version);
+
+            // 그 사이 처리된 따라가기가 닿은 곳을 고쳐 적었으면 그 위치와 맞지 않는 검색을 적지 않는다.
+            if (ReferenceEquals(owner._arriving, location))
+            {
+                owner._search = search;
+                owner._arriving = null;
+            }
             owner._isResumeBrowsing = false;
-            owner._location = location;
-            owner._pending = null;
             owner._placeActions = PlaceActions(location);
             owner.CanSort = !ShellPath.SortsItself(location);
             owner.QueueStatus();
-            owner._search = search;
-
-            // 바탕 화면(이름 공간의 뿌리)의 PIDL은 끝 표시뿐이다.
-            owner.CanGoUp = location.Length > sizeof(ushort);
 
             var place = search?.Origin ?? location;
             var path = ShellPath.PathOf(place);
@@ -1023,13 +1104,25 @@ internal sealed class ExplorerHost : HwndHost
             }
         }
 
-        private void NavigationFailed()
+        // 밀려난·늦은 실패는 뒤 탐색의 가는 곳·이력의 예약을 버리지 않고 바깥에 알리지 않는다.
+        private void NavigationFailed(byte[]? location, long arrival)
         {
-            owner._trail.Abandon(owner);
-            owner._pending = null;
+            var end = owner._log.End(location, arrival, isCompleted: false);
+            if (end == NavigationEnd.Latest)
+            {
+                owner._trail.Abandon(owner);
+
+                // 결과를 기다리는 앞 탐색이 있으면 그곳이 가는 곳이다.
+                owner._pending = owner._log.Pending;
+            }
 
             // 뷰를 만든 뒤에 실패했으면 연결이 보이지 않는 뷰에 가 있다. 브라우저가 보이는 뷰에 다시 잇는다.
             owner.Watch(owner.CurrentView(), isNew: false);
+            if (end != NavigationEnd.Latest)
+            {
+                return;
+            }
+
             owner.Dispatcher.BeginInvoke(() =>
             {
                 // 첫 탐색이 셸의 알림으로 실패했으면 뷰가 빈 채로 남는다. 다시 연 것이면 앞선 까닭은 이번 실패의 것이 아니다.
