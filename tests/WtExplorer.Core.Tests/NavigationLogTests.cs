@@ -148,7 +148,7 @@ public class NavigationLogTests
         Begin(log, "p");
         arrival = log.Arrive();
         Begin(log, "q");
-        Assert.Equal(NavigationEnd.Superseded, log.End("q", arrival, isCompleted: true));
+        Assert.Equal(NavigationEnd.Superseded, log.End("q", arrival, isCompleted: true, out _));
         Assert.Equal("q", log.Pending);
         Assert.Equal(NavigationEnd.Latest, Fail(log, "q"));
         Assert.Null(log.Pending);
@@ -156,7 +156,7 @@ public class NavigationLogTests
         // 그 전에 있던 탐색이 없으면 뒤에 시킨 탐색이 남았을 때 밀려난 것이다.
         arrival = log.Arrive();
         Begin(log, "r");
-        Assert.Equal(NavigationEnd.Superseded, log.End(null, arrival, isCompleted: false));
+        Assert.Equal(NavigationEnd.Superseded, log.End(null, arrival, isCompleted: false, out _));
         Assert.Equal("r", log.Pending);
     }
 
@@ -164,6 +164,7 @@ public class NavigationLogTests
     public void 위치_비교_중에_거절된_탐색은_짝짓거나_대신하거나_끝내지_않는다()
     {
         NavigationLog<string>.Navigation? rejected = null;
+        NavigationLog<string>.Navigation? givenUp = null;
         NavigationLog<string>? log = null;
         log = new((a, b) =>
         {
@@ -171,6 +172,12 @@ public class NavigationLogTests
             {
                 log!.Cancel(rejected);
                 rejected = null;
+            }
+
+            if (givenUp is not null)
+            {
+                log!.GiveUp(givenUp);
+                givenUp = null;
             }
 
             return a == b;
@@ -199,6 +206,16 @@ public class NavigationLogTests
         Assert.Equal("q", log.Pending);
         log.Cancel(last);
         Assert.Null(log.Pending);
+
+        // 결과를 비교하는 사이 따라가기가 끝내 실패해 뺀 앞 탐색의 결과면, 그 결과로 기다림이 끝났다.
+        Begin(log, "g8");
+        Start(log, "g8");
+        var waiting = Begin(log, "g9");
+        log.Wait(waiting);
+        givenUp = waiting;
+        Assert.Equal(NavigationEnd.Late, log.End("g8", log.Arrive(), isCompleted: false, out var endedWait));
+        Assert.True(endedWait);
+        Assert.False(log.AwaitsGivenUp);
     }
 
     [Fact]
@@ -243,7 +260,7 @@ public class NavigationLogTests
         Assert.Equal("b9", log.Pending);
 
         // 위치 없는 결과도 기다리는 탐색을 끝내지 않는다.
-        Assert.Equal(NavigationEnd.Superseded, log.End(null, log.Arrive(), isCompleted: false));
+        Assert.Equal(NavigationEnd.Superseded, log.End(null, log.Arrive(), isCompleted: false, out _));
         retry = log.Redirect(retry, "b10")!;
         Assert.Equal("b10", log.Pending);
 
@@ -289,13 +306,70 @@ public class NavigationLogTests
         Assert.Equal("d", log.Pending);
         Assert.Equal(NavigationEnd.Latest, Complete(log, "d"));
 
-        // 끝내 실패하면 결과를 기다리던 앞 탐색도 가는 곳에서 빠지고 그 결과는 늦은 것이다.
+        // 끝내 실패하면 결과를 기다리던 앞 탐색도 가는 곳에서 빠진다. 그 늦은 실패는 늦은 것이고, 늦은 완료는 뷰가 닿은 곳이다(한 번만).
         Begin(log, "f8");
         waiting = Begin(log, "f9");
         log.Wait(waiting);
         log.GiveUp(waiting);
         Assert.Null(log.Pending);
+        Assert.True(log.AwaitsGivenUp);
         Assert.Equal(NavigationEnd.Late, Fail(log, "f8"));
+        Assert.False(log.AwaitsGivenUp);
+
+        Begin(log, "m8");
+        waiting = Begin(log, "m9");
+        log.Wait(waiting);
+        log.GiveUp(waiting);
+        Assert.Equal(NavigationEnd.Latest, Complete(log, "m8"));
+        Assert.Equal(NavigationEnd.Late, Complete(log, "m8"));
+
+        // 위치 없는 늦은 실패도 끝내 실패한 탐색의 것이다.
+        Begin(log, "n8");
+        waiting = Begin(log, "n9");
+        log.Wait(waiting);
+        log.GiveUp(waiting);
+        Assert.Equal(NavigationEnd.Late, log.End(null, log.Arrive(), isCompleted: false, out _));
+        Assert.False(log.AwaitsGivenUp);
+
+        // 늦은 시작 알림은 끝내 실패로 뺀 탐색을 가는 곳으로 되살리고, 그 결과는 새로 판정한다.
+        Begin(log, "p8");
+        waiting = Begin(log, "p9");
+        log.Wait(waiting);
+        log.GiveUp(waiting);
+        Assert.True(Start(log, "p8"));
+        Assert.Equal("p8", log.Pending);
+        Assert.False(log.AwaitsGivenUp);
+        Assert.Equal(NavigationEnd.Latest, Fail(log, "p8"));
+
+        // 늦은 시작 알림은 같은 곳으로 뒤에 시킨 탐색보다 끝내 실패로 뺀 앞 탐색과 먼저 짝짓고, 셸이 바꿔 간 곳이면 그 자리를 대신한다.
+        Begin(log, "q8");
+        waiting = Begin(log, "q9");
+        log.Wait(waiting);
+        log.GiveUp(waiting);
+        Begin(log, "q8");
+        Assert.False(Start(log, "q8"));
+        Assert.Equal(NavigationEnd.Superseded, Fail(log, "q8"));
+        Assert.Equal("q8", log.Pending);
+        Assert.False(Start(log, "q8"));
+        Assert.Equal(NavigationEnd.Latest, Complete(log, "q8"));
+
+        Begin(log, "r8");
+        waiting = Begin(log, "r9");
+        log.Wait(waiting);
+        log.GiveUp(waiting);
+        Assert.True(Start(log, "rx"));
+        Assert.False(log.AwaitsGivenUp);
+        Assert.Equal(NavigationEnd.Latest, Fail(log, "rx"));
+
+        // 같은 곳의 끝내 실패한 탐색 둘은 결과를 하나씩 받는다.
+        Begin(log, "s8");
+        Begin(log, "s8");
+        waiting = Begin(log, "s9");
+        log.Wait(waiting);
+        log.GiveUp(waiting);
+        Assert.Equal(NavigationEnd.Late, Fail(log, "s8"));
+        Assert.Equal(NavigationEnd.Latest, Complete(log, "s8"));
+        Assert.False(log.AwaitsGivenUp);
 
         // 시킬 준비 중에 들어온 알림은 그 뒤 기다리게 된 다시 시키기를 그만두게 하지 않는다.
         var prepared = log.Prepare("k9");
@@ -326,7 +400,7 @@ public class NavigationLogTests
 
     private static bool Start(NavigationLog<string> log, string location) => log.Start(location, log.Arrive());
 
-    private static NavigationEnd Complete(NavigationLog<string> log, string location) => log.End(location, log.Arrive(), isCompleted: true);
+    private static NavigationEnd Complete(NavigationLog<string> log, string location) => log.End(location, log.Arrive(), isCompleted: true, out _);
 
-    private static NavigationEnd Fail(NavigationLog<string> log, string location) => log.End(location, log.Arrive(), isCompleted: false);
+    private static NavigationEnd Fail(NavigationLog<string> log, string location) => log.End(location, log.Arrive(), isCompleted: false, out _);
 }
