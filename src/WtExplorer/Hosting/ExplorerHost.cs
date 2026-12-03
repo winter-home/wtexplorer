@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
@@ -33,8 +34,7 @@ internal sealed class ExplorerHost : HwndHost
     private byte[]? _location;
     private byte[]? _pending;
 
-    // 처리 중인 셸 알림의 수다. 알림 처리 안의 셸 호출이 메시지를 돌리는 사이 다른 알림이 들어오면 겹친다.
-    private int _notifying;
+    private readonly Queue<(Action Handle, string Where)> _deferred = new();
 
     // 첫 탐색(Open)의 이력 위치를 확인하거나 경로를 푸는 중이다.
     private bool _isResolving;
@@ -113,10 +113,10 @@ internal sealed class ExplorerHost : HwndHost
     // 탐색을 시작하지 못했거나 시작한 탐색이 실패했다.
     public event Action? Failed;
 
-    // 셸 알림을 처리하는 중이다(알림 처리 안의 셸 호출이 메시지를 돌리는 사이 포함).
-    public bool IsNotifying => _notifying > 0;
+    // 셸 알림을 처리하는 중이다(알림 처리 안의 셸 호출이 메시지를 돌리는 사이, 미룬 알림이 남은 동안 포함).
+    public bool IsNotifying { get; private set; }
 
-    // 셸 알림 처리를 마쳤다(IsNotifying이 거짓이 됨). 다른 이벤트처럼 넘겨서 알려 구독자의 실패가 셸 알림의 결과가 되지 않게 한다. 받을 때는 다시 처리 중일 수 있다.
+    // 셸 알림 처리를 미룬 알림까지 마쳤다(IsNotifying이 거짓이 됨). 다른 이벤트처럼 넘겨서 알려 구독자의 실패가 셸 알림의 결과가 되지 않게 한다. 받을 때는 다시 처리 중일 수 있다.
     public event Action? Settled;
 
     // 탭의 위치를 열지 못했으면 그 까닭(셸의 실패 코드)이다(닿은 곳이 아직 없는 탭). 그동안 창은 뷰 대신 안내를 보인다. 바뀌면 ProblemChanged로 알린다.
@@ -351,6 +351,7 @@ internal sealed class ExplorerHost : HwndHost
     private bool Browse(byte[] location) => Browse(location, isOpening: false, out _);
 
     // isOpening은 첫 탐색(Open)인지다. 시키기 전에 적는다. 셸은 호출 안에서 메시지를 돌려 실패 알림이 그 안에서 처리될 수 있다.
+    // 이 뷰가 셸 알림을 처리하는 중에 부른 호출이면 그 안의 알림은 호출이 돌아온 뒤로 미뤄진다.
     private bool Browse(byte[] location, bool isOpening, out int error)
     {
         error = 0;
@@ -716,9 +717,10 @@ internal sealed class ExplorerHost : HwndHost
         _watch = null;
         QueueStatus();
         previous?.Dispose();
-        var attached = view is null ? null : ViewWatch.Attach(view, QueueStatus, Open);
+        // 해제가 시작된 뒤에는 잇지 않는다(알림 처리 중의 셸 호출 사이에 해제됨). 이으면 그 연결을 거둘 곳이 없다.
+        var attached = view is null || _closing.IsCancellationRequested ? null : ViewWatch.Attach(view, QueueStatus, Open);
 
-        // 끊고 잇는 셸 호출 동안 메시지가 돌아 다시 불렸으면(뒤늦은 탐색 알림) 뒤의 호출이 이은 것을 두고 이것은 끊는다.
+        // 끊고 잇는 셸 호출 동안 메시지가 돌아 다시 불렸으면(알림 처리 중의 뷰 해제) 뒤의 호출이 이은 것을 두고 이것은 끊는다.
         // 두면 뷰 창에 건 서브클래스가 아무도 쥐지 않는 연결에 남아, 수거된 뒤 그 창의 메시지에서 앱이 끝난다.
         if (generation != _watchGeneration)
         {
@@ -867,51 +869,93 @@ internal sealed class ExplorerHost : HwndHost
             return 0;
         }
 
-        public int OnNavigationPending(IntPtr pidlFolder) => ErrorLog.Guard(() => Handle(() => NavigationPending(pidlFolder)), Native.E_FAIL);
-
-        private int Handle(Func<int> notification)
+        public int OnNavigationPending(IntPtr pidlFolder) => Receive(() =>
         {
-            owner._notifying++;
-            try
+            var pending = Copy(pidlFolder);
+            return () => NavigationPending(pending);
+        });
+
+        public int OnViewCreated(object psv) => Receive(() => () =>
+        {
+            Native.SetDarkMode(owner._hwnd, owner._dark);
+            owner.Watch(psv, isNew: true);
+        });
+
+        public int OnNavigationComplete(IntPtr pidlFolder) => Receive(() =>
+        {
+            var location = Copy(pidlFolder);
+            return () => NavigationComplete(location);
+        });
+
+        public int OnNavigationFailed(IntPtr pidlFolder) => Receive(() => NavigationFailed);
+
+        // 알림 처리 중의 셸 호출(이력 기록 안의 비교·조회, 뷰 꾸미기, 위치 조회)은 메시지를 돌려 그 사이 다음 알림이 들어올 수 있다.
+        // 끼어든 알림이 앞 알림의 판정과 적용 사이에 끼면 앞 알림이 뒤 알림의 결과를 덮어(뷰 연결도 실패 알림과 뷰 생성 알림이 함께 고침) 들어온 차례대로 하나씩 끝까지 처리한다.
+        // 셸이 넘긴 위치는 콜백 안에서만 쓸 수 있어 들어올 때 복사한다.
+        // 브라우저를 없앤 뒤에 남은 알림은 버린다. 이력도 곧바로 정리되어 적을 곳이 없고, 처리하면 없앤 브라우저를 부른다.
+        // 해제가 시작된 뒤 브라우저를 없애기 전까지(해제 중의 셸 호출이 메시지를 돌림) 들어온 알림은 처리한다. 상한 정리로 해제돼도 탭은 열려 있고 이 뷰가 아직 이력의 주인이라 닿은 곳을 적어야 한다.
+        private int Receive(Func<Action> receive, [CallerMemberName] string where = "") => ErrorLog.Guard(
+            () =>
             {
-                return notification();
-            }
-            finally
-            {
-                if (--owner._notifying == 0)
+                if (owner._browser is null)
                 {
+                    return 0;
+                }
+
+                var handle = receive();
+                if (owner.IsNotifying)
+                {
+                    owner._deferred.Enqueue((handle, where));
+                    return 0;
+                }
+
+                owner.IsNotifying = true;
+                try
+                {
+                    handle();
+                }
+                finally
+                {
+                    while (owner._browser is not null && owner._deferred.TryDequeue(out var next))
+                    {
+                        try
+                        {
+                            next.Handle();
+                        }
+                        catch (Exception exception)
+                        {
+                            ErrorLog.Write(exception, next.Where);
+                        }
+                    }
+
+                    owner._deferred.Clear();
+                    owner.IsNotifying = false;
                     owner.Dispatcher.BeginInvoke(() => owner.Settled?.Invoke());
                 }
-            }
+
+                return 0;
+            },
+            Native.E_FAIL,
+            where);
+
+        private static byte[] Copy(IntPtr pidl)
+        {
+            var idList = new byte[Native.ILGetSize(pidl)];
+            Marshal.Copy(pidl, idList, 0, idList.Length);
+            return idList;
         }
 
-        private int NavigationPending(IntPtr pidlFolder)
+        private void NavigationPending(byte[] pending)
         {
-            var pending = new byte[Native.ILGetSize(pidlFolder)];
-            Marshal.Copy(pidlFolder, pending, 0, pending.Length);
-
             // Browse로 시킨 탐색은 시킬 때 적고 알렸다. 그 밖의 탐색만 여기서 적고 알린다.
             if (owner._pending is not { } asked || !Native.ILIsEqual(asked, pending))
             {
                 owner._pending = pending;
                 owner.Dispatcher.BeginInvoke(() => owner.Leaving?.Invoke());
             }
-
-            return 0;
         }
 
-        public int OnViewCreated(object psv) => ErrorLog.Guard(
-            () => Handle(() =>
-            {
-                Native.SetDarkMode(owner._hwnd, owner._dark);
-                owner.Watch(psv, isNew: true);
-                return 0;
-            }),
-            Native.E_FAIL);
-
-        public int OnNavigationComplete(IntPtr pidlFolder) => ErrorLog.Guard(() => Handle(() => NavigationComplete(pidlFolder)), Native.E_FAIL);
-
-        private int NavigationComplete(IntPtr pidlFolder)
+        private void NavigationComplete(byte[] location)
         {
             Native.SetDarkMode(owner._hwnd, owner._dark);
             owner.FitFirstView();
@@ -920,8 +964,6 @@ internal sealed class ExplorerHost : HwndHost
                 owner.ActivateView();
             }
 
-            var location = new byte[Native.ILGetSize(pidlFolder)];
-            Marshal.Copy(pidlFolder, location, 0, location.Length);
             var search = owner._trail.Arrive(owner, location, owner._pending, out var version);
             owner._isResumeBrowsing = false;
             owner._location = location;
@@ -979,13 +1021,9 @@ internal sealed class ExplorerHost : HwndHost
                     owner.Navigated?.Invoke(path, title);
                 });
             }
-
-            return 0;
         }
 
-        public int OnNavigationFailed(IntPtr pidlFolder) => ErrorLog.Guard(() => Handle(NavigationFailed), Native.E_FAIL);
-
-        private int NavigationFailed()
+        private void NavigationFailed()
         {
             owner._trail.Abandon(owner);
             owner._pending = null;
@@ -1019,7 +1057,6 @@ internal sealed class ExplorerHost : HwndHost
 
                 owner.Failed?.Invoke();
             });
-            return 0;
         }
     }
 }
