@@ -411,10 +411,11 @@ public partial class MainWindow : Window
 
     // 보이는 탭과 끌기를 시작한 탭은 두고 그 밖의 오래된 뷰를 해제한다. 끌기를 시작한 뷰가 끌기·놓기 도중에 없어지면 안 된다.
     // 뷰를 지우는 동안 메시지가 돌아 탭이 바뀌거나 보인 순서가 바뀔 수 있어, 해제할 때마다 지금 상태에서 다음 후보를 고른다.
+    // 셸 알림을 처리하는 중인 뷰는 지우지 않는다. 지우면 처리 중인 알림이 닿은 곳을 이력에 적지 못해, 그 탭을 다시 열 때 앞 위치로 돌아간다.
     private void TrimViews()
     {
         while (!_isClosed && _trimHolds == 0 && _hosts.Count > MaxViews
-            && _shown.Find(tab => tab != _workspace.ActiveGroup.ActiveTab && tab != _dragSource) is { } oldest)
+            && _shown.Find(tab => tab != _workspace.ActiveGroup.ActiveTab && tab != _dragSource && _hosts.GetValueOrDefault(tab)?.IsNotifying != true) is { } oldest)
         {
             ReleaseHost(oldest);
         }
@@ -483,6 +484,7 @@ public partial class MainWindow : Window
                 RetryButton.Focus();
             }
         };
+        host.Settled += TrimViews;
         host.Leaving += () =>
         {
             if (host == ActiveHost)

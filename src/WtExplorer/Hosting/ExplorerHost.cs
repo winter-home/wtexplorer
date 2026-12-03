@@ -33,6 +33,9 @@ internal sealed class ExplorerHost : HwndHost
     private byte[]? _location;
     private byte[]? _pending;
 
+    // 처리 중인 셸 알림의 수다. 알림 처리 안의 셸 호출이 메시지를 돌리는 사이 다른 알림이 들어오면 겹친다.
+    private int _notifying;
+
     // 첫 탐색(Open)의 이력 위치를 확인하거나 경로를 푸는 중이다.
     private bool _isResolving;
 
@@ -109,6 +112,12 @@ internal sealed class ExplorerHost : HwndHost
 
     // 탐색을 시작하지 못했거나 시작한 탐색이 실패했다.
     public event Action? Failed;
+
+    // 셸 알림을 처리하는 중이다(알림 처리 안의 셸 호출이 메시지를 돌리는 사이 포함).
+    public bool IsNotifying => _notifying > 0;
+
+    // 셸 알림 처리를 마쳤다(IsNotifying이 거짓이 됨). 다른 이벤트처럼 넘겨서 알려 구독자의 실패가 셸 알림의 결과가 되지 않게 한다. 받을 때는 다시 처리 중일 수 있다.
+    public event Action? Settled;
 
     // 탭의 위치를 열지 못했으면 그 까닭(셸의 실패 코드)이다(닿은 곳이 아직 없는 탭). 그동안 창은 뷰 대신 안내를 보인다. 바뀌면 ProblemChanged로 알린다.
     // 다시 여는 동안에도 두고, 열면 지운다.
@@ -858,7 +867,23 @@ internal sealed class ExplorerHost : HwndHost
             return 0;
         }
 
-        public int OnNavigationPending(IntPtr pidlFolder) => ErrorLog.Guard(() => NavigationPending(pidlFolder), Native.E_FAIL);
+        public int OnNavigationPending(IntPtr pidlFolder) => ErrorLog.Guard(() => Handle(() => NavigationPending(pidlFolder)), Native.E_FAIL);
+
+        private int Handle(Func<int> notification)
+        {
+            owner._notifying++;
+            try
+            {
+                return notification();
+            }
+            finally
+            {
+                if (--owner._notifying == 0)
+                {
+                    owner.Dispatcher.BeginInvoke(() => owner.Settled?.Invoke());
+                }
+            }
+        }
 
         private int NavigationPending(IntPtr pidlFolder)
         {
@@ -876,15 +901,15 @@ internal sealed class ExplorerHost : HwndHost
         }
 
         public int OnViewCreated(object psv) => ErrorLog.Guard(
-            () =>
+            () => Handle(() =>
             {
                 Native.SetDarkMode(owner._hwnd, owner._dark);
                 owner.Watch(psv, isNew: true);
                 return 0;
-            },
+            }),
             Native.E_FAIL);
 
-        public int OnNavigationComplete(IntPtr pidlFolder) => ErrorLog.Guard(() => NavigationComplete(pidlFolder), Native.E_FAIL);
+        public int OnNavigationComplete(IntPtr pidlFolder) => ErrorLog.Guard(() => Handle(() => NavigationComplete(pidlFolder)), Native.E_FAIL);
 
         private int NavigationComplete(IntPtr pidlFolder)
         {
@@ -958,7 +983,7 @@ internal sealed class ExplorerHost : HwndHost
             return 0;
         }
 
-        public int OnNavigationFailed(IntPtr pidlFolder) => ErrorLog.Guard(() => NavigationFailed(), Native.E_FAIL);
+        public int OnNavigationFailed(IntPtr pidlFolder) => ErrorLog.Guard(() => Handle(NavigationFailed), Native.E_FAIL);
 
         private int NavigationFailed()
         {
