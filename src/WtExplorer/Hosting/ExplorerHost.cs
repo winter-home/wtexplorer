@@ -265,7 +265,7 @@ internal sealed class ExplorerHost : HwndHost
         }
 
         var navigation = _log.Prepare(parent);
-        if (Send(navigation, Native.SBSP_PARENT) != 0)
+        if (!Send(navigation, Native.SBSP_PARENT, out var error) || error != 0)
         {
             _log.Cancel(navigation);
             return false;
@@ -447,29 +447,31 @@ internal sealed class ExplorerHost : HwndHost
             throw;
         }
 
-        // 떠남을 받은 쪽의 셸 조회가 메시지를 돌리는 사이 탭이 닫혔을 수 있다.
-        if (_browser is null)
+        // 떠남을 받은 쪽의 셸 조회가 메시지를 돌리는 사이 탭이 닫혔으면 시키지 않는다.
+        if (!Send(navigation, Native.SBSP_ABSOLUTE, out error))
         {
             _log.Cancel(navigation);
             return false;
         }
 
-        error = Send(navigation, Native.SBSP_ABSOLUTE);
         if (error == 0)
         {
             return true;
         }
 
-        // 셸이 받을 때까지 가는 곳으로 둔다. 다시 시키는 루프는 하나다. 앞서 다시 시키던 따라가기(그 호출 중이라 갈 곳을 바꾸지 못함)는 이 탐색이 대신한다.
-        if (isFollow && error == ERROR_BUSY && _log.Contains(navigation))
+        // 호출 안에서 셸이 다른 탐색을 시작했거나 받았거나 겹쳐 시킨 따라가기가 기다리게 됐으면(기록에서 빠졌어도) 이 호출은 밀려난 것이라 기록에서만 뺀다.
+        // 가는 곳은 뒤 탐색의 것이고 실패도 알리지 않는다.
+        if (_log.IsOvertaken(navigation))
+        {
+            _log.Cancel(navigation);
+            return false;
+        }
+
+        // 셸이 받을 때까지 가는 곳으로 둔다. 다시 시키는 루프는 하나다. 앞서 다시 시키던 따라가기(그 호출 중이라 갈 곳을 바꾸지 못함)는 이 탐색이 대신한다(Wait).
+        if (isFollow && error == ERROR_BUSY)
         {
             _log.Wait(navigation);
             _retryUntil = Environment.TickCount64 + RetryLimit;
-            if (UnstartedRetry() is { } replaced)
-            {
-                _log.Cancel(replaced);
-            }
-
             _retry = navigation;
             if (!_isRetrying)
             {
@@ -498,26 +500,50 @@ internal sealed class ExplorerHost : HwndHost
     private const long RetryLimit = 1000;
 
     // 셸에 시킨다. 기록의 차례는 시키기 바로 전에 받고, 셸이 받으면 다시 시키기를 기다리던 앞 탐색을 그만둔다. SBSP_PARENT면 위치를 넘기지 않는다.
-    private int Send(NavigationLog<byte[]>.Navigation navigation, uint flags)
+    // 시키지 않았으면 거짓이다. error는 셸이 돌려준 결과다(시키지 않음을 셸의 결과 코드로 나타내면 셸이 같은 코드로 거절한 것과 갈리지 않음).
+    private bool Send(NavigationLog<byte[]>.Navigation navigation, uint flags, out int error)
     {
+        error = 0;
         var target = GCHandle.Alloc(navigation.Location, GCHandleType.Pinned);
         var wasSending = _isSending;
         _isSending = true;
         try
         {
-            _log.Send(navigation);
-            var error = _browser!.BrowseToIDList(flags == Native.SBSP_PARENT ? IntPtr.Zero : target.AddrOfPinnedObject(), flags);
-            if (error == 0)
+            // 뷰가 아직 없으면(첫 탐색) 셸이 그 탐색의 알림을 호출 안에서 보낸다. 뷰를 묻는 사이 탭이 닫혔거나 기록에서 빠졌거나(갈 곳을 바꾼 다시 시키기)
+            // 셸이 그리로 갔으면 시키지 않는다.
+            var noticesInCall = CurrentView() is null;
+            if (_browser is null || !_log.Send(navigation, noticesInCall))
             {
-                _log.Accept(navigation);
+                return false;
             }
 
-            return error;
+            error = _browser.BrowseToIDList(flags == Native.SBSP_PARENT ? IntPtr.Zero : target.AddrOfPinnedObject(), flags);
+            if (error == 0)
+            {
+                // 알림 처리 중이면 호출 안에서 온 알림이 미뤄져 있어, 셸이 받았음은 그 알림을 처리한 뒤 적는다(기록은 들어온 차례대로 처리해야 맞음).
+                var returnedAt = _log.Arrive();
+                AfterNotices(() => _log.Accept(navigation, returnedAt));
+            }
+
+            return true;
         }
         finally
         {
             _isSending = wasSending;
             target.Free();
+        }
+    }
+
+    // 알림 처리 중이면 미룬 알림(지금 셸 호출 안에서 온 것 포함)을 처리한 뒤에 한다.
+    private void AfterNotices(Action action, [CallerMemberName] string where = "")
+    {
+        if (IsNotifying)
+        {
+            _deferred.Enqueue((action, where));
+        }
+        else
+        {
+            action();
         }
     }
 
@@ -621,7 +647,18 @@ internal sealed class ExplorerHost : HwndHost
                     return;
                 }
 
-                var error = Send(retry, Native.SBSP_ABSOLUTE);
+                // 시키지 않았으면 다음 차례가 그만둔다(기록에서 빠짐, 셸이 그리로 감, 탭이 닫힘).
+                if (!Send(retry, Native.SBSP_ABSOLUTE, out var error))
+                {
+                    continue;
+                }
+
+                // 호출 안에서 새 따라가기가 대신했으면 그것을 다시 시킨다. 밀려났거나 그 사이 다시 시킬 따라가기가 바뀐(끝내 실패 포함) 이 호출은 기록에서만 뺀다.
+                if (error != 0 && (_log.IsOvertaken(retry) || !ReferenceEquals(_retry, retry)))
+                {
+                    _log.Cancel(retry);
+                }
+
                 if (!ReferenceEquals(_retry, retry))
                 {
                     continue;

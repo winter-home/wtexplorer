@@ -76,7 +76,7 @@ public class NavigationLogTests
     }
 
     [Fact]
-    public void 함께_끝난_탐색의_늦은_결과는_같은_곳으로_다시_시킨_탐색보다_먼저_짝짓고_거절되면_늦은_것이_아니다()
+    public void 함께_끝난_탐색의_늦은_결과는_같은_곳으로_다시_시킨_탐색보다_먼저_짝짓는다()
     {
         var log = New();
         Begin(log, "c");
@@ -88,16 +88,6 @@ public class NavigationLogTests
         Begin(log, "c");
         Assert.Equal(NavigationEnd.Late, Complete(log, "c"));
         Assert.Equal("c", log.Pending);
-
-        // 시키는 호출 안에서 뒤 탐색의 완료로 함께 끝난 뒤 거절된 탐색은 끝난 기록에서도 빠진다.
-        var log2 = New();
-        var asked = Begin(log2, "r");
-        Begin(log2, "s");
-        Assert.Equal(NavigationEnd.Latest, Complete(log2, "s"));
-        log2.Cancel(asked);
-        Begin(log2, "t");
-        Assert.Equal(NavigationEnd.Latest, Complete(log2, "r"));
-        Assert.Null(log2.Pending);
     }
 
     [Fact]
@@ -124,7 +114,8 @@ public class NavigationLogTests
 
         // 시킨 쪽의 항목으로 거절해도 셸이 시작한 탐색은 남는다.
         var log2 = New();
-        var asked = Begin(log2, "a");
+        var asked = log2.Prepare("a");
+        log2.Send(asked, noticesInCall: true);
         Assert.True(Start(log2, "x"));
         log2.Cancel(asked);
         Assert.Equal("x", log2.Pending);
@@ -210,8 +201,7 @@ public class NavigationLogTests
         // 결과를 비교하는 사이 따라가기가 끝내 실패해 뺀 앞 탐색의 결과면, 그 결과로 기다림이 끝났다.
         Begin(log, "g8");
         Start(log, "g8");
-        var waiting = Begin(log, "g9");
-        log.Wait(waiting);
+        var waiting = Busy(log, "g9");
         givenUp = waiting;
         Assert.Equal(NavigationEnd.Late, log.End("g8", log.Arrive(), isCompleted: false, out var endedWait));
         Assert.True(endedWait);
@@ -229,7 +219,7 @@ public class NavigationLogTests
         Assert.Equal("a", log.Pending);
         Assert.Equal(NavigationEnd.Superseded, Complete(log, "a"));
 
-        log.Send(asked);
+        Send(log, asked);
         Assert.False(Start(log, "a"));
         Assert.Equal(NavigationEnd.Latest, Complete(log, "a"));
         Assert.Null(log.Pending);
@@ -241,7 +231,7 @@ public class NavigationLogTests
         Assert.Equal("o", log.Pending);
 
         Begin(log, "j");
-        log.Send(outer);
+        Send(log, outer);
         Assert.Equal("o", log.Pending);
         Assert.Equal(NavigationEnd.Superseded, Complete(log, "j"));
         Assert.True(log.Contains(outer));
@@ -253,8 +243,7 @@ public class NavigationLogTests
         var log = New();
         Begin(log, "b8");
         Start(log, "b8");
-        var retry = Begin(log, "b9");
-        log.Wait(retry);
+        var retry = Busy(log, "b9");
 
         Assert.Equal(NavigationEnd.Superseded, Fail(log, "b8"));
         Assert.Equal("b9", log.Pending);
@@ -264,15 +253,14 @@ public class NavigationLogTests
         retry = log.Redirect(retry, "b10")!;
         Assert.Equal("b10", log.Pending);
 
-        log.Send(retry);
+        Send(log, retry);
         Assert.Null(log.Redirect(retry, "b11"));
         Assert.False(Start(log, "b10"));
         Assert.Equal(NavigationEnd.Latest, Complete(log, "b10"));
 
         // 셸이 시작한 새 탐색, 셸이 받은 뒤 탐색은 기다리던 탐색을 대신한다. 기다리기 전에 들어온 알림은 대신하지 않는다.
         var arrival = log.Arrive();
-        var waiting = Begin(log, "c");
-        log.Wait(waiting);
+        var waiting = Busy(log, "c");
         Assert.False(log.Start("x", arrival));
         Assert.True(log.IsWaiting(waiting));
         Assert.Equal(NavigationEnd.Superseded, Complete(log, "x"));
@@ -282,8 +270,7 @@ public class NavigationLogTests
 
         // 셸이 앞 탐색을 바꿔 간 것은 그 자리를 대신할 뿐 기다리던 탐색을 그만두게 하지 않는다.
         Begin(log, "g8");
-        waiting = Begin(log, "g9");
-        log.Wait(waiting);
+        waiting = Busy(log, "g9");
         Assert.False(Start(log, "z"));
         Assert.True(log.IsWaiting(waiting));
         Assert.Equal(NavigationEnd.Superseded, Fail(log, "z"));
@@ -291,25 +278,21 @@ public class NavigationLogTests
 
         // 셸이 다시 시킬 곳으로 바로 가면 그 탐색이 시작한 것이다.
         Begin(log, "e8");
-        waiting = Begin(log, "e9");
-        log.Wait(waiting);
+        waiting = Busy(log, "e9");
         Assert.False(Start(log, "e9"));
         Assert.False(log.IsWaiting(waiting));
         Assert.Equal(NavigationEnd.Superseded, Fail(log, "e8"));
         Assert.Equal(NavigationEnd.Latest, Complete(log, "e9"));
 
-        waiting = Begin(log, "c");
-        log.Wait(waiting);
-        var browse = Begin(log, "d");
-        log.Accept(browse);
+        waiting = Busy(log, "c");
+        Begin(log, "d");
         Assert.False(log.Contains(waiting));
         Assert.Equal("d", log.Pending);
         Assert.Equal(NavigationEnd.Latest, Complete(log, "d"));
 
         // 끝내 실패하면 결과를 기다리던 앞 탐색도 가는 곳에서 빠진다. 그 늦은 실패는 늦은 것이고, 늦은 완료는 뷰가 닿은 곳이다(한 번만).
         Begin(log, "f8");
-        waiting = Begin(log, "f9");
-        log.Wait(waiting);
+        waiting = Busy(log, "f9");
         log.GiveUp(waiting);
         Assert.Null(log.Pending);
         Assert.True(log.AwaitsGivenUp);
@@ -317,24 +300,21 @@ public class NavigationLogTests
         Assert.False(log.AwaitsGivenUp);
 
         Begin(log, "m8");
-        waiting = Begin(log, "m9");
-        log.Wait(waiting);
+        waiting = Busy(log, "m9");
         log.GiveUp(waiting);
         Assert.Equal(NavigationEnd.Latest, Complete(log, "m8"));
         Assert.Equal(NavigationEnd.Late, Complete(log, "m8"));
 
         // 위치 없는 늦은 실패도 끝내 실패한 탐색의 것이다.
         Begin(log, "n8");
-        waiting = Begin(log, "n9");
-        log.Wait(waiting);
+        waiting = Busy(log, "n9");
         log.GiveUp(waiting);
         Assert.Equal(NavigationEnd.Late, log.End(null, log.Arrive(), isCompleted: false, out _));
         Assert.False(log.AwaitsGivenUp);
 
         // 늦은 시작 알림은 끝내 실패로 뺀 탐색을 가는 곳으로 되살리고, 그 결과는 새로 판정한다.
         Begin(log, "p8");
-        waiting = Begin(log, "p9");
-        log.Wait(waiting);
+        waiting = Busy(log, "p9");
         log.GiveUp(waiting);
         Assert.True(Start(log, "p8"));
         Assert.Equal("p8", log.Pending);
@@ -343,8 +323,7 @@ public class NavigationLogTests
 
         // 늦은 시작 알림은 같은 곳으로 뒤에 시킨 탐색보다 끝내 실패로 뺀 앞 탐색과 먼저 짝짓고, 셸이 바꿔 간 곳이면 그 자리를 대신한다.
         Begin(log, "q8");
-        waiting = Begin(log, "q9");
-        log.Wait(waiting);
+        waiting = Busy(log, "q9");
         log.GiveUp(waiting);
         Begin(log, "q8");
         Assert.False(Start(log, "q8"));
@@ -354,8 +333,7 @@ public class NavigationLogTests
         Assert.Equal(NavigationEnd.Latest, Complete(log, "q8"));
 
         Begin(log, "r8");
-        waiting = Begin(log, "r9");
-        log.Wait(waiting);
+        waiting = Busy(log, "r9");
         log.GiveUp(waiting);
         Assert.True(Start(log, "rx"));
         Assert.False(log.AwaitsGivenUp);
@@ -364,8 +342,7 @@ public class NavigationLogTests
         // 같은 곳의 끝내 실패한 탐색 둘은 결과를 하나씩 받는다.
         Begin(log, "s8");
         Begin(log, "s8");
-        waiting = Begin(log, "s9");
-        log.Wait(waiting);
+        waiting = Busy(log, "s9");
         log.GiveUp(waiting);
         Assert.Equal(NavigationEnd.Late, Fail(log, "s8"));
         Assert.Equal(NavigationEnd.Latest, Complete(log, "s8"));
@@ -374,19 +351,194 @@ public class NavigationLogTests
         // 시킬 준비 중에 들어온 알림은 그 뒤 기다리게 된 다시 시키기를 그만두게 하지 않는다.
         var prepared = log.Prepare("k9");
         var early = log.Arrive();
-        log.Send(prepared);
+        log.Send(prepared, noticesInCall: false);
         log.Wait(prepared);
         Assert.False(log.Start("k", early));
         Assert.True(log.IsWaiting(prepared));
         log.Cancel(prepared);
 
         // 갈 곳을 바꾸기 전에 들어온 알림은 바꾼 다시 시키기를 그만두게 하지 않는다.
-        waiting = Begin(log, "h9");
-        log.Wait(waiting);
+        waiting = Busy(log, "h9");
         var arrival2 = log.Arrive();
         var redirected = log.Redirect(waiting, "h10")!;
         Assert.False(log.Start("h9", arrival2));
         Assert.True(log.IsWaiting(redirected));
+    }
+
+    [Fact]
+    public void 시키는_호출_안의_알림은_그_탐색과_짝짓지_않고_호출_뒤_시작한_탐색이_그_호출을_밀어낸다()
+    {
+        var log = New();
+        Begin(log, "b8");
+        Start(log, "b8");
+
+        // 뷰가 있으면 호출 안에서 온 결과는 시키는 탐색의 것이 아니다. 그 탐색이 바빠 거절되면 다시 시킬 곳으로 남는다.
+        var calling = log.Prepare("b9");
+        log.Send(calling, noticesInCall: false);
+        Assert.Equal(NavigationEnd.Superseded, log.End(null, log.Arrive(), isCompleted: false, out _));
+        Assert.False(log.IsOvertaken(calling));
+        log.Wait(calling);
+        Assert.Equal("b9", log.Pending);
+
+        // 다시 시키는 호출 안에서 겹쳐 시킨 따라가기가 기다리게 되면 그 호출은 밀려났고, 받아져도 그 따라가기는 남는다.
+        log.Send(calling, noticesInCall: false);
+        var overlapped = log.Prepare("b10");
+        log.Send(overlapped, noticesInCall: false);
+        log.Wait(overlapped);
+        Assert.True(log.IsOvertaken(calling));
+        log.Accept(calling, log.Arrive());
+        Assert.False(log.IsLatest(calling));
+        Assert.True(log.IsWaiting(overlapped));
+        Assert.Equal("b10", log.Pending);
+        log.Cancel(overlapped);
+        Assert.Equal(NavigationEnd.Latest, Complete(log, "b9"));
+
+        // 바빠 거절된 호출 안에서 셸이 시작한 새 탐색은 처리가 미뤄져도 그 따라가기를 그만두게 한다.
+        var busy = log.Prepare("d9");
+        log.Send(busy, noticesInCall: false);
+        var startedInCall = log.Arrive();
+        log.Wait(busy);
+        Assert.True(log.Start("y", startedInCall));
+        Assert.False(log.Contains(busy));
+        Assert.True(log.HasLater(busy));
+        Assert.Equal(NavigationEnd.Latest, Complete(log, "y"));
+
+        // 기다림 뒤에 시킨 탐색의 호출 안에서 셸이 시작한 탐색은 그 탐색보다 뒤라 그 실패가 가장 뒤의 실패고, 그 호출을 밀어낸다. 시킬 준비만 된 탐색은 밀어내지 않는다.
+        Busy(log, "w9");
+        var asked = log.Prepare("c");
+        log.Send(asked, noticesInCall: false);
+        var outer = log.Prepare("o");
+        Assert.False(log.IsOvertaken(asked));
+        log.Cancel(outer);
+        Start(log, "x");
+        Assert.Equal(NavigationEnd.Latest, Fail(log, "x"));
+        Assert.True(log.IsOvertaken(asked));
+        log.Cancel(asked);
+
+        // 셸이 다시 시킬 곳으로 바로 가도 그 시작이 기다림 뒤에 시킨 탐색보다 뒤다.
+        Busy(log, "a9");
+        asked = log.Prepare("c");
+        log.Send(asked, noticesInCall: false);
+        Assert.False(Start(log, "a9"));
+        Assert.Equal(NavigationEnd.Latest, Fail(log, "a9"));
+        Assert.True(log.IsOvertaken(asked));
+        log.Cancel(asked);
+
+        // 호출 안에서 셸이 시작한 탐색이 끝나도 그 호출의 탐색은 함께 끝나지 않는다. 셸이 그 탐색을 받으면 호출 안에서 시작한 탐색은 그보다 앞이다.
+        // 셸이 바로 간 다시 시키기는 다시 시키지 않는다.
+        var went = Busy(log, "a9");
+        asked = log.Prepare("c");
+        log.Send(asked, noticesInCall: false);
+        Assert.False(Start(log, "a9"));
+        Assert.False(log.Send(went, noticesInCall: false));
+        Assert.Equal(NavigationEnd.Latest, Complete(log, "a9"));
+        Assert.True(log.Contains(asked));
+        Start(log, "t");
+        log.Accept(asked, log.Arrive());
+        Assert.Equal("c", log.Pending);
+        Assert.Equal(NavigationEnd.Latest, Complete(log, "c"));
+
+        // 같은 곳이면 결과는 셸이 받은 그 탐색(자리가 뒤)의 것이다.
+        asked = log.Prepare("e");
+        log.Send(asked, noticesInCall: false);
+        Start(log, "e");
+        log.Accept(asked, log.Arrive());
+        Assert.False(Start(log, "e"));
+        Assert.Equal(NavigationEnd.Latest, Fail(log, "e"));
+        Assert.False(log.Contains(asked));
+        Assert.Equal(NavigationEnd.Latest, Complete(log, "e"));
+
+        // 호출 안에서 받아진 탐색을 셸이 바꿔 가도 셸이 스스로 시작한 탐색이 아니라 그 자리에 남는다.
+        var outerSend = log.Prepare("m");
+        log.Send(outerSend, noticesInCall: false);
+        var innerSend = log.Prepare("n");
+        log.Send(innerSend, noticesInCall: false);
+        log.Accept(innerSend, log.Arrive());
+        Start(log, "r");
+        log.Accept(outerSend, log.Arrive());
+        Assert.Equal("r", log.Pending);
+        Assert.Equal(NavigationEnd.Latest, Complete(log, "r"));
+
+        // 거절한 뒤 처리된(호출 안에서 와 미뤄진) 셸의 새 탐색도 그 거절을 밀어낸다.
+        asked = log.Prepare("c");
+        log.Send(asked, noticesInCall: false);
+        var deferred = log.Arrive();
+        log.Cancel(asked);
+        Assert.False(log.HasLater(asked));
+        log.Start("z", deferred);
+        Assert.True(log.HasLater(asked));
+        Assert.Equal(NavigationEnd.Latest, Complete(log, "z"));
+
+        // 뷰의 첫 탐색은 호출 안에서 알림이 온다. 알림 처리 중이라 호출 뒤로 미뤄진 그 시작·실패는 거절한 뒤에도 앞 탐색을 대신하거나 끝내지 않는다.
+        Begin(log, "p");
+        var first = log.Prepare("f");
+        log.Send(first, noticesInCall: true);
+        var startInCall = log.Arrive();
+        var failInCall = log.Arrive();
+        log.Cancel(first);
+        Assert.False(log.Start("f", startInCall));
+        Assert.Equal(NavigationEnd.Late, log.End(null, failInCall, isCompleted: false, out _));
+        Assert.Equal("p", log.Pending);
+
+        // 셸이 그 첫 탐색을 시작 전인 앞 탐색의 곳으로 바꿔 갔다고 알렸어도 그 시작·실패는 거절된 첫 탐색의 것이다.
+        var changed = log.Prepare("q");
+        log.Send(changed, noticesInCall: true);
+        startInCall = log.Arrive();
+        failInCall = log.Arrive();
+        log.Cancel(changed);
+        Assert.False(log.Start("p", startInCall));
+        Assert.Equal(NavigationEnd.Late, log.End("p", failInCall, isCompleted: false, out _));
+        Assert.Equal("p", log.Pending);
+
+        // 호출 중인 탐색은 끝내 실패가 함께 끝내지 않아, 그 호출이 거절되면 결과를 기다리지 않는다.
+        Assert.Equal(NavigationEnd.Latest, Complete(log, "p"));
+        var upward = log.Prepare("u");
+        log.Send(upward, noticesInCall: false);
+        var nested = Busy(log, "n9");
+        log.GiveUp(nested);
+        Assert.True(log.Contains(upward));
+        log.Cancel(upward);
+        Assert.False(log.AwaitsGivenUp);
+
+        // 셸이 바꿔 간 첫 탐색도 그 호출이 돌아오기 전에는 뒤 탐색의 완료로 함께 끝나지 않고, 받아지면 호출 안에서 셸이 시작한 탐색보다 뒤다.
+        var opening = log.Prepare("o");
+        log.Send(opening, noticesInCall: true);
+        Start(log, "r");
+        Start(log, "x");
+        Start(log, "y");
+        Assert.Equal(NavigationEnd.Superseded, Complete(log, "x"));
+        Assert.Equal("y", log.Pending);
+        log.Accept(opening, log.Arrive());
+        Assert.Equal("r", log.Pending);
+        Assert.Equal(NavigationEnd.Latest, Complete(log, "r"));
+
+        // 겹친 첫 탐색 호출의 미뤄진 알림은 그것이 들어온 가장 안쪽 호출의 것이다(둘 다 거절됐을 때, 안쪽만 받아졌을 때).
+        var outerCall = log.Prepare("a");
+        log.Send(outerCall, noticesInCall: true);
+        var innerCall = log.Prepare("b");
+        log.Send(innerCall, noticesInCall: true);
+        var innerStart = log.Arrive();
+        var innerFail = log.Arrive();
+        log.Cancel(innerCall);
+        var outerStart = log.Arrive();
+        var outerFail = log.Arrive();
+        log.Cancel(outerCall);
+        Assert.False(log.Start("b", innerStart));
+        Assert.Equal(NavigationEnd.Late, log.End("b", innerFail, isCompleted: false, out _));
+        Assert.False(log.Start("a", outerStart));
+        Assert.Equal(NavigationEnd.Late, log.End("a", outerFail, isCompleted: false, out _));
+
+        outerCall = log.Prepare("a");
+        log.Send(outerCall, noticesInCall: true);
+        innerCall = log.Prepare("b");
+        log.Send(innerCall, noticesInCall: true);
+        innerStart = log.Arrive();
+        var innerComplete = log.Arrive();
+        log.Accept(innerCall, log.Arrive());
+        log.Cancel(outerCall);
+        log.Start("b", innerStart);
+        Assert.Equal(NavigationEnd.Latest, log.End("b", innerComplete, isCompleted: true, out _));
+        Assert.Null(log.Pending);
     }
 
     private static NavigationLog<string> New() => new((a, b) => a == b);
@@ -394,8 +546,23 @@ public class NavigationLogTests
     private static NavigationLog<string>.Navigation Begin(NavigationLog<string> log, string location)
     {
         var navigation = log.Prepare(location);
-        log.Send(navigation);
+        Send(log, navigation);
         return navigation;
+    }
+
+    // 셸이 바빠 받지 않은 따라가기다(받지 않은 채 기다림이 됨).
+    private static NavigationLog<string>.Navigation Busy(NavigationLog<string> log, string location)
+    {
+        var navigation = log.Prepare(location);
+        log.Send(navigation, noticesInCall: false);
+        log.Wait(navigation);
+        return navigation;
+    }
+
+    private static void Send(NavigationLog<string> log, NavigationLog<string>.Navigation navigation)
+    {
+        log.Send(navigation, noticesInCall: false);
+        log.Accept(navigation, log.Arrive());
     }
 
     private static bool Start(NavigationLog<string> log, string location) => log.Start(location, log.Arrive());
