@@ -13,9 +13,10 @@ public enum NavigationEnd
     Late,
 }
 
-// 뷰가 셸에 시켰거나 셸이 시작을 알린 탐색을 차례대로 적는다. 셸의 알림은 위치만 주어 어느 탐색의 것인지 이 기록으로 가린다.
-// 알림은 들어온 차례대로 하나씩 끝까지 처리해야 한다(부르는 쪽이 지킨다). 위치 비교(isSame)는 메시지를 돌려 그 사이 탐색을 시키거나(Begin)
-// 거절될(Cancel) 수 있어, 알림마다 들어온 차례(Arrive)를 받아 그 뒤에 시킨 탐색은 그 알림의 짝에서 빼고, 비교 중에 거절된 탐색도 짝에서 뺀다.
+// 뷰가 셸에 시켰거나 시킬 탐색, 셸이 시작을 알린 탐색을 차례대로 적는다. 셸의 알림은 위치만 주어 어느 탐색의 것인지 이 기록으로 가린다.
+// 알림은 들어온 차례대로 하나씩 끝까지 처리해야 한다(부르는 쪽이 지킨다). 위치 비교(isSame)는 메시지를 돌려 그 사이 탐색을 시키거나(Send)
+// 거절되거나(Cancel) 다시 시키기의 상태가 바뀔(Wait·Redirect·GiveUp) 수 있어, 알림마다 들어온 차례(Arrive)를 받아 그 뒤에 시킨 탐색은 그 알림의 짝에서 빼고,
+// 비교 중에 후보에서 빠진 탐색도 짝에서 뺀다.
 public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
 {
     // 끝난 탐색의 늦은 결과를 알아보려고 남겨 두는 수다. 늦은 결과는 곧 오므로 최근 것만 둔다.
@@ -24,6 +25,10 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
     private readonly List<Navigation> _entries = [];
     private readonly List<Navigation> _finished = [];
     private long _order;
+
+    // 셸에 아직 시키지 않은 탐색(시킬 준비 중, 셸이 받지 않아 다시 시킬 것)의 차례다. 어느 알림보다도 뒤라 알림의 짝·대신할 자리·위치 없는 결과의 대상에서 빠지고,
+    // 그 사이 셸이 시작을 알린 탐색은 그 앞에 적는다. 셸에 시키는 때(Send)에 차례를 받는다.
+    private const long Unsent = long.MaxValue;
 
     public sealed class Navigation
     {
@@ -34,22 +39,89 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
             Order = order;
         }
 
-        internal T Location { get; }
+        public T Location { get; }
 
         internal bool HasStarted { get; set; }
 
-        internal long Order { get; }
+        internal long Order { get; set; }
+
+        // 셸이 받지 않아(바쁨) 다시 시킬 탐색이다. 셸이 받은 다른 탐색이 대신하면 기록에서 빠진다.
+        internal bool IsWaiting { get; set; }
+
+        // 처음 기다리기 시작한 차례다(갈 곳을 바꾸면 그때). 그 뒤에 들어온 알림만 다시 시키기를 그만두게 한다.
+        internal long WaitingSince { get; set; } = Unsent;
     }
 
     public T? Pending => _entries.Count > 0 ? _entries[^1].Location : null;
 
-    // 셸에 시키기 전에 적는다. 첫 탐색은 시작 알림과 결과가 시키는 호출 안에서 온다.
-    public Navigation Begin(T location)
+    // 시킬 탐색을 가는 곳으로 적는다. 시키기 전에 메시지를 돌리는 일(떠남 알림)이 있으면 그 사이 들어온 알림과 짝짓지 않게 차례는 시킬 때 받는다.
+    public Navigation Prepare(T location)
     {
-        var navigation = new Navigation(location, hasStarted: false, ++_order);
+        var navigation = new Navigation(location, hasStarted: false, Unsent);
         _entries.Add(navigation);
         return navigation;
     }
+
+    // 셸에 시키기 바로 전이다(첫 탐색은 시작 알림과 결과가 시키는 호출 안에서 온다). 다시 시키는 탐색도 이때 새 차례를 받는다.
+    // 자리도 시킨 탐색·기다리는 탐색의 뒤(시킬 준비 중인 탐색의 앞)로 옮긴다. 떠남 알림 중 끼어든 탐색이 먼저 시켜졌으면 기록의 자리와 시킨 차례가 다르다.
+    public void Send(Navigation navigation)
+    {
+        if (!_entries.Remove(navigation))
+            return;
+        navigation.Order = ++_order;
+        navigation.IsWaiting = false;
+        _entries.Insert(_entries.FindLastIndex(entry => IsSent(entry) || entry.IsWaiting) + 1, navigation);
+    }
+
+    // 셸이 받았다. 그 앞에서 다시 시키기를 기다리던 탐색은 이 탐색이 대신한다.
+    public void Accept(Navigation navigation)
+    {
+        var index = _entries.IndexOf(navigation);
+        foreach (var waiting in _entries.Take(Math.Max(index, 0)).Where(entry => entry.IsWaiting).ToList())
+            _entries.Remove(waiting);
+    }
+
+    // 셸이 앞 탐색 때문에 받지 않았다. 가는 곳으로 남겨 두고 다시 시킨다.
+    public void Wait(Navigation navigation)
+    {
+        navigation.Order = Unsent;
+        navigation.IsWaiting = true;
+        if (navigation.WaitingSince == Unsent)
+            navigation.WaitingSince = ++_order;
+    }
+
+    // 다시 시키기를 기다리는 가장 뒤의 탐색이 갈 곳을 바꾼다. 기다리는 중이 아니거나(시키는 중, 끝남) 뒤에 시킬 탐색이 있으면 바꾸지 않는다(null).
+    // 위치 비교 중에 바뀐 것을 비교 뒤 확인이 가려내도록 새 항목으로 대신한다. 바꾼 뒤의 알림만 이것을 그만두게 하도록 적은 차례도 새로 받는다.
+    public Navigation? Redirect(Navigation navigation, T location)
+    {
+        if (!IsWaiting(navigation) || !IsLatest(navigation))
+            return null;
+        var redirected = new Navigation(location, hasStarted: false, Unsent) { IsWaiting = true, WaitingSince = ++_order };
+        _entries[^1] = redirected;
+        return redirected;
+    }
+
+    // 따라가기가 끝내 실패했다. 결과를 기다리던 앞 탐색도 함께 끝난 것으로 두어 가는 곳에서 빼고(그 결과가 늦게 오면 늦은 것이다), 앞에서 기다리던 다시 시키기도 그만둔다.
+    public void GiveUp(Navigation navigation)
+    {
+        var index = _entries.IndexOf(navigation);
+        if (index < 0)
+            return;
+        var earlier = _entries.Take(index).Where(entry => IsSent(entry) || entry.IsWaiting).ToList();
+        _entries.Remove(navigation);
+        _entries.RemoveAll(earlier.Contains);
+        AddFinished(earlier.Where(IsSent));
+    }
+
+    // 결과를 기다리거나 시킬 탐색으로 남았다. 끝났거나 거절됐거나 다른 탐색이 대신했으면 아니다.
+    public bool Contains(Navigation navigation) => _entries.Contains(navigation);
+
+    public bool IsWaiting(Navigation navigation) => navigation.IsWaiting && _entries.Contains(navigation);
+
+    // 남아 있고 셸이 시작을 알리지 않았다(기다림, 시키는 중 포함).
+    public bool IsUnstarted(Navigation navigation) => !navigation.HasStarted && _entries.Contains(navigation);
+
+    public bool IsLatest(Navigation navigation) => _entries.Count > 0 && _entries[^1] == navigation;
 
     // 셸이 받지 않았다. 셸이 바꿔 간 탐색은 새 항목으로 대신해 시킨 쪽의 항목은 기록에 없어, 그 호출이 거절돼도 셸이 시작한 탐색은 지우지 않는다.
     // 시키는 호출 안에서 뒤 탐색의 완료로 함께 끝났어도 지운다. 남기면 그곳의 결과를 늦은 것으로 본다.
@@ -64,28 +136,46 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
 
     // 시작 알림이다. 끝난 탐색과는 짝짓지 않는다(최근 폴더로 다시 들어감). 짝이 없으면 셸이 스스로 시작한 탐색(뷰 안에서 연 폴더, 시킨 곳을 셸이 바꿔 간 것)이라 새로 적는다.
     // 셸은 받은 차례대로 시작하므로 시작을 알리지 않은 가장 앞의 탐색을 셸이 바꿔 간 것으로 보고 그 자리를 대신한다. 남겨 두면 뒤에 같은 곳으로 다시 시킨 탐색의 알림을 가져간다.
-    // 그런 탐색이 없으면 그 알림 뒤에 시킨 탐색보다 앞에 적는다. 새로 적은 탐색이 가장 뒤의 것이면(새 가는 곳) 참을 돌려준다.
+    // 다시 시키기를 기다리는 같은 곳이 있으면 셸이 그리로 바로 간 것이라 그 탐색이 시작한 것으로 본다.
+    // 그런 탐색도 없으면 그 알림 뒤에 시킨 탐색보다 앞에 적는다. 셸이 받은 새 탐색이라 알림 전부터 기다리던 다시 시키기는 그만둔다(앞 탐색의 자리를 대신한 것은 그대로 둔다).
+    // 새로 적은 탐색이 가장 뒤의 것이면(새 가는 곳) 참을 돌려준다.
     public bool Start(T location, long arrival)
     {
-        var unstarted = _entries.FindAll(navigation => !navigation.HasStarted && navigation.Order < arrival);
-        // 앞 후보를 비교하는 사이 거절된 후보는 비교하지 않고, 비교하는 사이 거절된 후보는 짝짓지 않는다.
-        if (unstarted.Find(navigation => IsKept(navigation) && isSame(navigation.Location, location) && IsKept(navigation)) is { } found)
+        // 끝난 탐색은 짝이 아니라 비교 중에 끝난 것(끝내 실패)도 뺀다.
+        bool IsUnstartedCandidate(Navigation navigation) => !navigation.HasStarted && IsCandidate(navigation, arrival) && _entries.Contains(navigation);
+        var unstarted = _entries.FindAll(IsUnstartedCandidate);
+        // 앞 후보를 비교하는 사이 후보에서 빠진 것은 비교하지 않고, 비교하는 사이 빠진 것은 짝짓지 않는다.
+        if (unstarted.Find(navigation => IsUnstartedCandidate(navigation) && isSame(navigation.Location, location) && IsUnstartedCandidate(navigation)) is { } found)
         {
             found.HasStarted = true;
             return false;
         }
 
-        var index = _entries.FindIndex(navigation => !navigation.HasStarted && navigation.Order < arrival);
+        var waiting = _entries.FindAll(navigation => IsWaitingBefore(navigation, arrival));
+        if (waiting.Find(navigation => IsWaitingBefore(navigation, arrival) && isSame(navigation.Location, location) && IsWaitingBefore(navigation, arrival)) is { } went)
+        {
+            went.IsWaiting = false;
+            went.HasStarted = true;
+            went.Order = arrival;
+            return false;
+        }
+
+        var index = _entries.FindIndex(IsUnstartedCandidate);
+        Navigation started;
         if (index >= 0)
-            _entries[index] = new Navigation(location, hasStarted: true, _entries[index].Order);
+        {
+            started = new Navigation(location, hasStarted: true, _entries[index].Order);
+            _entries[index] = started;
+        }
         else
         {
             index = _entries.FindIndex(navigation => navigation.Order > arrival);
-            index = index < 0 ? _entries.Count : index;
-            _entries.Insert(index, new Navigation(location, hasStarted: true, arrival));
+            started = new Navigation(location, hasStarted: true, arrival);
+            _entries.Insert(index < 0 ? _entries.Count : index, started);
+            _entries.RemoveAll(navigation => IsWaitingBefore(navigation, arrival));
         }
 
-        return index == _entries.Count - 1;
+        return IsLatest(started);
     }
 
     // 결과(완료·실패)다. 같은 곳의 후보는 시작을 알린 가장 뒤의 탐색, 최근 끝난 탐색, 시작을 알리지 않은 가장 뒤의 탐색 차례로 본다.
@@ -96,32 +186,46 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
     {
         if (location is not null)
         {
-            var candidates = Enumerable.Reverse(_entries.FindAll(navigation => navigation.HasStarted && navigation.Order < arrival))
-                .Concat(Enumerable.Reverse(_finished))
-                .Concat(Enumerable.Reverse(_entries.FindAll(navigation => !navigation.HasStarted && navigation.Order < arrival)))
+            var candidates = Enumerable.Reverse(_entries.FindAll(navigation => navigation.HasStarted && IsCandidate(navigation, arrival)))
+                .Concat(Enumerable.Reverse(_finished.FindAll(navigation => IsCandidate(navigation, arrival))))
+                .Concat(Enumerable.Reverse(_entries.FindAll(navigation => !navigation.HasStarted && IsCandidate(navigation, arrival))))
                 .ToList();
-            // 앞 후보를 비교하는 사이 거절된 후보는 비교하지 않고, 비교하는 사이 거절된 후보는 짝짓지 않는다.
-            if (candidates.Find(navigation => IsKept(navigation) && isSame(navigation.Location, location) && IsKept(navigation)) is { } found)
+            // 앞 후보를 비교하는 사이 후보에서 빠진 것은 비교하지 않고, 비교하는 사이 빠진 것은 짝짓지 않는다.
+            if (candidates.Find(navigation => IsCandidate(navigation, arrival) && isSame(navigation.Location, location) && IsCandidate(navigation, arrival)) is { } found)
                 return _entries.Contains(found) ? Finish(_entries.IndexOf(found), isCompleted) : NavigationEnd.Late;
         }
 
-        var index = _entries.FindLastIndex(navigation => navigation.Order < arrival);
+        var index = _entries.FindLastIndex(navigation => IsCandidate(navigation, arrival));
         if (index >= 0)
             return Finish(index, isCompleted);
         return _entries.Count > 0 ? NavigationEnd.Superseded : NavigationEnd.Latest;
     }
 
-    private bool IsKept(Navigation navigation) => _entries.Contains(navigation) || _finished.Contains(navigation);
+    // 그 알림의 짝이 될 수 있는 탐색이다. 알림이 들어오기 전에 셸에 시켰고(시키지 않은 것, 다시 시키기를 기다리는 것, 그 뒤 다시 시킨 것은 아님)
+    // 기록에 남은 것이다(거절된 것은 아님). 끝난 탐색은 늦은 결과의 짝이다.
+    private bool IsCandidate(Navigation navigation, long arrival) =>
+        navigation.Order < arrival && (_entries.Contains(navigation) || _finished.Contains(navigation));
+
+    private static bool IsSent(Navigation navigation) => navigation.Order != Unsent;
+
+    private bool IsWaitingBefore(Navigation navigation, long arrival) => navigation.WaitingSince < arrival && IsWaiting(navigation);
 
     // 완료는 뷰가 그곳에 닿아 앞의 탐색도 함께 끝낸다. 실패는 뷰를 옮기지 않아 그 탐색만 끝내고, 앞의 탐색은 결과를 기다린다.
+    // 아직 시키지 않은 탐색은 자리와 상관없이 뒤의 것이라 남기고 밀려남으로 본다(뒤 탐색의 호출이 돌아오기 전이라 그 앞에서 기다리는 다시 시키기).
     private NavigationEnd Finish(int index, bool isCompleted)
     {
-        var isSuperseded = index < _entries.Count - 1;
-        var start = isCompleted ? 0 : index;
-        _finished.AddRange(_entries.GetRange(start, index + 1 - start));
-        _entries.RemoveRange(start, index + 1 - start);
+        var navigation = _entries[index];
+        var isSuperseded = index < _entries.Count - 1 || _entries.Take(index).Any(entry => !IsSent(entry));
+        var ended = isCompleted ? _entries.Take(index + 1).Where(IsSent).ToList() : [navigation];
+        _entries.RemoveAll(ended.Contains);
+        AddFinished(ended);
+        return isSuperseded ? NavigationEnd.Superseded : NavigationEnd.Latest;
+    }
+
+    private void AddFinished(IEnumerable<Navigation> ended)
+    {
+        _finished.AddRange(ended);
         if (_finished.Count > FinishedLimit)
             _finished.RemoveRange(0, _finished.Count - FinishedLimit);
-        return isSuperseded ? NavigationEnd.Superseded : NavigationEnd.Latest;
     }
 }

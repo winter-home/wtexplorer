@@ -32,10 +32,21 @@ internal sealed class ExplorerHost : HwndHost
     // 이력의 위치로 시킨 탐색이 가는 곳이다. 다른 탐색이 그것을 대신했는지 가린다.
     private byte[]? _resumeTarget;
     private byte[]? _location;
-    private byte[]? _pending;
 
-    // 시킨 탐색과 셸이 시작한 탐색이다. 셸 알림이 어느 탐색의 것인지 가린다.
+    // 시킨 탐색과 셸이 시작한 탐색이다. 셸 알림이 어느 탐색의 것인지 가리고, 가장 뒤의 것이 가는 곳이다.
     private readonly NavigationLog<byte[]> _log = new(Native.ILIsEqual);
+
+    private byte[]? Pending => _log.Pending;
+
+    // 셸이 앞 탐색 때문에 받지 않아(ERROR_BUSY) 다시 시킬 따라가기와 그만 시킬 때다(Environment.TickCount64).
+    private NavigationLog<byte[]>.Navigation? _retry;
+    private long _retryUntil;
+
+    // 다시 시키는 루프가 돈다. 루프는 하나다.
+    private bool _isRetrying;
+
+    // 이 뷰의 브라우저에 탐색을 시키는 호출 안이다. 셸이 그 안에서 메시지를 돌려도 다시 시키기는 다음 차례로 미룬다.
+    private bool _isSending;
 
     // 완료를 적용하는 중이라 닿은 곳이 검색 결과인지 아직 모른다(그동안 _search는 비어 있다). 그 사이 이 뷰가 처리하는 입력은 CurrentSearch로 판정한다.
     private byte[]? _arriving;
@@ -111,7 +122,7 @@ internal sealed class ExplorerHost : HwndHost
     public byte[]? Place => _search?.Origin ?? _location;
 
     // 뷰가 그 폴더를 보이고 있는지다. 다른 곳으로 가는 중이면 가는 곳으로 답한다. 그 폴더에서 검색한 결과를 보는 중이면 아니다.
-    public bool IsAt(byte[] idList) => (_pending ?? (_search is null ? _location : null)) is { } place && Native.ILIsEqual(place, idList);
+    public bool IsAt(byte[] idList) => (Pending ?? (_search is null ? _location : null)) is { } place && Native.ILIsEqual(place, idList);
 
     // 지금 위치의 검색이다. 완료를 적용하는 중이면 닿은 곳으로 이력에서 찾는다.
     // 셸 비교라 메시지를 돌려, 이 뷰가 처리하는 입력에서만 쓴다. 창이 읽는 Place·IsAt은 그동안 닿은 곳으로 답하고 뒤이은 Navigated가 맞춘다.
@@ -149,12 +160,12 @@ internal sealed class ExplorerHost : HwndHost
     // 아직 닿은 곳이 없을 때 첫 탐색이 가는 이력의 위치다. 다시 만든 뷰가 그 위치를 확인하는 중(다른 탐색이 없음)이거나
     // 그리로 시킨 탐색이 지금 가는 곳일 때만 있다. 탭 경로로 여는 중이거나 다른 탐색이 대신했으면 그 탐색이 닿을 때까지 없다.
     public byte[]? ResumePlace =>
-        !_isResumeTried && _pending is null ? _trail.Place
-        : _isResumeBrowsing && _pending is { } going && ReferenceEquals(going, _resumeTarget) ? _trail.Place
+        !_isResumeTried && Pending is null ? _trail.Place
+        : _isResumeBrowsing && Pending is { } going && ReferenceEquals(going, _resumeTarget) ? _trail.Place
         : null;
 
     // 닿은 곳이나 가는 곳이 있다. 없으면(다시 만들어 첫 탐색 전, 열지 못함) 이름 바뀜·지워짐을 이력이 스스로 따라간다.
-    public bool IsPlaced => _location is not null || _pending is not null;
+    public bool IsPlaced => _location is not null || Pending is not null;
 
     public bool CanGoUp { get; private set; }
 
@@ -240,7 +251,7 @@ internal sealed class ExplorerHost : HwndHost
     // 검색 결과의 위는 검색한 폴더다. 셸에서 검색 결과의 상위는 바탕 화면이다.
     public bool GoUp() => CurrentSearch is { } search ? Browse(search.Origin) : GoToParent();
 
-    // Browse처럼 시키기 전에 가는 곳(지금 위치의 바로 위)을 적는다. 시작하지 못하면 되돌리되 실패는 알리지 않아, 떠남도 셸이 받은 뒤에 알린다.
+    // 가는 곳은 앱이 아는 지금 위치의 바로 위로 적는다. 시작하지 못하면 실패는 알리지 않아, 떠남도 셸이 받은 뒤에 알린다.
     private bool GoToParent()
     {
         if (!CanGoUp || _browser is null || _location is null || ShellPath.Parent(_location) is not { } parent)
@@ -248,13 +259,10 @@ internal sealed class ExplorerHost : HwndHost
             return false;
         }
 
-        var pending = _pending;
-        var navigation = _log.Begin(parent);
-        _pending = parent;
-        if (_browser.BrowseToIDList(IntPtr.Zero, Native.SBSP_PARENT) != 0)
+        var navigation = _log.Prepare(parent);
+        if (Send(navigation, Native.SBSP_PARENT) != 0)
         {
             _log.Cancel(navigation);
-            _pending = pending;
             return false;
         }
 
@@ -351,45 +359,64 @@ internal sealed class ExplorerHost : HwndHost
         }
 
         // 가는 중이면 가는 곳으로 판정한다. 앞서 따라간 탐색이 끝나기 전에 다음 변경이 올 수 있다.
-        if ((_pending ?? _location) is not { } current)
+        if ((Pending ?? _location) is not { } current)
         {
             return;
         }
 
+        var basis = UnstartedRetry();
         var place = move.Unsearched(current);
+        byte[] destination;
         if (to is not null)
         {
-            if (move.Moved(place) is not { } destination)
+            if (move.Moved(place) is not { } moved)
             {
                 return;
             }
 
-            // 뷰는 이름이 바뀐 폴더를 옛 PIDL로 계속 보이거나 그리로 가는 중이다. 따라가는 탐색이 시작하지 못하거나
-            // 끝나기 전에 다음 변경(이어진 이름 바꿈)이 와도 새 이름으로 판정하도록 먼저 고쳐 적는다.
-            if (_pending is null)
+            // 뷰는 이름이 바뀐 폴더를 옛 PIDL로 계속 보인다. 따라가는 탐색이 시작하지 못하거나 끝나기 전에 다음 변경(이어진 이름 바꿈)이 와도
+            // 새 이름으로 판정하도록 먼저 고쳐 적는다. 가는 중이면 따라가는 탐색이 가는 곳이 된다.
+            if (Pending is null)
             {
-                _location = destination;
+                _location = moved;
                 _search = null;
                 _arriving = null;
             }
-            else
-            {
-                _pending = destination;
-            }
 
-            Browse(destination);
+            destination = moved;
         }
         else if (move.Remaining(current) is { } remaining)
         {
-            Browse(remaining);
+            destination = remaining;
         }
+        else
+        {
+            return;
+        }
+
+        // 판정한 가는 곳(다시 시키기)을 셸 조회가 메시지를 돌리는 사이 셸이 받은 다른 탐색이 대신했거나 끝내 실패했으면 따라가지 않는다.
+        if (basis is not null && !_log.Contains(basis))
+        {
+            return;
+        }
+
+        // 다시 시키기를 기다리는 중이면 다시 시킬 곳만 바꾼다(떠남은 처음 시킬 때 알렸다).
+        if (_retry is { } retry && _log.Redirect(retry, destination) is { } redirected)
+        {
+            _retry = redirected;
+            _retryUntil = Environment.TickCount64 + RetryLimit;
+            return;
+        }
+
+        Browse(destination, isOpening: false, out _, isFollow: true);
     }
 
     private bool Browse(byte[] location) => Browse(location, isOpening: false, out _);
 
     // isOpening은 첫 탐색(Open)인지다. 시키기 전에 적는다. 셸은 호출 안에서 메시지를 돌려 실패 알림이 그 안에서 처리될 수 있다.
     // 이 뷰가 셸 알림을 처리하는 중에 부른 호출이면 그 안의 알림은 호출이 돌아온 뒤로 미뤄진다.
-    private bool Browse(byte[] location, bool isOpening, out int error)
+    // isFollow는 이름 바뀜·지워짐을 따라가는 탐색이다. 앞서 따라간 탐색이 끝나기 전이면 셸이 받지 않아 잠시 뒤 다시 시킨다(RetryFollow).
+    private bool Browse(byte[] location, bool isOpening, out int error, bool isFollow = false)
     {
         error = 0;
         if (_browser is null)
@@ -401,50 +428,193 @@ internal sealed class ExplorerHost : HwndHost
 
         // 가는 곳은 시키기 전에 적고 알린다. 셸의 시작 알림은 호출이 돌아온 뒤에 온다(뷰의 첫 탐색만 호출 안에서 온다).
         // 그때까지 IsAt이 떠나는 폴더로 답하고, 그때 알리면 그 사이에 처리된 입력과 순서가 어긋난다.
-        // 시작하지 못했으면 되돌리고 알린다. 실패 알림 없이 돌아오면 가지 않는 곳이 가는 곳으로 남고, 떠난다고 들은 쪽은 떠나지 않은 것을 모른다.
-        // 그 알림은 셸이 알린 실패처럼 넘겨서 한다. 부른 쪽이 이력과 검색 목록을 되돌린 뒤에 받게 한다.
-        var pending = _pending;
-        _pending = location;
-        Leaving?.Invoke();
-
-        // 떠남을 받은 쪽의 셸 조회가 메시지를 돌리는 사이 탭이 닫혔거나 셸이 시작한 탐색이 알려졌을 수 있다.
-        // 기록은 그 뒤에 적어 아직 시키지 않은 탐색이 그 알림의 짝이 되지 않게 하고, 거절되면 그 탐색을 가는 곳으로 둔다.
-        if (_browser is not { } browser)
-        {
-            _pending = pending;
-            return false;
-        }
-
-        if (!ReferenceEquals(_pending, location))
-        {
-            pending = _pending;
-            _pending = location;
-        }
-
-        var navigation = _log.Begin(location);
-
-        var target = GCHandle.Alloc(location, GCHandleType.Pinned);
+        // 떠남을 받은 쪽의 셸 조회가 메시지를 돌리는 사이 들어온 알림은 아직 시키지 않은 이 탐색과 짝짓지 않는다(Prepare).
+        // 시작하지 못했으면 기록에서 빼고 알린다. 실패 알림 없이 돌아오면 떠난다고 들은 쪽은 떠나지 않은 것을 모른다.
+        var navigation = _log.Prepare(location);
         try
         {
-            error = browser.BrowseToIDList(target.AddrOfPinnedObject(), Native.SBSP_ABSOLUTE);
-            if (error == 0)
+            Leaving?.Invoke();
+        }
+        catch
+        {
+            // 받은 쪽이 실패해도 시키지 않은 탐색이 가는 곳으로 남지 않게 한다.
+            _log.Cancel(navigation);
+            throw;
+        }
+
+        // 떠남을 받은 쪽의 셸 조회가 메시지를 돌리는 사이 탭이 닫혔을 수 있다.
+        if (_browser is null)
+        {
+            _log.Cancel(navigation);
+            return false;
+        }
+
+        error = Send(navigation, Native.SBSP_ABSOLUTE);
+        if (error == 0)
+        {
+            return true;
+        }
+
+        // 셸이 받을 때까지 가는 곳으로 둔다. 다시 시키는 루프는 하나다. 앞서 다시 시키던 따라가기(그 호출 중이라 갈 곳을 바꾸지 못함)는 이 탐색이 대신한다.
+        if (isFollow && error == ERROR_BUSY && _log.Contains(navigation))
+        {
+            _log.Wait(navigation);
+            _retryUntil = Environment.TickCount64 + RetryLimit;
+            if (UnstartedRetry() is { } replaced)
             {
-                return true;
+                _log.Cancel(replaced);
             }
 
-            _log.Cancel(navigation);
-            _pending = pending;
-            Dispatcher.BeginInvoke(() =>
+            _retry = navigation;
+            if (!_isRetrying)
             {
-                Failed?.Invoke();
-                ReopenIfBlank();
-            });
+                RetryFollow();
+            }
+
+            return true;
+        }
+
+        // 다시 시키던 따라가기를 대신하려던 새 따라가기가 거절됐으면 따라가기가 끝내 실패한 것이다.
+        if (isFollow && UnstartedRetry() is not null)
+        {
+            GiveUpFollow(navigation);
             return false;
+        }
+
+        _log.Cancel(navigation);
+        NotifyFailed();
+        return false;
+    }
+
+    // 앞 탐색이 끝나지 않아 셸이 받지 않았다.
+    private const int ERROR_BUSY = unchecked((int)0x800700AA);
+
+    // 다시 시킬 곳을 정한 때부터 다시 시키는 동안이다(밀리초). 앞서 따라간 탐색은 곧 끝나거나, 가던 곳이 없어졌으면 셸이 상자를 띄우고 닫힐 때까지 끝내지 않는다.
+    private const long RetryLimit = 1000;
+
+    // 셸에 시킨다. 기록의 차례는 시키기 바로 전에 받고, 셸이 받으면 다시 시키기를 기다리던 앞 탐색을 그만둔다. SBSP_PARENT면 위치를 넘기지 않는다.
+    private int Send(NavigationLog<byte[]>.Navigation navigation, uint flags)
+    {
+        var target = GCHandle.Alloc(navigation.Location, GCHandleType.Pinned);
+        var wasSending = _isSending;
+        _isSending = true;
+        try
+        {
+            _log.Send(navigation);
+            var error = _browser!.BrowseToIDList(flags == Native.SBSP_PARENT ? IntPtr.Zero : target.AddrOfPinnedObject(), flags);
+            if (error == 0)
+            {
+                _log.Accept(navigation);
+            }
+
+            return error;
         }
         finally
         {
+            _isSending = wasSending;
             target.Free();
         }
+    }
+
+    // 셸이 실패를 알린 것처럼 넘겨서 알린다. 부른 쪽이 이력과 검색 목록을 되돌린 뒤에 받게 한다. 그 사이 뷰를 해제하기 시작했으면 알리지 않는다.
+    private void NotifyFailed() =>
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_closing.IsCancellationRequested)
+            {
+                return;
+            }
+
+            Failed?.Invoke();
+            ReopenIfBlank();
+        });
+
+    // 셸이 아직 받지 않은 다시 시키기다(기다림, 다시 시키는 호출 중). 셸이 받은 다른 탐색이 대신했거나 셸이 그리로 갔으면 없다.
+    private NavigationLog<byte[]>.Navigation? UnstartedRetry() => _retry is { } retry && _log.IsUnstarted(retry) ? retry : null;
+
+    // 셸이 받거나, 셸이 받은 다른 탐색이 대신하거나(기다림이 아님), 그만 시킬 때가 지나거나, 다른 오류로 거절될 때까지 다시 시킨다.
+    // 다시 시킬 따라가기(_retry)는 그 호출 안에서 새 따라가기가 대신할 수 있어 차례마다 다시 읽는다.
+    // 루프 표시는 루프가 끝나는 때 곧바로 내린다(다른 메서드를 기다리면 그 사이 새 다시 시키기가 루프 없이 남음).
+    private async void RetryFollow()
+    {
+        _isRetrying = true;
+        try
+        {
+            while (true)
+            {
+                try
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(100), _closing.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+
+                if (_browser is null || _closing.IsCancellationRequested || _retry is not { } retry)
+                {
+                    return;
+                }
+
+                if (!_log.IsWaiting(retry))
+                {
+                    _retry = null;
+                    return;
+                }
+
+                // 이 뷰의 셸 호출 안이거나 뒤에 시킬 탐색이 떠남을 알리는 중이면(셸이 받으면 그것이 대신함) 이 차례는 건너뛴다.
+                if (_isSending || !_log.IsLatest(retry))
+                {
+                    continue;
+                }
+
+                if (Environment.TickCount64 >= _retryUntil)
+                {
+                    GiveUpFollow(retry);
+                    return;
+                }
+
+                var error = Send(retry, Native.SBSP_ABSOLUTE);
+                if (!ReferenceEquals(_retry, retry))
+                {
+                    continue;
+                }
+
+                if (error == 0 || !_log.Contains(retry))
+                {
+                    _retry = null;
+                    return;
+                }
+
+                if (error == ERROR_BUSY)
+                {
+                    _log.Wait(retry);
+                    continue;
+                }
+
+                GiveUpFollow(retry);
+                return;
+            }
+        }
+        finally
+        {
+            _isRetrying = false;
+        }
+    }
+
+    // 따라가기가 끝내 실패했다(그만 시킬 때가 지남, 다른 오류, 다시 시키던 것을 대신한 새 따라가기가 거절됨). 결과를 기다리던 앞 탐색과 함께 가는 곳에서 빼고
+    // 이력의 예약을 버리고 한 번 알린다. 뷰를 해제하기 시작했으면 알리지 않는다.
+    private void GiveUpFollow(NavigationLog<byte[]>.Navigation navigation)
+    {
+        _retry = null;
+        _log.GiveUp(navigation);
+        if (_browser is null || _closing.IsCancellationRequested)
+        {
+            return;
+        }
+
+        _trail.Abandon(this);
+        NotifyFailed();
     }
 
     // 키 입력이 이 탭의 뷰로 가게 한다. 포커스는 이 창이 받아 뷰로 넘긴다.
@@ -570,7 +740,7 @@ internal sealed class ExplorerHost : HwndHost
 
         // 푸는 동안 탭이 닫혔거나 다른 곳으로 갔으면(탐색 창·주소 입력) 버린다. 탭의 경로가 바뀌었으면(그 폴더의 이름이 바뀜) 새 경로로 다시 푼다.
         // 가는 중인 곳이 앞서 시킨 첫 탐색(옛 경로를 다시 시도함)이면 버리지 않는다. 새 경로가 그것을 대신한다.
-        if (_browser is null || _location is not null || _pending is not null && !_isOpening)
+        if (_browser is null || _location is not null || Pending is not null && !_isOpening)
         {
             return;
         }
@@ -606,7 +776,7 @@ internal sealed class ExplorerHost : HwndHost
     // 경로를 푸는 동안 시킨 다른 탐색(탐색 창·주소 입력)이 실패하면 탭이 닿은 곳도 까닭도 없이 빈 채로 남는다. 탭의 경로로 다시 연다.
     private void ReopenIfBlank()
     {
-        if (_browser is not null && _location is null && _pending is null && Problem is null && !_isResolving && !_isOpening)
+        if (_browser is not null && _location is null && Pending is null && Problem is null && !_isResolving && !_isOpening)
         {
             Open();
         }
@@ -1009,14 +1179,13 @@ internal sealed class ExplorerHost : HwndHost
             // 시킨 탐색은 시킬 때 적고 알렸다. 셸이 받았던 탐색의 늦은 시작 알림도 그 뒤 시킨 탐색의 가는 곳을 덮지 않는다. 셸이 시작한 새 가는 곳만 여기서 적고 알린다.
             if (owner._log.Start(pending, arrival))
             {
-                owner._pending = pending;
                 owner.Dispatcher.BeginInvoke(() => owner.Leaving?.Invoke());
             }
         }
 
         private void NavigationComplete(byte[] location, long arrival)
         {
-            // 판정과 닿은 곳·가는 곳의 적용은 메시지를 돌리는 셸 호출(이력 기록, 뷰 꾸미기)보다 먼저 해, 그 사이 처리된 입력이 닿은 곳으로 판정하게 한다.
+            // 판정(가는 곳도 고침)과 닿은 곳의 적용은 메시지를 돌리는 셸 호출(이력 기록, 뷰 꾸미기)보다 먼저 해, 그 사이 처리된 입력이 닿은 곳으로 판정하게 한다.
             // 늦은 완료는 이미 지난 곳이라 아무것도 고치지 않는다. 밀려난 완료는 뷰가 닿은 곳이라 적되 뒤 탐색의 가는 곳은 둔다.
             var end = owner._log.End(location, arrival, isCompleted: true);
             if (end == NavigationEnd.Late)
@@ -1024,15 +1193,9 @@ internal sealed class ExplorerHost : HwndHost
                 return;
             }
 
-            // 이력 정리는 가는 곳의 검색을 남긴다. 비우기 전의 가는 곳도 넘긴다(떠남 알림 중이라 아직 기록에 없는 새 검색일 수 있음).
-            var going = owner._pending;
             owner._location = location;
             owner._search = null;
             owner._arriving = location;
-            if (end == NavigationEnd.Latest)
-            {
-                owner._pending = null;
-            }
 
             // 바탕 화면(이름 공간의 뿌리)의 PIDL은 끝 표시뿐이다.
             owner.CanGoUp = location.Length > sizeof(ushort);
@@ -1044,7 +1207,8 @@ internal sealed class ExplorerHost : HwndHost
                 owner.ActivateView();
             }
 
-            var search = owner._trail.Arrive(owner, location, owner._pending ?? going, out var version);
+            // 이력 정리는 가는 곳(떠남 알림 중인 새 검색 포함)의 검색을 남긴다.
+            var search = owner._trail.Arrive(owner, location, owner.Pending, out var version);
 
             // 그 사이 처리된 따라가기가 닿은 곳을 고쳐 적었으면 그 위치와 맞지 않는 검색을 적지 않는다.
             if (ReferenceEquals(owner._arriving, location))
@@ -1111,9 +1275,6 @@ internal sealed class ExplorerHost : HwndHost
             if (end == NavigationEnd.Latest)
             {
                 owner._trail.Abandon(owner);
-
-                // 결과를 기다리는 앞 탐색이 있으면 그곳이 가는 곳이다.
-                owner._pending = owner._log.Pending;
             }
 
             // 뷰를 만든 뒤에 실패했으면 연결이 보이지 않는 뷰에 가 있다. 브라우저가 보이는 뷰에 다시 잇는다.
