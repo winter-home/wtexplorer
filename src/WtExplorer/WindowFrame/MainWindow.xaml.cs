@@ -387,7 +387,7 @@ public partial class MainWindow : Window
             _wasTreeFocused = false;
             ShowAddress();
             ShowSearch();
-            Tree.Show(active, current.Place);
+            Tree.Show(active, current.Place, current.IsGoingTo);
 
             // 줄에서 고른 것이면 포커스를 줄에 둔다. 화살표 키로 줄 안을 옮겨 다닐 수 있어야 하고, 포인터로 고른 항목의 포커스는 버튼을 놓을 때 옮긴다.
             // 줄 밖에서 바꾼 것(단축키·메뉴)은 포커스가 줄에 있었더라도 옮긴다. 그대로 두면 포커스가 선택되지 않은 항목에 남는다.
@@ -457,11 +457,11 @@ public partial class MainWindow : Window
             // 세션에서 되살린 탭의 첫 탐색처럼 모델이 달라지지 않는 탐색에는 변경 알림이 없다. 아이콘은 여기서 맞춘다.
             UpdateTabEntries();
 
+            FollowTree(tab, host);
             if (tab == _workspace.ActiveGroup.ActiveTab)
             {
                 ShowAddress();
                 UpdateTravelButtons();
-                FollowTree();
 
                 // 검색어를 넣는 중이면 그 글자를 둔다. 앞서 시킨 탐색이 입력하는 동안 끝날 수 있다.
                 if (!_searchInput.IsEditing)
@@ -495,11 +495,8 @@ public partial class MainWindow : Window
         host.Failed += () =>
         {
             // 떠난다고 들은 탐색 창이 떠나지 않은 것을 알게 한다. 트리에서 고른 곳으로 가지 못했으면 선택이 그 항목에 남아 있고,
-            // 다른 탐색이었으면 떠날 때 받아들인(알려지지 않았던) 선택이 남아 있다.
-            if (host == ActiveHost)
-            {
-                FollowTree();
-            }
+            // 다른 탐색이었으면 떠날 때 받아들인(알려지지 않았던) 선택이 남아 있다. 보이지 않는 탭이면 그 탭에서 고른 이동만 끝낸다.
+            FollowTree(tab, host);
         };
         // 탭 경로는 here와 새 탭 모두 ShellPath.TabPathOf로 정한다. here는 탭 경로가 있고 옮길 수 있을 때만 이 탭을 옮기고,
         // 아니면 새 탭으로 넘겨 열지 못한 것과 함께 알린다. 셸이 메시지를 돌리는 사이 보이는 탭이 바뀌었으면 이 탭도 옮기지 않는다.

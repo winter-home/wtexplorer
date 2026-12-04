@@ -59,21 +59,20 @@ internal sealed class TreeHost : HwndHost
     private readonly ConditionalWeakTable<FolderTab, Mark> _marks = [];
     private FolderTab? _shownTab;
 
-    // 사용자가 트리에서 고른 항목(Item)과 그 이동이 갈 곳(Target)이다. 그곳에 닿으면 그 탭의 것으로 적는다.
-    // 닿지 못하면(실패, 셸이 알리지 않는 권한 없는 폴더) 적지 않아 고르기 전의 것이 남는다. 적어 두면 돌아올 때 고정 항목 대신 내 PC 쪽을 고른다.
-    private Choice? _choice;
-
-    // 보이는 탭의 위치다. 이미 그곳을 가리키는 항목을 고르면 이동이 일어나지 않아 곧바로 적는다.
-    private byte[]? _shownPlace;
+    // 탭마다 사용자가 트리에서 고른 항목(Item)과 그 이동이 갈 곳(Target)이다. 그 탭이 그곳에 닿으면 그 탭의 것으로 적는다.
+    // 닿기 전에 탭을 오가도 남아, 고정 항목으로 가는 탐색이 끝난 뒤 그 고정 항목을 적는다.
+    // 실패했거나 다른 곳에 닿으면 적지 않고 버려 고르기 전의 것이 남는다. 적어 두면 돌아올 때 고정 항목 대신 내 PC 쪽을 고른다.
+    private readonly ConditionalWeakTable<FolderTab, Choice> _choices = [];
 
     // 보이는 탭이 트리에 없는 위치(휴지통)에 있다. 트리가 그 뒤 스스로 고른 항목(갤러리)을 그 탭의 것으로 적는다.
     private byte[]? _unplaced;
 
-    // 사용자가 트리에서 고른 위치(누름, 키보드로 옮긴 선택)와 그 위치를 열 때 가는 폴더다. 폴더를 찾지 못했으면 null이다.
-    public event Action<ShellLocation, byte[]?>? Chosen;
+    // 사용자가 트리에서 고른 탭(트리가 보이는 탭, 고른 이동을 적은 탭)과 위치(누름, 키보드로 옮긴 선택), 그 위치를 열 때 가는 폴더다. 폴더를 찾지 못했으면 null이다.
+    // 탭을 닫으면 창의 활성 탭이 트리의 보이는 탭보다 먼저 바뀌어, 창이 활성 탭으로 다시 정하면 고른 이동을 적은 탭과 시킨 탭이 갈린다.
+    public event Action<FolderTab?, ShellLocation, byte[]?>? Chosen;
 
-    // 새 탭으로 열라고 한 위치(가운데 버튼, Ctrl+누름, 메뉴의 「새 탭에서 열기」)와 가는 폴더다.
-    public event Action<ShellLocation, byte[]?>? Opened;
+    // 새 탭으로 열라고 한 위치(가운데 버튼, Ctrl+누름, 메뉴의 「새 탭에서 열기」)와 가는 폴더다. 탭은 그때 트리가 보이는 탭이다.
+    public event Action<FolderTab?, ShellLocation, byte[]?>? Opened;
 
     public void SetDark(bool dark)
     {
@@ -89,13 +88,16 @@ internal sealed class TreeHost : HwndHost
 
     // 보이는 탭이 바뀌었다. 선택이 그 탭의 폴더를 나타내게 한다. 위치를 아직 모르는 탭이면(place가 null) 지금의 선택을 받아들이기만 한다.
     // 사용자가 옮기고 아직 알려지지 않은 선택은 앞 탭에서 고른 것이라 버린다. 두면 그 알림이 새로 보이는 탭을 옮긴다.
-    public void Show(FolderTab tab, byte[]? place)
+    // 그 탭이 고른 곳으로 아직 가는 중이면(isGoingTo) 선택을 고른 항목에 둔다(Follow와 같음).
+    public void Show(FolderTab tab, byte[]? place, Func<byte[], bool> isGoingTo)
     {
         _shownTab = tab;
-        _shownPlace = place;
-        _choice = null;
         _unplaced = null;
         Settle(place, keepsUnnoticed: false, Marked(place));
+        if (place is not null && _choices.TryGetValue(tab, out var choice) && IsGoing(choice, isGoingTo))
+        {
+            ShowChoice(choice);
+        }
 
         // 위치를 아직 모르는 탭이면 첫 위치를 받을 때 한다.
         _awaitsPlace = place is null;
@@ -106,22 +108,28 @@ internal sealed class TreeHost : HwndHost
         }
     }
 
-    // 보이는 탭의 위치가 바뀌었다. 사용자가 옮기고 아직 알려지지 않은 선택이 있으면 그것을 둔다. 곧 그 선택으로 탭이 이동한다.
-    public void Follow(byte[] place)
+    // 탭(보이지 않는 탭, 위치가 없는 탭 포함)의 위치(place)가 바뀌었거나 그 탭의 탐색이 실패했다. isGoingTo는 그 탭의 뷰가 그 폴더로 가는 중인지다.
+    // 탭은 부르는 쪽이 넘긴다. 탭을 닫는 동안 보이는 탭이 바뀌기 전에 다른 탭의 알림이 올 수 있어, 보이는 탭으로 미루어 정하면 다른 탭의 고른 이동을 끝낸다.
+    // 그 탭에서 고른 이동을 끝내고, 보이는 탭이고 위치가 있으면 선택을 맞춘다. 사용자가 옮기고 아직 알려지지 않은 선택이 있으면 그것을 둔다. 곧 그 선택으로 탭이 이동한다.
+    public void Follow(FolderTab tab, byte[]? place, Func<byte[], bool> isGoingTo)
     {
-        // 고른 이동이 그곳에 닿지 못했으면 고르기 전의 기억으로 돌아온다.
-        _shownPlace = place;
-        var isChoiceFailed = _choice is not null && !IsSame(_choice.Target, place);
-        if (_choice is not null && !isChoiceFailed)
+        var end = End(tab, place, isGoingTo, out var choice);
+        if (tab != _shownTab || place is null)
         {
-            Remember(_choice.Item, place);
+            return;
         }
 
-        _choice = null;
+        // 아직 고른 곳으로 가는 중이면 선택을 고른 항목에 둔다(새 탭으로 열지 못한 Ctrl+누름이 옮겼으면 되돌림).
+        if (end == ChoiceEnd.Going && !_awaitsTabPlace)
+        {
+            ShowChoice(choice!);
+            return;
+        }
 
         // 탭을 바꿔 온 뒤의 첫 위치는 탭을 바꿔 온 것으로 다룬다. 앞 탭의 선택이 같은 폴더를 나타내도(같은 고정 항목을 새 탭으로 엶) 그 탭의 선택은 아니다.
         // 선택이 이 폴더를 나타내지 않을 때(새 탭으로 열지 못한 Ctrl+누름이 옮긴 선택 등)도 적어 둔 항목으로 돌아온다. 폴더를 고르면 그 탭의 고정 항목을 잃는다.
-        var reselects = _awaitsTabPlace || isChoiceFailed || !IsSame(_place, place);
+        // 고른 이동이 닿지 못했으면 고르기 전의 기억으로 돌아오고, 닿았으면 방금 적은 항목을 고른다(닿기 전에 탭에 돌아와 폴더를 골랐을 수 있음).
+        var reselects = _awaitsTabPlace || end is ChoiceEnd.Dropped or ChoiceEnd.Reached || !IsSame(_place, place);
         Settle(place, keepsUnnoticed: true, reselects ? Marked(place) : null);
         _awaitsTabPlace = false;
         if (_awaitsPlace)
@@ -142,6 +150,67 @@ internal sealed class TreeHost : HwndHost
         }
     }
 
+    // 그 탭에서 고른 이동을 판정한다. 탭이 아직 고른 곳으로 가는 중이면 남긴다(밀려난 앞 탐색의 늦은 완료, 그 뒤 시켜 거절된 탐색의 실패).
+    // 가는 중이 아니고 탭이 그곳에 있으면 닿은 것으로 적는다. 늦게 넘겨 온 다른 탐색의 실패가 닿음 알림보다 먼저 와도 탭은 그곳에 있다.
+    // 그 밖이면 고른 이동이 실패했거나 이미 다른 탐색이 대신한 것이다. 곧바로 실패한 고르기(시키지 못함)면 그것이 대신한 앞 고른 이동으로 다시 판정한다.
+    // 가는 중인 것을 먼저 본다. 곧바로 실패한 새 고르기가 지금 위치를 고른 것이어도 앞 고른 이동이 가는 중이면 그것이 남는다.
+    // 검색 결과를 보는 탭은 검색한 폴더에 있는 것으로 본다(트리가 그 폴더로 나타냄).
+    // 셸 비교는 메시지를 돌려 그 사이 새로 고를 수 있다. 판정하는 동안 그 탭의 고른 이동이 바뀌었으면 새 고르기의 흐름에 맡기고 손대지 않는다.
+    private ChoiceEnd End(FolderTab tab, byte[]? place, Func<byte[], bool> isGoingTo, out Choice? choice)
+    {
+        choice = null;
+        if (!_choices.TryGetValue(tab, out var judged))
+        {
+            return ChoiceEnd.None;
+        }
+
+        var candidates = judged.Before is { } before ? new[] { judged, before } : [judged];
+        var going = candidates.FirstOrDefault(candidate => IsGoing(candidate, isGoingTo));
+        var reached = going is null ? candidates.FirstOrDefault(candidate => place is not null && IsSame(candidate.Target, place)) : null;
+        if (!_choices.TryGetValue(tab, out var current) || !ReferenceEquals(current, judged))
+        {
+            return ChoiceEnd.None;
+        }
+
+        if (going is not null)
+        {
+            choice = going;
+            _choices.AddOrUpdate(tab, going);
+            return ChoiceEnd.Going;
+        }
+
+        _choices.Remove(tab);
+        if (reached is null)
+        {
+            return ChoiceEnd.Dropped;
+        }
+
+        Remember(tab, reached.Item, place);
+        return ChoiceEnd.Reached;
+    }
+
+    private static bool IsGoing(Choice choice, Func<byte[], bool> isGoingTo) => choice.Target is not null && isGoingTo(choice.Target);
+
+    // 가는 중인 고른 항목으로 선택을 돌린다. 닿기 전이라 그 탭의 것으로 적지 않는다. 사용자가 옮기고 아직 알려지지 않은 선택은 둔다.
+    private void ShowChoice(Choice choice)
+    {
+        var selected = Selected();
+        if (IsSame(selected, choice.Item) || _isTouched && !IsSame(selected, _settled))
+        {
+            return;
+        }
+
+        Arm();
+        if (Select(choice.Item, Native.ExplorerSetting("NavPaneExpandToCurrentFolder"), acceptsRoot: false))
+        {
+            _settled = Selected();
+            _place = choice.Target;
+            _unplaced = null;
+        }
+
+        Arm();
+    }
+
     // 보이는 탭에서 적어 둔 항목이다. 없거나 그 뒤 탭이 다른 곳으로 갔으면 폴더다.
     private byte[]? Marked(byte[]? place) =>
         place is not null && _shownTab is not null && _marks.TryGetValue(_shownTab, out var mark) && IsSame(mark.Place, place) ? mark.Item : place;
@@ -149,11 +218,11 @@ internal sealed class TreeHost : HwndHost
     // 보이는 탭의 선택을 받아들였다. 고르라고 한 항목(item)을 그 탭이 그 폴더(place)에 있는 동안 돌아올 때 고를 항목으로 적는다.
     // 펼치지 않아 대신 선택된 상위는 적지 않는다. 그것은 돌아올 때의 펼침과 설정으로 다시 정해진다.
     // 새 탭으로 여는 누름이 받아들인 선택(Open)은 새 탭의 것이라 적지 않는다.
-    private void Remember(byte[]? item, byte[]? place)
+    private void Remember(FolderTab? tab, byte[]? item, byte[]? place)
     {
-        if (_shownTab is not null && item is not null && place is not null)
+        if (tab is not null && item is not null && place is not null)
         {
-            _marks.AddOrUpdate(_shownTab, new Mark(item, place));
+            _marks.AddOrUpdate(tab, new Mark(item, place));
         }
     }
 
@@ -211,7 +280,7 @@ internal sealed class TreeHost : HwndHost
             // 적어 둔 항목을 고르지 못해 폴더를 골랐으면 기억은 그대로 둔다. 가려졌을 뿐일 수 있고(모든 폴더 표시에서 뿌리를 접음), 없어졌으면 돌아올 때마다 폴더로 물러난다.
             if (marked is null || IsSame(chosen, marked))
             {
-                Remember(chosen, place);
+                Remember(_shownTab, chosen, place);
             }
 
             Arm();
@@ -225,7 +294,7 @@ internal sealed class TreeHost : HwndHost
         var remaining = Selected();
         if (!IsSame(remaining, selected))
         {
-            Remember(remaining, place);
+            Remember(_shownTab, remaining, place);
         }
         else if (remaining is not null)
         {
@@ -343,7 +412,16 @@ internal sealed class TreeHost : HwndHost
 
     private sealed record Mark(byte[] Item, byte[] Place);
 
-    private sealed record Choice(byte[] Item, byte[]? Target);
+    // Before는 이 고르기가 대신한 앞 고른 이동이다(한 단계만).
+    private sealed record Choice(byte[] Item, byte[]? Target, Choice? Before);
+
+    private enum ChoiceEnd
+    {
+        None,
+        Reached,
+        Going,
+        Dropped,
+    }
 
     private static bool IsSame(byte[]? a, byte[]? b) => a is null || b is null ? a == b : Native.ILIsEqual(a, b);
 
@@ -363,7 +441,7 @@ internal sealed class TreeHost : HwndHost
             _settled = selected;
             if (_unplaced is not null)
             {
-                Remember(selected, _unplaced);
+                Remember(_shownTab, selected, _unplaced);
             }
             else
             {
@@ -378,16 +456,15 @@ internal sealed class TreeHost : HwndHost
         _settled = selected;
         _place = target;
         _unplaced = null;
-        if (target is not null && IsSame(target, _shownPlace))
+
+        // 이미 그곳인지는 창이 탭의 뷰로 판단해 알린다(Follow).
+        if (_shownTab is not null)
         {
-            Remember(selected, target);
-        }
-        else
-        {
-            _choice = new Choice(selected, target);
+            var before = _choices.TryGetValue(_shownTab, out var replaced) ? replaced with { Before = null } : null;
+            _choices.AddOrUpdate(_shownTab, new Choice(selected, target, before));
         }
 
-        Chosen?.Invoke(location, target);
+        Chosen?.Invoke(_shownTab, location, target);
     }
 
     private void Unmark()
@@ -412,7 +489,7 @@ internal sealed class TreeHost : HwndHost
         }
 
         Unmark();
-        Opened?.Invoke(location, target);
+        Opened?.Invoke(_shownTab, location, target);
     }
 
     protected override HandleRef BuildWindowCore(HandleRef hwndParent)
