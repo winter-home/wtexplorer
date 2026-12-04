@@ -97,8 +97,8 @@ internal sealed class TabTrail
     }
 
     // 닿은 곳이 이 탭에서 만든 검색이면 그 검색을 돌려준다. version은 미룬 알림을 낼지 볼 차례다(주인이 아니면 낼 일이 없다).
-    // keepsTarget은 뒤로·앞으로를 시킨 탐색이 아직 가는 중이라 그 이동을 남기는 것이다.
-    public FolderSearch? Arrive(object owner, byte[] location, byte[]? pending, bool keepsTarget, out int version)
+    // ownsTarget은 뒤로·앞으로를 시킨 탐색이 닿은 것이고, keepsTarget은 그 탐색이 아직 가는 중이라 그 이동을 남기는 것이다(TravelHistory.Arrive).
+    public FolderSearch? Arrive(object owner, byte[] location, byte[]? pending, bool ownsTarget, bool keepsTarget, out int version)
     {
         if (owner != _owner)
         {
@@ -106,14 +106,14 @@ internal sealed class TabTrail
             return SearchAt(location);
         }
 
-        return Arrive(location, pending, keepsTarget, out version);
+        return Arrive(location, pending, ownsTarget, keepsTarget, out version);
     }
 
     // 차례는 올린 때의 것을 돌려준다. 저장된 검색인지 셸에 묻는 동안 메시지가 돌아 다음 완료가 차례를 올릴 수 있다.
-    private FolderSearch? Arrive(byte[] location, byte[]? pending, bool keepsTarget, out int version)
+    private FolderSearch? Arrive(byte[] location, byte[]? pending, bool ownsTarget, bool keepsTarget, out int version)
     {
         version = ++_version;
-        if (_history.Arrive(location, keepsTarget))
+        if (_history.Arrive(location, ownsTarget, keepsTarget))
         {
             Prune(pending);
         }
@@ -168,7 +168,7 @@ internal sealed class TabTrail
             && owner == _owner && ReferenceEquals(gone, _history.Current))
         {
             Icon = null;
-            Arrive(remaining, pending: null, keepsTarget: false, out _);
+            Arrive(remaining, pending: null, ownsTarget: false, keepsTarget: false, out _);
         }
 
         return move;

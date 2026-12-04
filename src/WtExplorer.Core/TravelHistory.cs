@@ -9,6 +9,9 @@ public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
     private int _at = -1;
     private int? _target;
 
+    // 뒤로·앞으로를 시킨 탐색이 아직 끝나지 않았다. 가려던 칸이 새 이동으로 지워져도(_target이 없음) 그 탐색이 끝날 때까지 다음 이동을 주지 않는다.
+    private bool _isTraveling;
+
     public bool CanGoBack => _at > 0;
 
     public bool CanGoForward => _at < _entries.Count - 1;
@@ -23,19 +26,24 @@ public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
     public bool TryTarget(int step, [MaybeNullWhen(false)] out T location)
     {
         var to = _at + step;
-        if (_target is not null || to < 0 || to >= _entries.Count)
+        if (_isTraveling || to < 0 || to >= _entries.Count)
         {
             location = default;
             return false;
         }
 
+        _isTraveling = true;
         _target = to;
         location = _entries[to];
         return true;
     }
 
     // 가려던 이동이 실패했다. 나중에 그 위치에 닿더라도 새 이동으로 본다.
-    public void Abandon() => _target = null;
+    public void Abandon()
+    {
+        _target = null;
+        _isTraveling = false;
+    }
 
     // 위치를 고쳐 적는다. 지나온 폴더의 이름이 바뀌어도 뒤로·앞으로 그 폴더에 갈 수 있다.
     // 고친 뒤 이웃한 칸이 같은 위치가 되면(검색 결과 칸을 검색한 폴더로 바꾼 경우 등) 합친다. 뒤로·앞으로가 제자리에 머물지 않게 한다.
@@ -70,20 +78,22 @@ public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
     }
 
     // 새 이동으로 적었으면 참이다(뒤로·앞으로나 같은 곳에 다시 닿은 것은 아님).
-    // keepsTarget은 가려던 이동을 시킨 탐색이 아직 가는 중이라는 것이다(다른 탐색이 먼저 닿음). 그곳에 닿은 것이 아니면 그 이동을 남긴다(새 이동이 그 칸을 지우면 버림).
+    // ownsTarget은 가려던 이동을 시킨 탐색이 닿은 것이다. 그 탐색이 가려던 곳에 닿았을 때만 이력의 자리를 옮긴다. 다른 탐색이 닿은 것은 가려던 곳이어도 보통 이동이다.
+    // keepsTarget은 그 탐색이 아직 가는 중이라는 것이다(다른 탐색이 먼저 닿음). 그 이동을 남긴다. 새 이동이 그 칸을 지우면 가려던 칸은 없어지되 그 탐색이 끝날 때까지 다음 이동은 주지 않는다.
+    // 그 밖에는(그 탐색이 끝남) 가려던 곳에 닿지 않았으면 버린다.
     // 위치 비교는 메시지를 돌려 그 사이 이력을 고쳐 적을 수 있어(Rewrite가 칸을 합침) 가려던 칸은 비교 뒤에 다시 읽는다.
-    public bool Arrive(T location, bool keepsTarget = false)
+    public bool Arrive(T location, bool ownsTarget = true, bool keepsTarget = false)
     {
-        if (_target is { } to && isSame(_entries[to], location))
+        if (ownsTarget && _target is { } to && isSame(_entries[to], location))
         {
             _at = _target ?? to;
-            _target = null;
+            Abandon();
             return false;
         }
 
         if (!keepsTarget)
         {
-            _target = null;
+            Abandon();
         }
 
         if (_at >= 0 && isSame(_entries[_at], location))

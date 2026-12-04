@@ -63,11 +63,12 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
         // 셸이 알린 자기 결과로 끝났다(다른 탐색의 완료로 함께 끝났거나 끝내 실패로 뺀 것은 결과가 올 때까지 아님).
         internal bool HasEnded { get; set; }
 
-        // 끝내 실패로 뺀 뒤 셸이 다른 탐색을 받은 적이 있다. 받은 그 탐색이 뒤에 거절된 첫 탐색이라 받은 것으로 세지 않게 돼도 기다림은 끝난 채다.
+        // 끝내 실패로 뺀 뒤 셸이 다른 탐색을 받은 적이 있다. 받은 그 탐색이 뒤에 거절된 호출 안 알림 탐색(HandlesNoticesInCall)이라 받은 것으로 세지 않게 돼도 기다림은 끝난 채다.
         internal bool IsWaitOver { get; set; }
 
         // 이 차례 뒤에 들어온 알림부터 이 탐색의 짝이 된다. 시킨 탐색은 셸이 받아 호출이 돌아온 차례다(호출 중·거절이면 Unsent).
-        // 셸이 그 알림을 시키는 호출 안에서 보낼 수 있는 탐색(뷰가 없을 때 시킨 것)과 셸이 스스로 시작한 탐색은 시킬 때부터 0이다(거절돼도 0).
+        // 셸이 그 알림을 시키는 호출 안에서 보낼 수 있는 탐색(noticesInCall)과 셸이 스스로 시작한 탐색은 시킬 때부터 0이다(거절돼도 0).
+        // 그 알림을 호출 안에서 처리하는 것은 HandlesNoticesInCall뿐이다(뷰 없이 다시 시키는 따라가기는 처리를 호출 뒤로 미룸).
         // 그 밖의 탐색은 시작 알림·결과가 호출이 돌아온 뒤 온다.
         internal long ReturnedAt { get; set; }
 
@@ -76,7 +77,7 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
         internal long CancelledAt { get; set; } = Unsent;
 
         // 셸에 시킨 호출이 돌아오지 않았다(받음·거절 전). 그동안은 다른 탐색의 완료나 끝내 실패로 함께 끝내지 않는다(셸이 곧 받을 수 있음).
-        // 뷰의 첫 탐색은 호출 안에서 자기 알림의 짝이 되어 ReturnedAt만으로는 가리지 못한다.
+        // 호출 안에서 알림이 오는 탐색은 호출 안에서 자기 알림의 짝이 되어 ReturnedAt만으로는 가리지 못한다.
         internal bool IsCalling { get; set; }
 
         // 셸이 그 호출 안에서 알림을 보내는 탐색(HandlesNoticesInCall)의 호출이 돌아온 차례다(호출 중이면 Unsent). 시킨 차례부터 이때까지 들어온 알림은
@@ -99,7 +100,7 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
     }
 
     // 셸에 시키기 바로 전이다. 다시 시키는 탐색도 이때 새 차례를 받는다. 셸이 받으면 Accept, 거절하면 Wait·Cancel·GiveUp으로 끝낸다.
-    // 호출 중에는 셸이 메시지를 돌려 앞 탐색의 알림이 들어오는데, 뷰의 첫 탐색(noticesInCall)이 아니면 이 탐색의 것이 아니라 짝짓지 않는다.
+    // 호출 중에는 셸이 메시지를 돌려 앞 탐색의 알림이 들어오는데, 호출 안에서 알림이 오는 탐색(noticesInCall)이 아니면 이 탐색의 것이 아니라 짝짓지 않는다.
     // 자리도 시킨 탐색·기다리는 탐색의 뒤(시킬 준비 중인 탐색의 앞)로 옮긴다. 떠남 알림 중 끼어든 탐색이 먼저 시켜졌으면 기록의 자리와 시킨 차례가 다르다.
     // 그 앞에서 기다리는 다시 시키기는 이 탐색이 받아지면 빠지고(Accept), 거절되면 이 탐색이 빠져(Cancel) 시키지 않은 탐색이 시킨 탐색 앞에 남지 않는다.
     // 시키기 전에 메시지가 돌아 그 사이 기록에서 빠졌거나(갈 곳을 바꾼 다시 시키기 등) 셸이 그리로 갔으면(기다리던 곳) 거짓이라 셸에 시키지 않는다.
@@ -218,6 +219,12 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
 
     public bool IsLatest(Navigation navigation) => _entries.Count > 0 && _entries[^1] == navigation;
 
+    // 그 탐색이 가장 뒤의 탐색으로 남았다. 셸이 바꿔 간 곳으로 대신한 항목으로 남은 것도 그렇다.
+    public bool Leads(Navigation navigation) => Current(navigation) is { } current && IsLatest(current);
+
+    // 기록의 항목(결과의 짝 등)이 그 탐색을 나타낸다. 셸이 바꿔 간 곳으로 대신한 항목은 시킨 차례를 이어 그 탐색이다.
+    public static bool Represents(Navigation entry, Navigation navigation) => entry == navigation || IsSent(navigation) && entry.Order == navigation.Order;
+
     // 그 탐색을 지금 기록에서 나타내는 항목이다. 셸이 바꿔 간 곳으로 대신한 항목은 시킨 차례를 잇는다(MarkStarted).
     private Navigation? Current(Navigation navigation) =>
         _entries.Contains(navigation) ? navigation : IsSent(navigation) ? _entries.Find(entry => entry.Order == navigation.Order) : null;
@@ -234,7 +241,7 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
     public Navigation? Retry => _entries.FindLast(navigation => !navigation.HasStarted && navigation.WaitingSince != Unsent && (navigation.IsWaiting || navigation.IsCalling));
 
     // 셸이 받지 않았다. 셸이 바꿔 간 탐색은 새 항목으로 대신해 시킨 쪽의 항목은 기록에 없어, 그 호출이 거절돼도 셸이 시작한 탐색은 지우지 않는다.
-    // 호출 안에서 이 탐색의 알림이 왔을 수 있으면(뷰의 첫 탐색) 끝난 기록으로 남겨, 호출 뒤로 미뤄진 그 알림을 늦은 것으로 본다(이미 실패로 알림).
+    // 호출 안에서 이 탐색의 알림이 왔을 수 있으면(호출 안에서 알림이 오는 탐색) 끝난 기록으로 남겨, 호출 뒤로 미뤄진 그 알림을 늦은 것으로 본다(이미 실패로 알림).
     public void Cancel(Navigation navigation)
     {
         navigation.CancelledAt = ++_order;
@@ -244,7 +251,7 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
             AddFinished([navigation]);
     }
 
-    // 셸이 그 호출 안에서 보내는 알림을 그 탐색의 것으로 본다(뷰가 없을 때 시킨 첫 탐색). 부르는 쪽은 그 알림을 호출 안에서 처리하고,
+    // 셸이 그 호출 안에서 보내는 알림을 그 탐색의 것으로 본다(뷰가 없을 때 시킨 첫 탐색과 그 호출 안에서 겹쳐 시킨 탐색, 부르는 쪽이 noticesInCall로 정함). 부르는 쪽은 그 알림을 호출 안에서 처리하고,
     // 그 밖의 탐색은 호출 결과를 적은 뒤에 처리한다. 다시 시키기는 뷰가 없어도 아니다. 거절된 그 기록이 미뤄진 알림과 짝지어지면 따라가기의 끝내 실패를 건너뛴다
     // (받아지면 받은 차례가 0이라 미뤄진 자기 알림과 짝지음).
     public bool HandlesNoticesInCall(Navigation navigation) => navigation.ReturnedAt == 0 && navigation.WaitingSince == Unsent;
@@ -285,7 +292,7 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
     public bool Start(T location, long arrival)
     {
         Prune(arrival);
-        // 비교 중에 기록에서 빠진 것은 뺀다(끝내 실패로 뺀 것은 결과를 기다리는 동안, 거절된 첫 탐색은 그 호출 안에서 온 알림에 후보로 남는다).
+        // 비교 중에 기록에서 빠진 것은 뺀다(끝내 실패로 뺀 것은 결과를 기다리는 동안, 거절된 호출 안 알림 탐색은 그 호출 안에서 온 알림에 후보로 남는다).
         bool IsUnstartedCandidate(Navigation navigation) =>
             !navigation.HasStarted && IsCandidate(navigation, arrival)
             && (_entries.Contains(navigation) || navigation.IsGivenUp || navigation.CancelledAt != Unsent);
@@ -341,7 +348,7 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
         }
 
         // 호출 안에서 시작한 탐색은 셸이 그 호출을 받기 전에 시작한 것이라 그 호출의 탐색 앞이다(거절되면 그 탐색이 빠져 그대로 맞음).
-        // 호출 안에서 시작을 알린 호출 중인 탐색(뷰가 없을 때 시킨 것)은 셸이 이미 그리로 갔으니 그 뒤다.
+        // 호출 안에서 시작을 알린 호출 중인 탐색(호출 안에서 알림이 오는 탐색)은 셸이 이미 그리로 갔으니 그 뒤다.
         void InsertStarted(Navigation navigation)
         {
             _entries.Insert(_entries.FindLastIndex(entry => IsSent(entry) && entry.Order < arrival && entry.ReturnedAt < arrival && (entry.HasStarted || !entry.IsCalling)) + 1, navigation);
@@ -352,7 +359,7 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
     // 시작을 알리지 않은 탐색이 시작했다(셸이 바꿔 갔으면 started가 그 자리와 받은 차례·호출 중 표시를 잇는다). 끝내 실패로 끝난 것으로 둔 탐색이면 셸이 받은 차례의 자리로 되살린다.
     // 되살리면 결과 기다림은 그 탐색의 결과로 이어져 기다림이 끝났다고 알리지 않는다(실패하면 가장 뒤 탐색의 실패로 처리됨).
     // 시킨 탐색이 그대로 시작했으면 가는 곳은 이미 알렸다.
-    // 거절된 첫 탐색의 호출 안에서 온(처리가 미뤄진) 시작 알림은 그 탐색이 받아 기록에 되돌리지 않는다(셸이 바꿔 간 곳이면 그 위치로 남겨 그 결과의 짝이 됨).
+    // 거절된 호출 안 알림 탐색의 호출 안에서 온(처리가 미뤄진) 시작 알림은 그 탐색이 받아 기록에 되돌리지 않는다(셸이 바꿔 간 곳이면 그 위치로 남겨 그 결과의 짝이 됨).
     private bool MarkStarted(Navigation unstarted, Navigation started)
     {
         started.CalledUntil = unstarted.CalledUntil;
@@ -389,12 +396,16 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
     // 결과는 시작 알림보다 늦어, 시작을 알리지 않은 탐색보다 끝난 탐색의 늦은 결과를 먼저 본다.
     // 위치를 모르거나 같은 곳이 없으면 셸이 위치를 바꿔 알린 것으로 보고 그 전에 있던 가장 뒤의 탐색의 결과로 본다.
     // 그런 탐색이 없으면 시작을 알리지 않은 셸의 탐색이라, 그 뒤에 시킨 탐색이 남았을 때만 밀려난 것이다.
-    public NavigationEnd End(T? location, long arrival, bool isCompleted)
+    public NavigationEnd End(T? location, long arrival, bool isCompleted) => End(location, arrival, isCompleted, out _);
+
+    // ended는 그 결과의 짝으로 본 탐색이다(셸이 바꿔 간 곳으로 대신한 항목이면 그 항목, 짝이 없으면 null). 시킨 탐색인지는 Represents로 가린다.
+    public NavigationEnd End(T? location, long arrival, bool isCompleted, out Navigation? ended)
     {
+        ended = null;
         Prune(arrival);
         if (location is not null)
         {
-            // 시작을 알린 탐색은 기록의 자리로 뒤부터 본다. 시작이 그 호출 안에서 온 거절된 첫 탐색은 그 호출 안에서 온 결과의 짝이라 먼저(뒤에 시킨 것부터) 본다.
+            // 시작을 알린 탐색은 기록의 자리로 뒤부터 본다. 시작이 그 호출 안에서 온 거절된 호출 안 알림 탐색은 그 호출 안에서 온 결과의 짝이라 먼저(뒤에 시킨 것부터) 본다.
             var candidates = _finished.Where(navigation => navigation.HasStarted && navigation.CancelledAt != Unsent && IsCandidate(navigation, arrival))
                 .OrderByDescending(navigation => navigation.Order)
                 .Concat(Enumerable.Reverse(_entries.FindAll(navigation => navigation.HasStarted && IsCandidate(navigation, arrival))))
@@ -404,25 +415,36 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
                 .ToList();
             // 앞 후보를 비교하는 사이 후보에서 빠진 것은 비교하지 않고, 비교하는 사이 빠진 것은 짝짓지 않는다.
             if (candidates.Find(navigation => IsCandidate(navigation, arrival) && isSame(navigation.Location, location) && IsCandidate(navigation, arrival)) is { } found)
+            {
+                ended = found;
                 return _entries.Contains(found) ? Finish(_entries.IndexOf(found), isCompleted) : EndFinished(found, isCompleted);
+            }
         }
 
         var index = _entries.FindLastIndex(navigation => IsCandidate(navigation, arrival));
         // 거절된 탐색이 그보다 뒤에 시킨 것이면 호출 안에서 온 그 탐색의 결과다.
         if (_finished.Where(navigation => navigation.CancelledAt != Unsent && IsCandidate(navigation, arrival)).MaxBy(navigation => navigation.Order) is { } cancelled
             && (index < 0 || cancelled.Order > _entries[index].Order))
+        {
+            ended = cancelled;
             return EndFinished(cancelled, isCompleted);
+        }
+
         if (index >= 0)
+        {
+            ended = _entries[index];
             return Finish(index, isCompleted);
+        }
 
         // 위치 없는 결과도 결과를 기다리는 끝내 실패한 탐색이 있으면 그 탐색의 것으로 본다.
-        if (_finished.FindLast(navigation => navigation.IsGivenUp && IsCandidate(navigation, arrival)) is { } givenUp)
-            return EndFinished(givenUp, isCompleted);
+        ended = _finished.FindLast(navigation => navigation.IsGivenUp && IsCandidate(navigation, arrival));
+        if (ended is not null)
+            return EndFinished(ended, isCompleted);
         return _entries.Count > 0 ? NavigationEnd.Superseded : NavigationEnd.Latest;
     }
 
     // 그 알림의 짝이 될 수 있는 탐색이다. 알림이 들어오기 전에 셸에 시켰고(시키지 않은 것, 다시 시키기를 기다리는 것, 그 뒤 다시 시킨 것은 아님)
-    // 시키는 호출 안에서 온 알림이 아니며(뷰의 첫 탐색은 예외) 기록에 남은 것이다(거절된 것은 그 전에 들어온 알림만). 끝난 탐색은 늦은 결과의 짝이다.
+    // 시키는 호출 안에서 온 알림이 아니며(호출 안에서 알림이 오는 탐색은 예외) 기록에 남은 것이다(거절된 것은 그 전에 들어온 알림만). 끝난 탐색은 늦은 결과의 짝이다.
     // 호출 안에서 알림이 오는 호출의 구간에 들어온 알림은 그 호출보다 앞에 시킨 탐색의 것이 아니다.
     private bool IsCandidate(Navigation navigation, long arrival) =>
         navigation.Order < arrival && navigation.ReturnedAt < arrival && arrival < navigation.CancelledAt
@@ -445,7 +467,7 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
     // 셸이 그 탐색을 받은 차례다(셸이 받아 호출이 돌아온 차례, 셸이 시작했거나 호출 안에서 알림을 보낸 탐색은 시작·시킨 차례). 기록의 자리는 이 차례를 따른다.
     private static long TakenAt(Navigation navigation) => Math.Max(navigation.Order, navigation.ReturnedAt);
 
-    // 셸이 받았거나 스스로 시작했고 기록에서 빼지 않았다. 호출 안에서 알림이 오는 첫 탐색은 받은 차례가 시킬 때부터 0이라, 호출 중이면 시작을 알렸을 때만이다.
+    // 셸이 받았거나 스스로 시작했고 기록에서 빼지 않았다. 호출 안에서 알림이 오는 탐색은 받은 차례가 시킬 때부터 0이라, 호출 중이면 시작을 알렸을 때만이다.
     private static bool IsTaken(Navigation navigation) =>
         navigation.CancelledAt == Unsent && IsSent(navigation) && navigation.ReturnedAt != Unsent && (!navigation.IsCalling || navigation.HasStarted);
 
@@ -460,7 +482,7 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
             EndGivenUpWaits(navigation);
     }
 
-    // settled면 호출이 돌아오지 않은 탐색(시작을 알린 첫 탐색 호출)은 세지 않는다. 그 호출이 거절되면 받은 것이 아니게 된다.
+    // settled면 호출이 돌아오지 않은 탐색(시작을 알린 호출 안 알림 탐색)은 세지 않는다. 그 호출이 거절되면 받은 것이 아니게 된다.
     private bool IsTakenAfter(Navigation navigation, bool settled = false) =>
         _entries.Concat(_finished).Any(other => other != navigation && IsTaken(other) && !(settled && other.IsCalling) && TakenAt(other) > TakenAt(navigation));
 
