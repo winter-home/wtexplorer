@@ -70,14 +70,20 @@ public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
     }
 
     // 새 이동으로 적었으면 참이다(뒤로·앞으로나 같은 곳에 다시 닿은 것은 아님).
-    public bool Arrive(T location)
+    // keepsTarget은 가려던 이동을 시킨 탐색이 아직 가는 중이라는 것이다(다른 탐색이 먼저 닿음). 그곳에 닿은 것이 아니면 그 이동을 남긴다(새 이동이 그 칸을 지우면 버림).
+    // 위치 비교는 메시지를 돌려 그 사이 이력을 고쳐 적을 수 있어(Rewrite가 칸을 합침) 가려던 칸은 비교 뒤에 다시 읽는다.
+    public bool Arrive(T location, bool keepsTarget = false)
     {
-        var target = _target;
-        _target = null;
-        if (target is { } to && isSame(_entries[to], location))
+        if (_target is { } to && isSame(_entries[to], location))
         {
-            _at = to;
+            _at = _target ?? to;
+            _target = null;
             return false;
+        }
+
+        if (!keepsTarget)
+        {
+            _target = null;
         }
 
         if (_at >= 0 && isSame(_entries[_at], location))
@@ -87,6 +93,11 @@ public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
 
         // 가려던 곳이 아니면 새 이동이다. 지금 자리에서 앞으로 갈 곳은 없어진다. 같은 곳에 다시 닿은 것은 적지 않는다.
         _entries.RemoveRange(_at + 1, _entries.Count - _at - 1);
+        if (_target > _at)
+        {
+            _target = null;
+        }
+
         _entries.Add(location);
         _at = _entries.Count - 1;
         return true;

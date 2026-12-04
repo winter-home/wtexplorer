@@ -50,6 +50,17 @@ public class TravelHistoryTests
         history.Rewrite(location => location == "E" ? "B2" : location);
         Assert.False(history.CanGoForward);
         Travel(history, -1, "A");
+
+        // 뒤로 가는 중에 다른 탐색이 먼저 닿으면 적되 뒤로 가는 이동은 남는다. 그 이동을 시킨 탐색이 끝났으면 남기지 않는다.
+        Travel(history, 1, "B2");
+        Assert.True(history.TryTarget(-1, out _));
+        Assert.True(history.Arrive("F", keepsTarget: true));
+        Assert.False(history.Arrive("A"));
+        Assert.True(history.CanGoForward);
+        Travel(history, 1, "B2");
+        Assert.True(history.TryTarget(-1, out _));
+        history.Arrive("G");
+        Assert.True(history.TryTarget(-1, out _));
     }
 
     private static void Travel(TravelHistory<string> history, int step, string expected)

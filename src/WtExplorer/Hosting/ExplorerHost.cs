@@ -43,6 +43,9 @@ internal sealed class ExplorerHost : HwndHost
 
     // 셸이 받은 가장 뒤의 따라가기와 그것을 시킬 때 이미 있던 상자, 그 뒤 닫으려 했는데 아직 닫히지 않은 상자다. 그 따라가기가 띄운 오류 상자만 닫는다(CloseFollowBoxes).
     private NavigationLog<byte[]>.Navigation? _takenFollow;
+
+    // 이력의 뒤로·앞으로(다시 열기의 이력 위치 포함)를 시킨 탐색이다. 그 탐색이 가는 중에 다른 탐색이 끝나도 그 이동을 버리지 않는다.
+    private NavigationLog<byte[]>.Navigation? _travel;
     private HashSet<IntPtr> _knownBoxes = [];
     private readonly HashSet<IntPtr> _closingBoxes = [];
 
@@ -66,7 +69,8 @@ internal sealed class ExplorerHost : HwndHost
     // 첫 탐색(Open)의 이력 위치를 확인하거나 경로를 푸는 중이다.
     private bool _isResolving;
 
-    // 끝내 실패로 뺀 앞 탐색의 결과를 기다리느라 열지 않은 요청(다시 시도, 바뀐 탭 경로 등)이 있다. 기다림이 끝나면 연다.
+    // 받은 열기 요청(다시 시도, 바뀐 탭 경로 등)을 아직 셸에 시키거나 안내로 끝내지 않았다. 경로를 푸는 중에 받은 요청도 여기 남아,
+    // 끝내 실패로 뺀 앞 탐색의 결과를 기다리거나 그 사이 다른 탐색이 가는 중이어서 열지 않았으면 그것이 끝난 뒤 연다(열지 못한 안내가 떠 있어도).
     private bool _isOpenDeferred;
 
     // 뷰가 끝나면 첫 탐색의 셸 조회 기다림을 그만둔다. 조회는 같은 위치·경로의 다른 뷰와 함께 쓰여, 응답 없는 위치에서
@@ -346,7 +350,7 @@ internal sealed class ExplorerHost : HwndHost
             return false;
         }
 
-        var sent = Browse(location);
+        var sent = Browse(location, isOpening: false, out _, travels: true);
         if (sent != Sent.Started)
         {
             _trail.Abandon(this);
@@ -354,6 +358,8 @@ internal sealed class ExplorerHost : HwndHost
 
         return sent != Sent.Failed;
     }
+
+    private bool IsTraveling => _travel is { } travel && _log.Remains(travel);
 
     // 폴더의 이름이 바뀌었거나 지워졌다(move). 보던 곳이 그 폴더나 그 아래이면 새 위치로 가고,
     // 지워졌으면 탐색기처럼 남아 있는 가장 가까운 상위로 간다. 지나온 위치는 창이 이력에서 먼저 고쳐 적는다(TabTrail.Follow).
@@ -430,7 +436,8 @@ internal sealed class ExplorerHost : HwndHost
 
     // isOpening은 첫 탐색(Open)인지다. 시키기 전에 적는다. 셸은 첫 탐색의 실패 알림을 호출 안에서 보낼 수 있다.
     // isFollow는 이름 바뀜·지워짐을 따라가는 탐색이다. 앞서 따라간 탐색이 끝나기 전이면 셸이 받지 않아 잠시 뒤 다시 시킨다(RetryFollow).
-    private Sent Browse(byte[] location, bool isOpening, out int error, bool isFollow = false)
+    // travels는 이력의 뒤로·앞으로를 잡아 두고 시키는 탐색이다.
+    private Sent Browse(byte[] location, bool isOpening, out int error, bool isFollow = false, bool travels = false)
     {
         error = 0;
         if (_browser is null)
@@ -445,6 +452,11 @@ internal sealed class ExplorerHost : HwndHost
         // 떠남을 받은 쪽의 셸 조회가 메시지를 돌리는 사이 들어온 알림은 아직 시키지 않은 이 탐색과 짝짓지 않는다(Prepare).
         // 시작하지 못했으면 기록에서 빼고 알린다. 실패 알림 없이 돌아오면 떠난다고 들은 쪽은 떠나지 않은 것을 모른다.
         var navigation = _log.Prepare(location);
+        if (travels)
+        {
+            _travel = navigation;
+        }
+
         try
         {
             Leaving?.Invoke();
@@ -676,11 +688,13 @@ internal sealed class ExplorerHost : HwndHost
         });
     }
 
-    // 결과를 판정한다. 끝내 실패로 뺀 앞 탐색의 결과를 기다리느라 미룬 다시 열기는 그 결과가 오면 한다.
+    // 결과를 판정한다. 끝내 실패로 뺀 앞 탐색의 결과를 기다리느라 미룬 다시 열기는 그 기다림이 끝나면 한다.
+    // 셸이 다른 탐색을 받아 끝난 기다림은 그 탐색이 가는 중이라, 그 탐색의 결과(실패면 NotifyFailed)가 다시 열기를 맡는다.
     private NavigationEnd End(byte[]? location, long arrival, bool isCompleted)
     {
-        var end = _log.End(location, arrival, isCompleted, out var endedWait);
-        if (endedWait)
+        var awaited = _log.AwaitsGivenUp;
+        var end = _log.End(location, arrival, isCompleted);
+        if (awaited && !_log.AwaitsGivenUp)
         {
             Dispatcher.BeginInvoke(() =>
             {
@@ -862,13 +876,16 @@ internal sealed class ExplorerHost : HwndHost
     private async void Open(int attempt = 0)
     {
         // 그 사이 탭이 닫혔으면 경로를 풀지도 않는다. 푸는 중이면 그 결과를 쓴다(다시 시도를 거듭 누름).
-        if (_browser is null || _isResolving)
+        if (_browser is null)
         {
             return;
         }
 
-        // 기다리는 동안 받은 열기는 푸는 사이 늦은 시작 알림이 앞 탐색을 되살려 그만두더라도 그 탐색이 실패하면 연다. 표시는 셸에 시킬 때 지운다.
-        _isOpenDeferred |= _log.AwaitsGivenUp;
+        _isOpenDeferred = true;
+        if (_isResolving)
+        {
+            return;
+        }
 
         // 해제했다 다시 만든 뷰는 이력의 지금 위치로 간다(검색 결과, 경로 문자열이 없는 위치 포함). 가지 못하면 탭의 경로로 연다.
         // 그 위치가 아직 있는지 먼저 UI 스레드 밖에서 본다. 뷰가 없는 동안 셸 밖에서 지워진 폴더는 알림이 오지 않고(감시하는 뷰가 없음),
@@ -896,7 +913,8 @@ internal sealed class ExplorerHost : HwndHost
                 return;
             }
 
-            if (DefersOpen())
+            // 따라가기가 끝내 실패해 셸이 앞 탐색을 아직 끝내지 않았으면 첫 탐색을 시키지 않는다(거절됨). 받은 요청은 남아 그 기다림이 끝나면 연다.
+            if (_log.AwaitsGivenUp)
             {
                 return;
             }
@@ -911,8 +929,7 @@ internal sealed class ExplorerHost : HwndHost
                 _isResumeBrowsing = true;
                 _isResumeStarting = true;
                 _resumeTarget = here;
-                _isOpenDeferred = false;
-                var sent = Browse(here);
+                var sent = Browse(here, isOpening: false, out _, travels: true);
                 _isResumeStarting = false;
                 if (sent != Sent.Started)
                 {
@@ -923,6 +940,7 @@ internal sealed class ExplorerHost : HwndHost
                 if (sent == Sent.Overtaken || sent == Sent.Started && (_isResumeBrowsing || _location is not null))
                 {
                     _isResumeBrowsing &= sent == Sent.Started;
+                    _isOpenDeferred = false;
                     return;
                 }
 
@@ -952,7 +970,7 @@ internal sealed class ExplorerHost : HwndHost
             return;
         }
 
-        if (DefersOpen())
+        if (_log.AwaitsGivenUp)
         {
             return;
         }
@@ -987,20 +1005,9 @@ internal sealed class ExplorerHost : HwndHost
         }
     }
 
-    // 따라가기가 끝내 실패해 셸이 앞 탐색을 아직 끝내지 않았으면 첫 탐색을 시키지 않고(거절됨) 미룬 열기로 둔다. 그 결과가 오면 연다.
-    private bool DefersOpen()
-    {
-        if (!_log.AwaitsGivenUp)
-        {
-            return false;
-        }
-
-        _isOpenDeferred = true;
-        return true;
-    }
-
     // 경로를 푸는 동안 시킨 다른 탐색(탐색 창·주소 입력)이 실패하면 탭이 닿은 곳도 까닭도 없이 빈 채로 남는다. 탭의 경로로 다시 연다.
-    // 끝내 실패로 뺀 앞 탐색을 셸이 끝내지 않았으면 열지 않는다(또 거절됨). 그 결과가 오면 연다(End). 그동안 미룬 열기는 열지 못한 안내가 떠 있어도 연다.
+    // 끝내 실패로 뺀 앞 탐색을 셸이 끝내지 않았으면 열지 않는다(또 거절됨). 그 결과가 오면(End), 셸이 다른 탐색을 받았으면 그 탐색의 결과가 연다.
+    // 받았지만 아직 끝내지 않은 열기 요청이 있으면 열지 못한 안내가 떠 있어도 연다.
     private void ReopenIfBlank()
     {
         if (_log.AwaitsGivenUp)
@@ -1411,6 +1418,7 @@ internal sealed class ExplorerHost : HwndHost
         {
             // 판정(가는 곳도 고침)과 닿은 곳의 적용은 메시지를 돌리는 셸 호출(이력 기록, 뷰 꾸미기)보다 먼저 해, 그 사이 처리된 입력이 닿은 곳으로 판정하게 한다.
             // 늦은 완료는 이미 지난 곳이라 아무것도 고치지 않는다. 밀려난 완료는 뷰가 닿은 곳이라 적되 뒤 탐색의 가는 곳은 둔다.
+            // 뒤로·앞으로는 그것을 시킨 탐색이 아직 가는 중이면 둔다(판정 뒤 셸 호출 중에 시킨 것 포함).
             var end = owner.End(location, arrival, isCompleted: true);
             if (end == NavigationEnd.Late)
             {
@@ -1432,7 +1440,7 @@ internal sealed class ExplorerHost : HwndHost
             }
 
             // 이력 정리는 가는 곳(떠남 알림 중인 새 검색 포함)의 검색을 남긴다.
-            var search = owner._trail.Arrive(owner, location, owner.Pending, out var version);
+            var search = owner._trail.Arrive(owner, location, owner.Pending, owner.IsTraveling, out var version);
 
             // 그 사이 처리된 따라가기가 닿은 곳을 고쳐 적었으면 그 위치와 맞지 않는 검색을 적지 않는다.
             if (ReferenceEquals(owner._arriving, location))
@@ -1492,11 +1500,11 @@ internal sealed class ExplorerHost : HwndHost
             }
         }
 
-        // 밀려난·늦은 실패는 뒤 탐색의 가는 곳·이력의 예약을 버리지 않고 바깥에 알리지 않는다.
+        // 밀려난·늦은 실패는 뒤 탐색의 가는 곳을 버리지 않고 바깥에 알리지 않는다. 밀려난 실패는 뒤로·앞으로를 시킨 탐색이 끝났을 때만(실패한 것이 그 탐색) 그 이동을 버린다.
         private void NavigationFailed(byte[]? location, long arrival)
         {
             var end = owner.End(location, arrival, isCompleted: false);
-            if (end == NavigationEnd.Latest)
+            if (end == NavigationEnd.Latest || end == NavigationEnd.Superseded && !owner.IsTraveling)
             {
                 owner._trail.Abandon(owner);
             }
