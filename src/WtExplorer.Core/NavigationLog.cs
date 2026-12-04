@@ -195,6 +195,18 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
 
     public bool IsLatest(Navigation navigation) => _entries.Count > 0 && _entries[^1] == navigation;
 
+    // 그 탐색을 지금 기록에서 나타내는 항목이다. 셸이 바꿔 간 곳으로 대신한 항목은 시킨 차례를 잇는다(MarkStarted).
+    private Navigation? Current(Navigation navigation) =>
+        _entries.Contains(navigation) ? navigation : IsSent(navigation) ? _entries.Find(entry => entry.Order == navigation.Order) : null;
+
+    // 셸이 받았거나 스스로 시작한 탐색 중 가장 뒤에 받은 것이고 아직 끝나지 않았다. 셸이 바꿔 간 곳으로 대신한 항목도 그 탐색으로 본다.
+    public bool IsLatestTaken(Navigation navigation)
+    {
+        var taken = Current(navigation);
+        return taken is not null && IsSent(taken) && taken.ReturnedAt != Unsent
+            && !_entries.Concat(_finished).Any(other => other != taken && other.CancelledAt == Unsent && IsSent(other) && other.ReturnedAt != Unsent && TakenAt(other) > TakenAt(taken));
+    }
+
     // 다시 시킬 따라가기다(기다림, 다시 시키는 호출 중). 셸이 받았거나 그리로 갔거나 다른 탐색이 대신했거나 끝내 실패했으면 없다.
     public Navigation? Retry => _entries.FindLast(navigation => !navigation.HasStarted && navigation.WaitingSince != Unsent && (navigation.IsWaiting || navigation.IsCalling));
 
@@ -220,7 +232,8 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
     // 시킨 호출이 돌아왔다(받음·기다림·거절). 셸이 바꿔 간 곳으로 대신한 항목(시킨 차례가 같음)도 호출 중에서 풀고, 기록에 남은 쪽을 돌려준다.
     private Navigation? EndCall(Navigation navigation)
     {
-        var called = _entries.Contains(navigation) ? navigation : _entries.Find(entry => entry.IsCalling && entry.Order == navigation.Order);
+        var current = Current(navigation);
+        var called = current == navigation || current is { IsCalling: true } ? current : null;
         navigation.IsCalling = false;
         if (called is not null)
             called.IsCalling = false;

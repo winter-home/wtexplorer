@@ -241,11 +241,14 @@ public class NavigationLogTests
     public void 다시_시킬_탐색은_가는_곳으로_남아_앞_결과를_밀어내고_셸이_받은_다른_탐색이_대신한다()
     {
         var log = New();
-        Begin(log, "b8");
+        var follow = Begin(log, "b8");
         Start(log, "b8");
         var retry = Busy(log, "b9");
 
+        // 셸이 받은 따라가기는 끝나기 전까지 가장 뒤에 받은 탐색이다(다시 시킬 탐색은 받지 않았음). 그동안 그 탐색이 띄운 상자를 닫는다.
+        Assert.True(log.IsLatestTaken(follow));
         Assert.Equal(NavigationEnd.Superseded, Fail(log, "b8"));
+        Assert.False(log.IsLatestTaken(follow));
         Assert.Equal("b9", log.Pending);
 
         // 위치 없는 결과도 기다리는 탐색을 끝내지 않는다.
@@ -269,18 +272,20 @@ public class NavigationLogTests
         Assert.Equal(NavigationEnd.Latest, Complete(log, "y"));
 
         // 셸이 앞 탐색을 바꿔 간 것은 그 자리를 대신할 뿐 기다리던 탐색을 그만두게 하지 않는다.
-        Begin(log, "g8");
+        follow = Begin(log, "g8");
         waiting = Busy(log, "g9");
         Assert.False(Start(log, "z"));
         Assert.True(log.IsWaiting(waiting));
+        Assert.True(log.IsLatestTaken(follow));
         Assert.Equal(NavigationEnd.Superseded, Fail(log, "z"));
         log.Cancel(waiting);
 
         // 셸이 다시 시킬 곳으로 바로 가면 그 탐색이 시작한 것이다.
-        Begin(log, "e8");
+        follow = Begin(log, "e8");
         waiting = Busy(log, "e9");
         Assert.False(Start(log, "e9"));
         Assert.False(log.IsWaiting(waiting));
+        Assert.False(log.IsLatestTaken(follow));
         Assert.Equal(NavigationEnd.Superseded, Fail(log, "e8"));
         Assert.Equal(NavigationEnd.Latest, Complete(log, "e9"));
 

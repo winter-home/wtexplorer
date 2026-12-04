@@ -41,6 +41,14 @@ internal sealed class ExplorerHost : HwndHost
     // 셸이 앞 탐색 때문에 받지 않아(ERROR_BUSY) 다시 시킬 따라가기(기록의 Retry)를 그만 시킬 때다(Environment.TickCount64).
     private long _retryUntil;
 
+    // 셸이 받은 가장 뒤의 따라가기와 그것을 시킬 때 이미 있던 상자, 그 뒤 닫으려 했는데 아직 닫히지 않은 상자다. 그 따라가기가 띄운 오류 상자만 닫는다(CloseFollowBoxes).
+    private NavigationLog<byte[]>.Navigation? _takenFollow;
+    private HashSet<IntPtr> _knownBoxes = [];
+    private readonly HashSet<IntPtr> _closingBoxes = [];
+
+    // 새 상자마다 닫을 수 있는지 작업 스레드에서 가리는 일이다(결과는 닫을 단추 창, 닫을 수 없으면 0). 끝난 것은 다음 차례에 받는다.
+    private readonly Dictionary<IntPtr, Task<IntPtr>> _boxChecks = [];
+
     // 가장 뒤 탐색의 실패를 알린 수다. 거절의 실패 알림을 미루는 사이 다른 실패를 알렸으면 겹친 실패라 다시 알리지 않는다.
     private long _failuresNotified;
 
@@ -451,7 +459,7 @@ internal sealed class ExplorerHost : HwndHost
     // 앞 탐색이 끝나지 않아 셸이 받지 않았다.
     private const int ERROR_BUSY = unchecked((int)0x800700AA);
 
-    // 다시 시킬 곳을 정한 때부터 다시 시키는 동안이다(밀리초). 앞서 따라간 탐색은 곧 끝나거나, 가던 곳이 없어졌으면 셸이 상자를 띄우고 닫힐 때까지 끝내지 않는다.
+    // 다시 시킬 곳을 정한 때부터 다시 시키는 동안이다(밀리초). 앞서 따라간 탐색은 곧 끝나거나, 가던 곳이 없어졌으면 셸이 상자를 띄우고 닫힐 때까지 끝내지 않는다(CloseFollowBoxes가 닫음).
     private const long RetryLimit = 1000;
 
     // 셸에 시키고 그 결과를 적는다. 셸이 받았거나 다시 시킬 따라가기로 남았으면 참이다. SBSP_PARENT면 위치를 넘기지 않는다. hasLeft는 떠남을 이미 알렸는지다.
@@ -482,9 +490,18 @@ internal sealed class ExplorerHost : HwndHost
 
             defersNotices = !IsNotifying && !_log.HandlesNoticesInCall(navigation);
             IsNotifying |= defersNotices;
+            var boxes = isFollow ? FindBoxes() : null;
             error = _browser.BrowseToIDList(flags == Native.SBSP_PARENT ? IntPtr.Zero : target.AddrOfPinnedObject(), flags);
             if (error == 0)
             {
+                if (boxes is not null)
+                {
+                    _takenFollow = navigation;
+                    _knownBoxes = [.. boxes];
+                    _closingBoxes.Clear();
+                    _boxChecks.Clear();
+                }
+
                 _log.Accept(navigation, _log.Arrive());
                 return true;
             }
@@ -680,6 +697,12 @@ internal sealed class ExplorerHost : HwndHost
                     continue;
                 }
 
+                // 상자를 닫았으면 다음 차례에 다시 시킨다.
+                if (CloseFollowBoxes())
+                {
+                    continue;
+                }
+
                 if (Environment.TickCount64 >= _retryUntil)
                 {
                     GiveUpFollow(retry);
@@ -694,6 +717,56 @@ internal sealed class ExplorerHost : HwndHost
             _isRetrying = false;
         }
     }
+
+    // 앞서 셸이 받은 따라가기가 끝나기 전에 새로 뜬 상자 중 닫을 수 있는 것을 닫는다. 그 탐색의 오류 상자이면 셸은 그것이 닫혀야 그 탐색을 끝내고 다음 탐색을 받는다.
+    // 닫으려 한 상자가 실제로 없어지면 그만 시킬 때를 그때부터 다시 잡는다(닫히기를 기다린 동안은 세지 않음. 닫히지 않으면 닫으려 한 때부터 잡은 시간 뒤 끝내 실패).
+    // 닫을 수 있는지는 상자마다 작업 스레드에서 가리고(UI 자동화는 상자의 스레드가 답함) 그동안에도 다시 시키기와 그만 시킬 때는 그대로 간다. 끝난 결과는 다음 차례에 받아,
+    // 그 따라가기가 아직 가장 뒤에 받은 탐색이면 그 사이 바뀌었을 수 있는 창 모양(가린 단추 창이 그대로인지 포함)을 다시 보고 닫는다. 같은 상자는 한 번만 닫으려 하고,
+    // 닫을 수 없다고 본 상자는 단추가 늦게 생길 수 있어 다시 가린다. 같은 창의 다른 셸 작업(다른 탭의 탐색, 트리, 파일 작업)이 띄운 상자도 가리지 못하고,
+    // 다른 뷰가 닫은 상자는 이 뷰의 그만 시킬 때를 늘리지 않는다.
+    private bool CloseFollowBoxes()
+    {
+        if (_closingBoxes.RemoveWhere(box => !Native.IsWindow(box)) > 0)
+        {
+            _retryUntil = Environment.TickCount64 + RetryLimit;
+        }
+
+        if (_takenFollow is not { } follow || !_log.IsLatestTaken(follow))
+        {
+            return false;
+        }
+
+        var owner = Native.GetAncestor(_hwnd, Native.GA_ROOT);
+        var uiThread = Native.GetCurrentThreadId();
+        var closing = new List<IntPtr>();
+        foreach (var (box, check) in _boxChecks.Where(pair => pair.Value.IsCompleted).ToList())
+        {
+            _boxChecks.Remove(box);
+            if (check.IsCompletedSuccessfully && check.Result != IntPtr.Zero && IsNewBox(box) && ShellBoxes.IsBox(box, owner, uiThread)
+                && ShellBoxes.HasCloseButton(box, out var button, out _) && button == check.Result && ShellBoxes.Press(button))
+            {
+                closing.Add(box);
+            }
+        }
+
+        if (closing.Count > 0)
+        {
+            _closingBoxes.UnionWith(closing);
+            _retryUntil = Environment.TickCount64 + RetryLimit;
+            return true;
+        }
+
+        foreach (var box in ShellBoxes.Find(owner, uiThread).Where(box => IsNewBox(box) && !_boxChecks.ContainsKey(box)))
+        {
+            _boxChecks[box] = Task.Run(() => ShellBoxes.ClosableButton(box));
+        }
+
+        return false;
+    }
+
+    private bool IsNewBox(IntPtr box) => !_knownBoxes.Contains(box) && !_closingBoxes.Contains(box);
+
+    private List<IntPtr> FindBoxes() => ShellBoxes.Find(Native.GetAncestor(_hwnd, Native.GA_ROOT), Native.GetCurrentThreadId());
 
     // 따라가기가 끝내 실패했다(그만 시킬 때가 지남, 다른 오류, 다시 시키던 것을 대신한 새 따라가기가 거절됨). 결과를 기다리던 앞 탐색과 함께 가는 곳에서 빼고
     // 이력의 예약을 버리고 한 번 알린다. 뷰를 해제하기 시작했으면 아무것도 하지 않고, 겹친 실패를 이미 알렸으면(notifies가 거짓) 예약만 버린다(알린 실패가 이 예약의 것이 아닐 수 있음).
