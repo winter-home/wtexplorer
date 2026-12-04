@@ -113,6 +113,7 @@ public class NavigationLogTests
         for (var count = 0; count < 20; count++)
         {
             Busy(log, $"w{count}");
+            log.Arrive();
         }
 
         Assert.Equal(NavigationEnd.Late, Fail(log, "f8"));
@@ -151,6 +152,20 @@ public class NavigationLogTests
         Assert.True(log.AwaitsGivenUp);
         log.Start("q", startInCall);
         Assert.False(log.AwaitsGivenUp);
+
+        // 첫 탐색 호출이 시작을 알려도 그 호출이 거절되면 받은 것이 아니라, 그 결과까지 앞 기록을 남겨 오래된 따라가기를 다시 가장 뒤로 보지 않는다.
+        var follow = Begin(log, "f");
+        Start(log, "f");
+        Begin(log, "e");
+        Start(log, "e");
+        Assert.Equal(NavigationEnd.Latest, Fail(log, "e"));
+        var opening = log.Prepare("c");
+        log.Send(opening, noticesInCall: true);
+        Start(log, "c");
+        Fail(log, "c");
+        log.Cancel(opening);
+        Assert.False(log.IsLatestTaken(follow));
+        Assert.Equal(NavigationEnd.Latest, Complete(log, "f"));
     }
 
     [Fact]
@@ -406,12 +421,13 @@ public class NavigationLogTests
         Assert.False(log.AwaitsGivenUp);
         Assert.Equal(NavigationEnd.Latest, Fail(log, "rx"));
 
-        // 같은 곳의 끝내 실패한 탐색 둘은 결과를 하나씩 받는다.
+        // 같은 곳의 끝내 실패한 탐색 둘은 결과를 하나씩 받는다. 앞 것의 기다림은 셸이 뒤에 받은 것으로 끝나 뒤 것의 결과로 기다림이 끝난다.
         Begin(log, "s8");
         Begin(log, "s8");
         waiting = Busy(log, "s9");
         log.GiveUp(waiting);
         Assert.Equal(NavigationEnd.Late, Fail(log, "s8"));
+        Assert.False(log.AwaitsGivenUp);
         Assert.Equal(NavigationEnd.Latest, Complete(log, "s8"));
         Assert.False(log.AwaitsGivenUp);
 
@@ -424,12 +440,16 @@ public class NavigationLogTests
         Assert.True(log.IsWaiting(prepared));
         log.Cancel(prepared);
 
-        // 갈 곳을 바꾸기 전에 들어온 알림은 바꾼 다시 시키기를 그만두게 하지 않는다.
+        // 다시 시키기의 갈 곳을 바꾸기 전에 들어와 미뤄진 그곳의 시작 알림은 바꾸기 전 항목의 것이다(앞 탐색의 곳이 바뀐 것이 아님).
+        Begin(log, "p");
         waiting = Busy(log, "h9");
-        var arrival2 = log.Arrive();
+        var wentBefore = log.Arrive();
         var redirected = log.Redirect(waiting, "h10")!;
-        Assert.False(log.Start("h9", arrival2));
+        Assert.False(log.Start("h9", wentBefore));
         Assert.True(log.IsWaiting(redirected));
+        Assert.Equal(NavigationEnd.Superseded, Complete(log, "p"));
+        Assert.Equal(NavigationEnd.Superseded, Fail(log, "h9"));
+        Assert.Equal("h10", log.Pending);
     }
 
     [Fact]
@@ -704,6 +724,21 @@ public class NavigationLogTests
         var inCall = log.Arrive();
         log.Cancel(retry);
         Assert.True(log.Start("h9", inCall));
+
+        // 셸은 첫 탐색 호출 안에서 그 탐색이 끝난 뒤 겹쳐 시킨 탐색을 받아 그 알림도 그 호출 안에서 보낸다. 그 첫 탐색의 결과를 처리하는 중이라
+        // 알림은 받음을 적은 뒤로 미뤄진다. 셸이 그 시작 알림을 빠뜨려도(방어) 같은 곳의 결과는 바깥 호출의 끝난 탐색과 짝짓지 않는다.
+        log = New();
+        var first = log.Prepare("a");
+        log.Send(first, noticesInCall: true);
+        Assert.False(Start(log, "a"));
+        Assert.Equal(NavigationEnd.Latest, Complete(log, "a"));
+        nested = log.Prepare("a");
+        log.Send(nested, noticesInCall: true);
+        var nestedComplete = log.Arrive();
+        log.Accept(nested, log.Arrive());
+        Assert.Equal(NavigationEnd.Latest, log.End("a", nestedComplete, isCompleted: true));
+        log.Accept(first, log.Arrive());
+        Assert.Null(log.Pending);
     }
 
     private static NavigationLog<string> New() => new((a, b) => a == b);

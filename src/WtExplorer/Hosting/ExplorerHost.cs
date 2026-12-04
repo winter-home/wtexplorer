@@ -61,6 +61,9 @@ internal sealed class ExplorerHost : HwndHost
     // 이 뷰의 브라우저에 탐색을 시키는 호출 안이다. 셸이 그 안에서 메시지를 돌려도 다시 시키기는 다음 차례로 미룬다.
     private bool _isSending;
 
+    // 셸이 그 호출 안에서 알림을 보내는 호출(뷰가 없을 때 시킨 첫 탐색)이 진행 중인 수다.
+    private int _noticeCalls;
+
     // 완료를 적용하는 중이라 닿은 곳이 검색 결과인지 아직 모른다(그동안 _search는 비어 있다). 그 사이 이 뷰가 처리하는 입력은 CurrentSearch로 판정한다.
     private byte[]? _arriving;
 
@@ -256,50 +259,50 @@ internal sealed class ExplorerHost : HwndHost
         Native.SetDarkMode(_hwnd, dark);
     }
 
-    // 탐색을 시키는 공개 연산(이동, 뒤로·앞으로·위로, 검색)은 실패했을 때만 거짓이다. 그 사이 다른 탐색이 대신했으면(Sent.Overtaken) 실패가 아니라 시킨 쪽이 실패를 알리지 않는다.
-    // 이동은 가리키는 폴더를 찾지 못했거나 셸이 받지 않으면 실패다.
-    public bool Navigate(ShellLocation location) => ShellPath.Target(location) is { } idList && Browse(idList) != Sent.Failed;
+    // 탐색을 시키는 공개 연산(이동, 뒤로·앞으로·위로, 검색)은 시킨 결과를 돌려준다(TravelResult). 이동은 가리키는 폴더를 찾지 못했거나 셸이 받지 않으면 실패다.
+    public TravelResult Navigate(ShellLocation location) => ShellPath.Target(location) is { } idList ? Browse(idList) : TravelResult.Failed;
 
     // 뷰의 목록이 키를 받는 중인지. 뷰 안의 이름 편집 칸에 포커스가 있으면 아니다.
     public bool HasListFocus => HasFocusWithinCore() && !IsEditingName;
 
     public bool IsEditingName => HasFocusWithinCore() && Native.ClassNameOf(Native.GetFocus()) == "Edit";
 
-    // 뒤로·앞으로는 갈 곳이 있어도 앞선 뒤로·앞으로가 끝나지 않았으면 시작하지 않는다(거짓).
-    public bool GoBack() => Travel(-1);
+    // 뒤로·앞으로는 갈 곳이 있어도 앞선 뒤로·앞으로가 끝나지 않았으면 시작하지 않는다(Busy).
+    public TravelResult GoBack() => Travel(-1);
 
-    public bool GoForward() => Travel(1);
+    public TravelResult GoForward() => Travel(1);
 
     // 검색 결과의 위는 검색한 폴더다. 셸에서 검색 결과의 상위는 바탕 화면이다.
-    public bool GoUp() => CurrentSearch is { } search ? Browse(search.Origin) != Sent.Failed : GoToParent();
+    public TravelResult GoUp() => CurrentSearch is { } search ? Browse(search.Origin) : GoToParent();
 
     // 가는 곳은 앱이 아는 지금 위치의 바로 위로 적는다. 시작하지 못하면 실패는 알리지 않아, 떠남도 셸이 받은 뒤에 알린다.
-    private bool GoToParent()
+    private TravelResult GoToParent()
     {
         if (!CanGoUp || _browser is null || _location is null || ShellPath.Parent(_location) is not { } parent)
         {
-            return false;
+            return TravelResult.Unavailable;
         }
 
         var sent = Send(_log.Prepare(parent), Native.SBSP_PARENT, hasLeft: false, out _);
-        if (sent == Sent.Started)
+        if (sent == TravelResult.Started)
         {
             Leaving?.Invoke();
         }
 
-        return sent != Sent.Failed;
+        return sent;
     }
 
-    // 검색 칸의 검색어로 찾는다. 빈 검색어면 검색한 폴더로 돌아가고, 지금 검색어와 같으면 그대로 둔다(참).
+    // 검색 칸의 검색어로 찾는다. 빈 검색어면 검색한 폴더로 돌아가고, 지금 검색어와 같으면 그대로 둔다(시작한 것으로 봄).
     // SearchQuery는 닿은 뒤 미뤄 알려 그 사이 앞 위치의 것이라, 시킬지는 이 뷰가 아는 지금 검색으로 가린다.
-    public bool Search(string query) => query == (CurrentSearch?.Query ?? "") || (query.Length == 0 ? LeaveSearch() : SearchFor(query));
+    public TravelResult Search(string query) =>
+        query == (CurrentSearch?.Query ?? "") ? TravelResult.Started : query.Length == 0 ? LeaveSearch() : SearchFor(query);
 
     // 지금 폴더와 그 아래에서 찾는다. 검색 결과에서 다시 찾으면 범위는 처음 검색한 폴더다.
-    private bool SearchFor(string query)
+    private TravelResult SearchFor(string query)
     {
         if ((CurrentSearch?.Origin ?? _location) is not { } origin)
         {
-            return false;
+            return TravelResult.Failed;
         }
 
         // 셸은 검색 폴더를 표시 이름으로만 가린다. 이름이 같은 다른 폴더에서 한 같은 검색어의 검색은 번호로 이름을 갈라야
@@ -310,7 +313,7 @@ internal sealed class ExplorerHost : HwndHost
             var name = $"{query} - {folder}의 검색 결과" + (number > 1 ? $" ({number})" : "");
             if (ShellSearch.Folder(origin, query, name) is not { } results)
             {
-                return false;
+                return TravelResult.Failed;
             }
 
             // 같은 폴더의 같은 검색이면 새로 만든 것으로 바꾼다. 앞서 만든 것은 「오늘」 같은 상대 날짜가 그때의 시각으로 풀려 있다.
@@ -324,16 +327,16 @@ internal sealed class ExplorerHost : HwndHost
             var search = new FolderSearch(query, origin, results);
             _trail.AddSearch(this, search, named);
             var sent = Browse(results);
-            if (sent != Sent.Started)
+            if (sent != TravelResult.Started)
             {
                 _trail.RevertSearch(this, search, named);
             }
 
-            return sent != Sent.Failed;
+            return sent;
         }
     }
 
-    private bool LeaveSearch() => CurrentSearch is { } search && Browse(search.Origin) != Sent.Failed;
+    private TravelResult LeaveSearch() => CurrentSearch is { } search ? Browse(search.Origin) : TravelResult.Failed;
 
     public void Reload() => CurrentView()?.Refresh();
 
@@ -343,20 +346,20 @@ internal sealed class ExplorerHost : HwndHost
         return _browser is not null && _browser.GetCurrentView(ref iid, out var view) == 0 ? (IShellView)view! : null;
     }
 
-    private bool Travel(int step)
+    private TravelResult Travel(int step)
     {
         if (!_trail.TryTarget(this, step, out var location))
         {
-            return false;
+            return (step < 0 ? CanGoBack : CanGoForward) ? TravelResult.Busy : TravelResult.Unavailable;
         }
 
         var sent = Browse(location, isOpening: false, out _, travels: true);
-        if (sent != Sent.Started)
+        if (sent != TravelResult.Started)
         {
             _trail.Abandon(this);
         }
 
-        return sent != Sent.Failed;
+        return sent;
     }
 
     private bool IsTraveling => _travel is { } travel && _log.Remains(travel);
@@ -432,17 +435,17 @@ internal sealed class ExplorerHost : HwndHost
         Browse(destination, isOpening: false, out _, isFollow: true);
     }
 
-    private Sent Browse(byte[] location) => Browse(location, isOpening: false, out _);
+    private TravelResult Browse(byte[] location) => Browse(location, isOpening: false, out _);
 
     // isOpening은 첫 탐색(Open)인지다. 시키기 전에 적는다. 셸은 첫 탐색의 실패 알림을 호출 안에서 보낼 수 있다.
     // isFollow는 이름 바뀜·지워짐을 따라가는 탐색이다. 앞서 따라간 탐색이 끝나기 전이면 셸이 받지 않아 잠시 뒤 다시 시킨다(RetryFollow).
     // travels는 이력의 뒤로·앞으로를 잡아 두고 시키는 탐색이다.
-    private Sent Browse(byte[] location, bool isOpening, out int error, bool isFollow = false, bool travels = false)
+    private TravelResult Browse(byte[] location, bool isOpening, out int error, bool isFollow = false, bool travels = false)
     {
         error = 0;
         if (_browser is null)
         {
-            return Sent.Failed;
+            return TravelResult.Failed;
         }
 
         _isOpening = isOpening;
@@ -471,16 +474,6 @@ internal sealed class ExplorerHost : HwndHost
         return Send(navigation, Native.SBSP_ABSOLUTE, hasLeft: true, out error, isFollow);
     }
 
-    // 탐색을 시킨 결과다. Started는 셸이 받았거나 이미 그리로 갔거나 다시 시킬 따라가기로 남은 것이다.
-    // Overtaken은 시키기 전이나 호출 안에서 다른 탐색이 대신한 것으로, 가는 곳은 그 탐색의 것이고 실패를 알리지 않는다.
-    // 거절을 미룬 알림 뒤에 판정하는 경우(알림 처리 중에 시킴)는 호출이 돌아온 때의 판정이다.
-    private enum Sent
-    {
-        Started,
-        Failed,
-        Overtaken,
-    }
-
     // 앞 탐색이 끝나지 않아 셸이 받지 않았다.
     private const int ERROR_BUSY = unchecked((int)0x800700AA);
 
@@ -491,15 +484,24 @@ internal sealed class ExplorerHost : HwndHost
     // 시키지 않았거나 거절됐으면 기록에서 뺀다. error는 셸이 돌려준 결과다(시키지 않음을 셸의 결과 코드로 나타내면 셸이 같은 코드로 거절한 것과 갈리지 않음).
     // 호출 안에서 들어온 알림은 호출 결과를 적은 뒤에 처리한다(알림 처리 중에 부른 호출이면 그 처리가 끝난 뒤). 먼저 처리하면 호출 안에서 셸이 시작한 탐색의 결과를
     // 그 호출이 받아질지 모른 채 판정한다. 뷰의 첫 탐색만 그 알림을 호출 안에서 처리한다(그 탐색 자신의 알림이라 호출 뒤 확인이 그 결과를 봄).
-    private Sent Send(NavigationLog<byte[]>.Navigation navigation, uint flags, bool hasLeft, out int error, bool isFollow = false)
+    private TravelResult Send(NavigationLog<byte[]>.Navigation navigation, uint flags, bool hasLeft, out int error, bool isFollow = false)
     {
-        // 거절은 호출 안에서 온 알림을 처리한 뒤에야 밀려났는지 안다(그 처리는 호출 결과를 적은 뒤라 SendCore가 돌아온 때). 거절의 실패 알림도 같은 판정으로 건너뛴다(Reject).
-        // 다른 탐색 없이 기록에서 빠진 거절은 첫 탐색이 호출 안에서 알린 자신의 실패라, 시킨 쪽이 결과 코드로 까닭을 적게 실패로 둔다.
-        var sent = SendCore(navigation, flags, hasLeft, out error, isFollow);
-        return sent == Sent.Failed && _log.HasLater(navigation) ? Sent.Overtaken : sent;
+        // 거절이 밀려났는지는 Reject가 정한다(Rejection). 다른 탐색 없이 기록에서 빠진 거절은 첫 탐색이 호출 안에서 알린 자신의 실패라, 시킨 쪽이 결과 코드로 까닭을 적게 실패로 둔다.
+        var rejection = new Rejection();
+        var sent = SendCore(navigation, flags, hasLeft, out error, isFollow, rejection);
+        return sent != TravelResult.Failed ? sent
+            : rejection.IsOvertaken ? TravelResult.Overtaken
+            : error == ERROR_BUSY ? TravelResult.Busy
+            : sent;
     }
 
-    private Sent SendCore(NavigationLog<byte[]>.Navigation navigation, uint flags, bool hasLeft, out int error, bool isFollow)
+    // 거절이 밀려난 것으로 정해졌는지다. Reject가 한 번 정해 시킨 쪽 결과와 탭의 실패 처리가 같이 쓴다.
+    private sealed class Rejection
+    {
+        public bool IsOvertaken { get; set; }
+    }
+
+    private TravelResult SendCore(NavigationLog<byte[]>.Navigation navigation, uint flags, bool hasLeft, out int error, bool isFollow, Rejection rejection)
     {
         error = 0;
         var target = GCHandle.Alloc(navigation.Location, GCHandleType.Pinned);
@@ -508,9 +510,10 @@ internal sealed class ExplorerHost : HwndHost
         _isSending = true;
         try
         {
-            // 뷰가 아직 없으면 셸이 그 탐색의 알림을 호출 안에서 보낸다. 뷰를 묻는 사이 탭이 닫혔거나 기록에서 빠졌거나(갈 곳을 바꾼 다시 시키기)
+            // 뷰가 아직 없으면 셸이 그 탐색의 알림을 호출 안에서 보낸다. 그런 호출 안에서 겹쳐 시킨 탐색(첫 탐색이 끝난 뒤 그 알림 처리 중에 시킴)도
+            // 뷰가 생겼어도 셸이 받아 그 알림을 그 호출 안에서 보낸다(실행으로 확인). 뷰를 묻는 사이 탭이 닫혔거나 기록에서 빠졌거나(갈 곳을 바꾼 다시 시키기)
             // 셸이 그리로 갔으면(기록을 그대로 둠) 시키지 않는다.
-            var noticesInCall = CurrentView() is null;
+            var noticesInCall = CurrentView() is null || _noticeCalls > 0;
             if (_browser is null)
             {
                 if (_log.IsUnstarted(navigation))
@@ -518,19 +521,30 @@ internal sealed class ExplorerHost : HwndHost
                     _log.Cancel(navigation);
                 }
 
-                return Sent.Failed;
+                return TravelResult.Failed;
             }
 
             // 시작을 알린 항목은 셸이 이미 그리로 간 것이고, 기록에 없으면 다른 탐색이 대신한 것이다.
             if (!_log.Send(navigation, noticesInCall))
             {
-                return _log.Contains(navigation) ? Sent.Started : Sent.Overtaken;
+                return _log.Contains(navigation) ? TravelResult.Started : TravelResult.Overtaken;
             }
 
-            defersNotices = !IsNotifying && !_log.HandlesNoticesInCall(navigation);
+            var handlesNoticesInCall = _log.HandlesNoticesInCall(navigation);
+            var isUndecided = IsNotifying;
+            defersNotices = !IsNotifying && !handlesNoticesInCall;
             IsNotifying |= defersNotices;
             var boxes = isFollow ? FindBoxes() : null;
-            error = _browser.BrowseToIDList(flags == Native.SBSP_PARENT ? IntPtr.Zero : target.AddrOfPinnedObject(), flags);
+            _noticeCalls += handlesNoticesInCall ? 1 : 0;
+            try
+            {
+                error = _browser.BrowseToIDList(flags == Native.SBSP_PARENT ? IntPtr.Zero : target.AddrOfPinnedObject(), flags);
+            }
+            finally
+            {
+                _noticeCalls -= handlesNoticesInCall ? 1 : 0;
+            }
+
             if (error == 0)
             {
                 if (boxes is not null)
@@ -542,10 +556,10 @@ internal sealed class ExplorerHost : HwndHost
                 }
 
                 _log.Accept(navigation, _log.Arrive());
-                return Sent.Started;
+                return TravelResult.Started;
             }
 
-            return Reject(navigation, error, hasLeft, isFollow);
+            return Reject(navigation, error, hasLeft, isFollow, isUndecided, rejection);
         }
         finally
         {
@@ -563,19 +577,23 @@ internal sealed class ExplorerHost : HwndHost
     // 바쁜 따라가기는 셸이 받을 때까지 가는 곳으로 두고 다시 시킨다. 앞서 다시 시키던 따라가기(그 호출 중이라 갈 곳을 바꾸지 못함)는 이 탐색이 대신한다(Wait).
     // 그 밖에는 기록에서 빼고, 호출 안에서 온 알림을 처리한 뒤에도 밀려나지 않았으면 다시 시키던(대신하려던 것 포함) 따라가기는 끝내 실패로,
     // 그 밖의 탐색은 떠남을 알렸으면 실패로 알린다. 그 알림 처리가 앞 탐색의 실패를 가장 뒤의 실패로 알렸으면(이 탐색을 뺀 뒤라) 기록만 바꾼다.
-    private Sent Reject(NavigationLog<byte[]>.Navigation navigation, int error, bool hasLeft, bool isFollow)
+    // isUndecided는 알림 처리 중에 시킨 호출이라 그 안의 알림이 이 처리 뒤로 미뤄진 것이다. 시킨 쪽은 결과를 곧바로 받아야 해 실패로 정하고(밀려났는지 모름),
+    // 그 알림 뒤에도 실패로 처리해 시킨 쪽과 판정이 갈리지 않게 한다. 그 밖에는 그 알림을 처리한 뒤 정한 판정을 시킨 쪽 결과에도 쓴다(Rejection).
+    // 그 판정 뒤에 처리한 알림(호출 뒤에 들어온 셸의 새 탐색)은 이 거절을 밀어내지 않는다.
+    private TravelResult Reject(NavigationLog<byte[]>.Navigation navigation, int error, bool hasLeft, bool isFollow, bool isUndecided, Rejection rejection)
     {
-        // 밀려났는지는 Send가 정한다. 기록에서 빠졌으면 실패는 그 일을 한 알림이 알린다.
+        // 기록에서 빠졌으면 실패는 그 일을 한 알림이 알린다.
         if (_log.IsOvertaken(navigation))
         {
+            rejection.IsOvertaken = _log.HasLater(navigation);
             _log.Cancel(navigation);
-            return Sent.Failed;
+            return TravelResult.Failed;
         }
 
         if (isFollow && error == ERROR_BUSY)
         {
             KeepRetrying(resetsDeadline: _log.Wait(navigation));
-            return Sent.Started;
+            return TravelResult.Started;
         }
 
         var givesUp = isFollow && _log.Retry is not null;
@@ -583,22 +601,23 @@ internal sealed class ExplorerHost : HwndHost
         _log.Cancel(navigation);
         AfterNotices(() =>
         {
-            if (_log.HasLater(navigation))
-            {
-                return;
-            }
-
+            // 끝내 실패는 시킨 쪽에 돌려주는 결과가 아니라(따라가기) 그 뒤 기다리게 된 다시 시키기를 지우지 않게 늘 미룬 알림 뒤의 판정을 쓴다.
+            var isOvertaken = _log.HasLater(navigation);
+            rejection.IsOvertaken = !isUndecided && isOvertaken;
             var notifies = _failuresNotified == notified;
             if (givesUp)
             {
-                GiveUpFollow(navigation, notifies);
+                if (!isOvertaken)
+                {
+                    GiveUpFollow(navigation, notifies);
+                }
             }
-            else if (hasLeft && notifies)
+            else if (hasLeft && notifies && !rejection.IsOvertaken)
             {
                 NotifyFailed();
             }
         });
-        return Sent.Failed;
+        return TravelResult.Failed;
     }
 
     // 다시 시킬 따라가기가 바뀌었으면 그만 시킬 때를 새로 잡는다(다시 시킬 곳을 정한 때부터). 다시 시키는 루프는 하나다.
@@ -931,15 +950,15 @@ internal sealed class ExplorerHost : HwndHost
                 _resumeTarget = here;
                 var sent = Browse(here, isOpening: false, out _, travels: true);
                 _isResumeStarting = false;
-                if (sent != Sent.Started)
+                if (sent != TravelResult.Started)
                 {
                     _trail.Abandon(this);
                 }
 
                 // 호출 안에서 닿았거나(첫 탐색은 알림이 호출 안에서 올 수 있음) 아직 가는 중이면 탭 경로를 풀지 않는다. 밀려났으면 대신한 탐색이 가는 곳이다.
-                if (sent == Sent.Overtaken || sent == Sent.Started && (_isResumeBrowsing || _location is not null))
+                if (sent == TravelResult.Overtaken || sent == TravelResult.Started && (_isResumeBrowsing || _location is not null))
                 {
-                    _isResumeBrowsing &= sent == Sent.Started;
+                    _isResumeBrowsing &= sent == TravelResult.Started;
                     _isOpenDeferred = false;
                     return;
                 }
@@ -987,7 +1006,7 @@ internal sealed class ExplorerHost : HwndHost
         {
             SetProblem(resolution.Error);
         }
-        else if (Browse(resolution.IdList, isOpening: true, out var error) != Sent.Failed)
+        else if (!Browse(resolution.IdList, isOpening: true, out var error).IsFailure())
         {
             return;
         }

@@ -513,7 +513,7 @@ public partial class MainWindow : Window
             if (here is not null)
             {
                 var path = ShellPath.TabPathOf(here);
-                if (path is null || !host.Navigate(here))
+                if (path is null || host.Navigate(here).IsFailure())
                 {
                     opening.Insert(0, (here.Name, path));
                 }

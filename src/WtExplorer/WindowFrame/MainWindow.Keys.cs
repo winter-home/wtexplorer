@@ -121,13 +121,13 @@ public partial class MainWindow
 
                 return true;
             case (ModifierKeys.Alt, Key.Left):
-                GoBack();
+                GoBack(!isRepeat);
                 return true;
             case (ModifierKeys.Alt, Key.Right):
-                GoForward();
+                GoForward(!isRepeat);
                 return true;
             case (ModifierKeys.Alt, Key.Up):
-                GoUp();
+                GoUp(!isRepeat);
                 return true;
             case (ModifierKeys.Alt, Key.D):
             case (ModifierKeys.Control, Key.L):
@@ -139,8 +139,8 @@ public partial class MainWindow
                 _searchInput.Begin();
                 return true;
             // 내장 뷰는 Backspace로 상위 폴더에 간다. 탐색기에서는 뒤로다. 뷰 안에서 이름을 고치는 중이면 글자를 지우는 키라 받지 않는다.
-            case (ModifierKeys.None, Key.Back) when ActiveHost is { HasListFocus: true } host:
-                host.GoBack();
+            case (ModifierKeys.None, Key.Back) when ActiveHost is { HasListFocus: true }:
+                GoBack(!isRepeat);
                 return true;
             case (ModifierKeys.None, Key.F5):
                 ActiveHost?.Reload();

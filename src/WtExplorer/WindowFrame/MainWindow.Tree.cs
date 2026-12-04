@@ -31,7 +31,7 @@ public partial class MainWindow
                 FollowTree(tab!, host);
             }
         }
-        else if (target is null || !host.Navigate(new ShellLocation(location.Name, target)))
+        else if (target is null || host.Navigate(new ShellLocation(location.Name, target)).IsFailure())
         {
             TellTreeFailure(location, tab, host);
         }

@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using WtExplorer.Hosting;
 using WtExplorer.Interop;
 
 namespace WtExplorer.WindowFrame;
@@ -30,7 +31,7 @@ public partial class MainWindow
     {
         if (sender is FrameworkElement { DataContext: ShellLocation crumb })
         {
-            Travel(host => host.Navigate(crumb));
+            Move(host => host.Navigate(crumb));
         }
     }
 
@@ -134,7 +135,7 @@ public partial class MainWindow
     {
         if (e.OriginalSource is MenuItem { Header: ShellLocation location })
         {
-            Travel(host => host.Navigate(location));
+            Move(host => host.Navigate(location));
         }
     }
 
@@ -185,7 +186,7 @@ public partial class MainWindow
         Submit(
             _pathInput,
             () => ShellPath.FindAsync(text),
-            (host, found) => found is { IsFile: false } && host.Navigate(found.Folder),
+            (host, found) => found is { IsFile: false } ? host.Navigate(found.Folder) : TravelResult.Failed,
             "주소",
             failure);
     }
