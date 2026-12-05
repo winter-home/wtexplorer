@@ -17,6 +17,7 @@ public enum Traveler
 
 // 한 탭이 지나온 위치다. 내장한 탐색기 뷰는 자기 이력을 밖에 알려 주지 않아, 뒤로·앞으로 갈 수 있는지 알려면 따로 적어야 한다.
 public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
+    where T : class
 {
     private readonly List<T> _entries = [];
     private int _at = -1;
@@ -24,6 +25,12 @@ public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
 
     // 뒤로·앞으로를 시킨 탐색이 아직 끝나지 않았다. 가려던 칸이 새 이동으로 지워져도(_target이 없음) 그 탐색이 끝날 때까지 다음 이동을 주지 않는다.
     private bool _isTraveling;
+
+    // 지금 자리를 옮긴 차례다(새 이동, 가려던 곳에 닿음). 닿음의 위치 비교가 메시지를 돌리는 사이 뒤의 닿음이 먼저 적혔는지 본다.
+    private int _moves;
+
+    // 뒤로·앞으로를 준 차례다. 닿음의 위치 비교 사이 끝난 이동 뒤에 새로 준 이동을 그 닿음이 버리지 않게 한다.
+    private int _travels;
 
     public bool CanGoBack => _at > 0;
 
@@ -47,6 +54,7 @@ public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
         }
 
         _isTraveling = true;
+        _travels++;
         _target = to;
         location = _entries[to];
         return true;
@@ -61,18 +69,49 @@ public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
 
     // 위치를 고쳐 적는다. 지나온 폴더의 이름이 바뀌어도 뒤로·앞으로 그 폴더에 갈 수 있다.
     // 고친 뒤 이웃한 칸이 같은 위치가 되면(검색 결과 칸을 검색한 폴더로 바꾼 경우 등) 합친다. 뒤로·앞으로가 제자리에 머물지 않게 한다.
+    // 고칠 값과 합칠 칸은 칸의 복사본에서 먼저 정하고(고치기·비교가 메시지를 돌려 그사이 이력이 바뀔 수 있음), 메시지를 돌리지 않고 적용한다.
+    // 적용할 때는 복사본의 칸이 그대로 남은 것만 고치고 합친다. 그사이 붙거나 바뀐 칸, 옮긴 자리와 가려던 이동은 그대로 둔다.
     public void Rewrite(Func<T, T> map)
     {
+        // 칸은 값(같은 객체)으로 알아본다. 같은 값이 여러 칸에 있으면 고친 값도 같다.
+        var before = Snapshot();
+        var mapped = new Dictionary<T, T>(ReferenceEqualityComparer.Instance);
+        foreach (var entry in before)
+        {
+            if (!mapped.ContainsKey(entry))
+            {
+                mapped[entry] = map(entry);
+            }
+        }
+
+        // 복사본에서 이웃한 두 칸(앞 → 뒤)이 고친 뒤 같은 위치이면 합칠 짝이다.
+        var joins = new Dictionary<T, HashSet<T>>(ReferenceEqualityComparer.Instance);
+        for (var index = 1; index < before.Count; index++)
+        {
+            if (isSame(mapped[before[index - 1]], mapped[before[index]]))
+            {
+                if (!joins.TryGetValue(before[index - 1], out var next))
+                {
+                    joins[before[index - 1]] = next = new(ReferenceEqualityComparer.Instance);
+                }
+
+                next.Add(before[index]);
+            }
+        }
+
         var entries = new List<T>();
         var at = -1;
         int? target = null;
+        T? previous = null;
         for (var index = 0; index < _entries.Count; index++)
         {
-            var entry = map(_entries[index]);
-            if (entries.Count == 0 || !isSame(entries[^1], entry))
+            var entry = _entries[index];
+            if (previous is null || !joins.TryGetValue(previous, out var next) || !next.Contains(entry))
             {
-                entries.Add(entry);
+                entries.Add(mapped.GetValueOrDefault(entry) ?? entry);
             }
+
+            previous = entry;
 
             if (index == _at)
             {
@@ -96,21 +135,35 @@ public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
     // 그 탐색이 아직 가는 중이면 그 이동을 남긴다. 새 이동이 그 칸을 지우면 가려던 칸은 없어지되 그 탐색이 끝날 때까지 다음 이동은 주지 않는다.
     // 그 밖에는(그 탐색이 끝남) 가려던 곳에 닿지 않았으면 버린다.
     // 위치 비교는 메시지를 돌려 그 사이 이력을 고쳐 적을 수 있어(Rewrite가 칸을 합침) 가려던 칸은 비교 뒤에 다시 읽는다.
+    // 그 사이 뒤의 닿음이 먼저 자리를 옮겼으면 이 닿음은 이미 지난 곳이라 자리를 옮기거나 적지 않는다(지금 위치를 앞 곳으로 되돌리지 않음).
+    // 그 사이 새로 준 뒤로·앞으로는 이 닿음과 무관해 버리지 않는다.
     public bool Arrive(T location, Traveler traveler)
     {
+        var moves = _moves;
+        var travels = _travels;
         if (traveler == Traveler.Arrived && _target is { } to && isSame(_entries[to], location))
         {
-            _at = _target ?? to;
-            Abandon();
+            // 그 사이 가려던 이동만 버려졌으면(실패 알림 등, 자리는 그대로) 전처럼 비교한 칸으로 옮긴다.
+            if (travels == _travels)
+            {
+                if (moves == _moves)
+                {
+                    _at = _target ?? to;
+                    _moves++;
+                }
+
+                Abandon();
+            }
+
             return false;
         }
 
-        if (traveler != Traveler.Going)
+        if (traveler != Traveler.Going && travels == _travels)
         {
             Abandon();
         }
 
-        if (_at >= 0 && isSame(_entries[_at], location))
+        if (_at >= 0 && isSame(_entries[_at], location) || moves != _moves)
         {
             return false;
         }
@@ -130,6 +183,7 @@ public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
     // 지금 자리에서 앞으로 갈 곳은 없어진다.
     private void Append(T location)
     {
+        _moves++;
         _entries.RemoveRange(_at + 1, _entries.Count - _at - 1);
         if (_target > _at)
         {

@@ -7,7 +7,14 @@ public class TravelHistoryTests
     [Fact]
     public void 뒤로_간_뒤_새로_이동하면_앞으로_갈_곳이_없어진다()
     {
-        var history = new TravelHistory<string>((a, b) => a == b);
+        Action? duringCompare = null;
+        var history = new TravelHistory<string>((a, b) =>
+        {
+            var hook = duringCompare;
+            duringCompare = null;
+            hook?.Invoke();
+            return a == b;
+        });
         history.Arrive("A", Traveler.None);
         history.Arrive("B", Traveler.None);
         history.Arrive("C", Traveler.None);
@@ -80,7 +87,38 @@ public class TravelHistoryTests
         history.Push("I");
         Assert.Equal("I", history.Current);
         Assert.False(history.CanGoForward);
-        Assert.True(history.TryTarget(-1, out _));
+        Assert.True(history.TryTarget(-1, out var beforeI));
+
+        // 고칠 값을 정하는 동안(메시지를 돌림) 가려던 곳에 닿아 옮긴 자리는 고쳐 적기가 덮지 않는다.
+        history.Rewrite(location =>
+        {
+            if (location == "I")
+            {
+                Assert.False(history.Arrive(beforeI, Traveler.Arrived));
+            }
+
+            return location == "I" ? "I2" : location;
+        });
+        Assert.Equal(beforeI, history.Current);
+        Travel(history, 1, "I2");
+
+        // 견주는 동안(메시지를 돌림) 뒤의 닿음이 먼저 적혔으면 앞 닿음은 지난 곳이라 적지 않는다.
+        duringCompare = () => Assert.True(history.Arrive("K", Traveler.None));
+        Assert.False(history.Arrive("J", Traveler.None));
+        Assert.Equal("K", history.Current);
+        Travel(history, -1, "I2");
+
+        // 그 사이 새로 준 뒤로 가기는 늦게 끝난 앞 닿음이 버리지 않는다.
+        Assert.True(history.TryTarget(1, out var forward));
+        duringCompare = () =>
+        {
+            Assert.True(history.Arrive("L", Traveler.None));
+            Assert.True(history.TryTarget(-1, out _));
+        };
+        Assert.False(history.Arrive(forward, Traveler.Arrived));
+        Assert.Equal("L", history.Current);
+        Assert.False(history.Arrive("I2", Traveler.Arrived));
+        Assert.True(history.CanGoForward);
     }
 
     private static void Travel(TravelHistory<string> history, int step, string expected)

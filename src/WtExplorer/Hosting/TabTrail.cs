@@ -6,22 +6,11 @@ using WtExplorer.Interop;
 
 namespace WtExplorer.Hosting;
 
-// 한 탭이 지나온 위치와 그 탭에서 만든 검색이다. 뷰(ExplorerHost)와 따로 두어 뷰를 해제해도 탭에 남고, 다시 만든 뷰가 이어받는다.
+// 한 탭의 이력(TabHistory)을 뷰(ExplorerHost)와 셸에 잇는다. 뷰와 따로 두어 뷰를 해제해도 탭에 남고, 다시 만든 뷰가 이어받는다.
 // 이력과 검색 목록은 이 클래스를 거쳐서만 바꾼다. 검색 목록을 이력과 맞추는 정리가 빠지면 사라진 검색이 이름을 차지한다.
 internal sealed class TabTrail
 {
-    // 닿은 저장된 검색(.search-ms)의 결과 위치다. 그 아래도 이 탭이 만든 검색처럼 이름 바뀜을 파싱 경로로 따라간다.
-    // 닿을 때 적어 두어, 알림마다 위치의 상위를 거슬러 오르며 셸에 묻지 않는다.
-    private readonly List<byte[]> _savedSearches = [];
-
-    // 위치는 PIDL 바이트로 적는다. 경로 문자열이 없는 가상 폴더도 그대로 돌아갈 수 있다.
-    // 검색 폴더도 PIDL만 적힌다. 그것이 어느 검색인지는 _searches가 안다.
-    private readonly TravelHistory<byte[]> _history = new(TrailCompare.Same);
-
-    // 이 탭에서 만든 검색 폴더다. 닿은 곳이 검색 결과인지와 어느 검색인지를 여기서 찾는다.
-    // 뒤로·앞으로나 주소 줄의 단계로 다시 닿을 수 있고, 탐색은 요청한 순서대로 끝난다는 보장이 없다.
-    // 셸의 비교로 찾는다. 뷰가 알리는 PIDL은 만든 것과 바이트가 다르다.
-    private readonly List<FolderSearch> _searches = [];
+    private readonly TabHistory _history = new(TrailCompare.Same, TrailCompare.IsAtOrBelow, ShellPath.IsSavedSearch);
 
     // 이력을 쓰는 뷰다. 뷰를 해제하는 동안 메시지가 돌아 같은 탭의 새 뷰가 이어받을 수 있다. 그 뒤 앞 뷰의 알림·조작은 이력에 쓰지 않는다.
     private object? _owner;
@@ -47,37 +36,26 @@ internal sealed class TabTrail
         return owner == _owner && _history.TryTarget(step, out location);
     }
 
-    // 지금 위치(검색 결과면 검색한 폴더)다. 닿은 곳이 없으면 null이다.
-    // 고쳐 적기 전까지 같은 배열이고 고쳐 적은 칸은 새 배열이다. 다시 열기와 놓기는 배열로 위치가 바뀌었는지 가린다(복사해 내놓지 않는다).
-    public byte[]? Place => _history.Current is { } current ? SearchAt(current)?.Origin ?? current : null;
+    public byte[]? Place => _history.Place;
 
     // 완료 알림을 낸 뒤로 이력의 지금 위치가 그대로다.
     public bool IsLatest(int version) => version == _version;
 
-    // 막 닿은 곳은 대개 마지막에 만든 검색이라 뒤에서부터 찾는다. 이름이 같은 검색은 함께 두지 않아 찾는 순서가 결과를 바꾸지 않는다.
-    public FolderSearch? SearchAt(byte[] location) => _searches.FindLast(search => TrailCompare.Same(search.Results, location));
+    public FolderSearch? SearchAt(byte[] location) => _history.SearchAt(location);
 
-    // 새 검색을 적는다. 같은 이름의 앞 검색(replaced)은 뺀다. 탐색을 시작하지 못하면 RevertSearch로 되돌린다.
     public void AddSearch(object owner, FolderSearch search, FolderSearch? replaced)
     {
         if (owner == _owner)
         {
-            _searches.RemoveAll(other => other == replaced);
-            _searches.Add(search);
+            _history.AddSearch(search, replaced);
         }
     }
 
-    // 목록만 곧바로 되돌린다(메시지를 돌리지 않음). 되살린 앞 검색은 뒤이어 PruneSearches로 정리 규칙을 거친다.
-    // 시키는 호출이 메시지를 돌리는 사이 이력이 갈라져 그 검색이 이력에서 사라졌을 수 있다.
     public void RevertSearch(object owner, FolderSearch search, FolderSearch? replaced)
     {
         if (owner == _owner)
         {
-            _searches.Remove(search);
-            if (replaced is not null)
-            {
-                _searches.Add(replaced);
-            }
+            _history.RevertSearch(search, replaced);
         }
     }
 
@@ -85,7 +63,7 @@ internal sealed class TabTrail
     {
         if (owner == _owner)
         {
-            Prune(mayArrive);
+            _history.Prune(mayArrive);
         }
     }
 
@@ -95,7 +73,7 @@ internal sealed class TabTrail
         if (_owner is not null)
         {
             _history.Abandon();
-            Prune(_ => false);
+            _history.Prune(_ => false);
             _version++;
         }
 
@@ -118,7 +96,7 @@ internal sealed class TabTrail
         if (owner != _owner)
         {
             version = -1;
-            return SearchAt(location);
+            return _history.SearchAt(location);
         }
 
         return Arrive(location, mayArrive, traveler, out version);
@@ -129,19 +107,7 @@ internal sealed class TabTrail
     {
         version = ++_version;
         _handover = null;
-        if (_history.Arrive(location, traveler))
-        {
-            Prune(mayArrive);
-        }
-
-        // 뒤로·앞으로나 같은 곳이면 이력의 칸(앞서 견준 배열)으로 찾는다. 알림의 위치는 매번 새 배열이라 견준 결과를 다시 쓰지 못한다.
-        var search = SearchAt(_history.Current ?? location);
-        if (search is null && ShellPath.IsSavedSearch(location) && !_savedSearches.Exists(saved => Native.ILIsEqual(saved, location)))
-        {
-            _savedSearches.Add(location);
-        }
-
-        return search;
+        return _history.Arrive(location, mayArrive, traveler);
     }
 
     // 폴더 from의 이름이 to로 바뀌었거나(to가 null이면) 지워졌다. 이름이 바뀌면 지나온 위치를 고쳐 적어 뒤로·앞으로 그곳에 갈 수 있게 한다.
@@ -150,7 +116,7 @@ internal sealed class TabTrail
     public TrailMove Follow(byte[] from, byte[]? to, bool isDetached)
     {
         var owner = _owner;
-        var move = new TrailMove(from, to, _searches, _savedSearches);
+        var move = new TrailMove(from, to, _history.Searches, _history.SavedSearches);
 
         // 지워졌으면 남은 상위를 판정 전에 묻는다. 셸 조회는 메시지를 돌려 그사이 다음 완료가 닿거나 새 뷰가 이어받을 수 있다.
         // 판정·차례 올리기·뷰 없는 탭의 기록은 조회 뒤의 지금 위치로 한다. 묻는 동안 닿은 무관한 완료를 버리거나 새 주인의 이력을 덮지 않게 한다.
@@ -165,17 +131,11 @@ internal sealed class TabTrail
             _version++;
         }
 
-        _searches.RemoveAll(move.Stale.Contains);
-        _history.Rewrite(entry => move.Unsearched(entry) is var place && move.Moved(place) is { } moved ? moved : place);
-
         // 저장된 검색 파일이 든 폴더의 이름이 바뀌면 고쳐 적은 이력이 새 이름 아래를 가리키므로, 그 아래를 알아보도록 결과 위치도 고친다.
-        for (var at = 0; at < _savedSearches.Count; at++)
-        {
-            if (to is not null && ShellPath.Below(from, _savedSearches[at]) is { } below)
-            {
-                _savedSearches[at] = ShellPath.Join(to, below);
-            }
-        }
+        _history.Rewrite(
+            move.Stale,
+            entry => move.Unsearched(entry) is var place && move.Moved(place) is { } moved ? moved : place,
+            saved => to is not null && ShellPath.Below(from, saved) is { } below ? ShellPath.Join(to, below) : null);
 
         // 아이콘은 뷰가 닿아야 구한다. 지워진 폴더의 것을 남기지 않고 보통 폴더의 것으로 둔다(다시 보면 뷰가 구함).
         // 닿기 전에 비운다. 닿을 때 저장된 검색인지 셸에 묻는 동안 새 뷰가 닿아 아이콘을 적을 수 있다.
@@ -231,24 +191,7 @@ internal sealed class TabTrail
         _owner = null;
         _handover = null;
         _history.Abandon();
-        Prune(_ => false);
-    }
-
-    // 닿을 수 있는 곳(mayArrive)의 검색은 아직 이력에 없어 둔다.
-    // 이력에 없는 검색은 이력이 갈라져 사라졌거나 닿지 못하고 끝난 검색이다. 남기면 그 이름을 차지해 이름이 같은 다른 폴더의 검색이 번호를 받는다.
-    // 뒤로·앞으로는 이력을 바꾸지 않아 부르지 않는다. 닿지 못한 검색은 다음 새 이동에서 지운다.
-    // 저장된 검색은 그 결과나 그 아래가 이력에 있을 때만 둔다.
-    // 비교는 메시지를 돌려 그 사이 목록이 바뀔 수 있어(이름 바뀜 따라가기) 뺄 것을 복사본에서 정한 뒤 뺀다.
-    // 이력과 두 목록은 첫 비교 전에 함께 복사한다(비교 중 이름 바뀜이 셋을 함께 고침).
-    private void Prune(Predicate<byte[]> mayArrive)
-    {
-        var entries = _history.Snapshot();
-        var searches = _searches.ToList();
-        var savedSearches = _savedSearches.ToList();
-        var stale = searches.FindAll(search => !entries.Exists(entry => TrailCompare.Same(entry, search.Results)) && !mayArrive(search.Results));
-        var staleSaved = savedSearches.FindAll(saved => !entries.Exists(entry => TrailCompare.IsAtOrBelow(saved, entry)));
-        _searches.RemoveAll(stale.Contains);
-        _savedSearches.RemoveAll(staleSaved.Contains);
+        _history.Prune(_ => false);
     }
 }
 
@@ -349,6 +292,3 @@ internal sealed class TrailMove
     private string? SearchedPath(byte[] location) =>
         _fromPath is not null && _searches.Exists(results => TrailCompare.IsAtOrBelow(results, location)) ? ShellPath.FileSystemPathOf(location) : null;
 }
-
-// 폴더(Origin)와 그 아래에서 글자(Query)로 찾은 검색이다. Results는 그 결과를 보이는 검색 폴더다.
-internal sealed record FolderSearch(string Query, byte[] Origin, byte[] Results);
