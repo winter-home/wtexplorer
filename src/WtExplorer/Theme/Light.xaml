@@ -3,6 +3,9 @@
     <!-- 내장 탐색기 뷰가 그리는 배경과 같아야 뷰와 틀 사이에 이음매가 보이지 않는다. -->
     <SolidColorBrush x:Key="Surface.Body" Color="#FFFFFF" />
 
+    <SolidColorBrush x:Key="Surface.GroupRow" Color="#0F000000" />
+    <SolidColorBrush x:Key="Surface.TabRow" Color="#F3F3F3" />
+
     <SolidColorBrush x:Key="Text.Primary" Color="#E4000000" />
     <SolidColorBrush x:Key="Text.Secondary" Color="#9E000000" />
     <SolidColorBrush x:Key="Border.Subtle" Color="#0F000000" />

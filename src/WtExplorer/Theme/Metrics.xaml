@@ -2,7 +2,9 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:sys="clr-namespace:System;assembly=System.Runtime">
     <sys:Double x:Key="Chrome.GroupRowHeight">40</sys:Double>
-    <sys:Double x:Key="Chrome.TabRowHeight">36</sys:Double>
+    <sys:Double x:Key="Chrome.ItemHeight">32</sys:Double>
+    <CornerRadius x:Key="Chrome.TabCornerRadius">8,8,0,0</CornerRadius>
+    <sys:Double x:Key="Chrome.TabRowHeight">40</sys:Double>
     <Thickness x:Key="Chrome.RowPadding">8,0</Thickness>
     <Thickness x:Key="Chrome.DragSpace">0,0,48,0</Thickness>
 
@@ -19,7 +21,6 @@
     <sys:Double x:Key="Chrome.ViewMinWidth">200</sys:Double>
     <GridLength x:Key="Chrome.SplitterWidth">5</GridLength>
 
-    <Thickness x:Key="Chrome.TabTopGap">0,4,0,0</Thickness>
     <sys:Double x:Key="Chrome.TabMinWidth">96</sys:Double>
     <sys:Double x:Key="Chrome.TabMaxWidth">220</sys:Double>
 </ResourceDictionary>

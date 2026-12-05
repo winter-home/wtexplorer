@@ -425,7 +425,7 @@ internal static partial class Native
     public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     public const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
     public const int DWMWA_CAPTION_BUTTON_BOUNDS = 5;
-    public const int DWMSBT_MAINWINDOW = 2;
+    public const int DWMSBT_TABBEDWINDOW = 4;
 
     [DllImport("dwmapi.dll")]
     public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);

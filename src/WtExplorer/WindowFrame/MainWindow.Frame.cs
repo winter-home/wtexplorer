@@ -35,7 +35,8 @@ public partial class MainWindow
         Native.SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
             Native.SWP_FRAMECHANGED | Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
 
-        var backdrop = Native.DWMSBT_MAINWINDOW;
+        // 탐색기와 같은 탭 창용 Mica를 쓴다. 기본 Mica는 옅어서 그룹 줄이 선택된 그룹과 구분되지 않는다.
+        var backdrop = Native.DWMSBT_TABBEDWINDOW;
         Native.DwmSetWindowAttribute(hwnd, Native.DWMWA_SYSTEMBACKDROP_TYPE, ref backdrop, sizeof(int));
         ApplyFrameMode();
         FitFrame();

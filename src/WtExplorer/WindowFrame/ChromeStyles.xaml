@@ -126,7 +126,13 @@
     </DataTemplate>
 
     <!-- 포커스를 받지 않아 그룹 이름을 고치는 중에 눌러도 편집이 이어진다. -->
-    <Style x:Key="Chrome.ScrollButton" TargetType="RepeatButton" BasedOn="{StaticResource Chrome.IconButton}">
+    <!-- 그룹·탭 줄 안의 버튼이다. 항목이 줄 아래쪽에 붙으므로 버튼도 아래에서 맞춰 항목의 가운데에 둔다(항목 32, 버튼 28). -->
+    <Style x:Key="Chrome.RowButton" TargetType="ButtonBase" BasedOn="{StaticResource Chrome.IconButton}">
+        <Setter Property="VerticalAlignment" Value="Bottom" />
+        <Setter Property="Margin" Value="0,0,0,2" />
+    </Style>
+
+    <Style x:Key="Chrome.ScrollButton" TargetType="RepeatButton" BasedOn="{StaticResource Chrome.RowButton}">
         <Setter Property="Width" Value="20" />
         <Setter Property="FontSize" Value="10" />
         <Setter Property="Focusable" Value="False" />
@@ -167,8 +173,11 @@
                                       HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
                             <ItemsPresenter Margin="{TemplateBinding Padding}" />
                         </ScrollViewer>
-                        <!-- 컨트롤이 스크롤 영역의 왼쪽 끝에서 잰 거리만큼 옮긴다. 왼쪽 맞춤이 아니면 자리가 어긋난다. -->
-                        <Border x:Name="PART_DropMark" Grid.Column="1" Width="2" Margin="0,8" CornerRadius="1" HorizontalAlignment="Left"
+                        <!--
+                            컨트롤이 스크롤 영역의 왼쪽 끝에서 잰 거리만큼 옮긴다. 왼쪽 맞춤이 아니면 자리가 어긋난다.
+                            그룹·탭 항목은 줄 아래쪽에 붙으므로 높이도 아래에서 맞춰 항목의 가운데에 둔다.
+                        -->
+                        <Border x:Name="PART_DropMark" Grid.Column="1" Width="2" Height="24" Margin="0,0,0,4" CornerRadius="1" HorizontalAlignment="Left" VerticalAlignment="Bottom"
                                 Background="{DynamicResource {x:Static SystemColors.AccentColorBrushKey}}" IsHitTestVisible="False" Visibility="Collapsed" />
                         <Border Grid.Column="2" Background="Transparent" WindowChrome.IsHitTestVisibleInChrome="True">
                             <RepeatButton x:Name="PART_Forward" Style="{StaticResource Chrome.ScrollButton}" Content="&#xE76C;"
@@ -202,20 +211,50 @@
         <Setter Property="Margin" Value="{StaticResource Chrome.LeadingSpacing}" />
     </Style>
 
+    <!--
+        선택된 그룹·탭의 면이다. 아래 모서리를 바깥으로 말아 아래 줄의 면(그룹은 탭 줄, 탭은 본문)과 이어 붙이고 그림자로 띠에서 드러낸다.
+        윗모서리(Chrome.TabCornerRadius)와 아래 곡선의 반지름은 같아야 하는데 경로 데이터가 리소스를 참조하지 못하므로 곡선은 여기에 직접 쓴다.
+        곡선은 이웃 항목 자리로 나가므로 쓰는 쪽은 선택된 항목을 맨 위에 그리고 판정에서 뺀다.
+        그림자가 아래 곡선까지 따라가도록 면과 곡선을 한 묶음으로 그린다.
+        그림자는 줄의 스크롤 영역이 자른다. 흐림이 항목 위 여백(줄 높이 − 항목 높이)보다 크면 위쪽이 잘려 위 줄과의 사이에 경계가 생긴다.
+    -->
+    <ControlTemplate x:Key="Chrome.Lift" TargetType="Control">
+        <Grid>
+            <Grid.Effect>
+                <DropShadowEffect BlurRadius="8" ShadowDepth="0" Opacity="0.16" />
+            </Grid.Effect>
+            <Border Background="{TemplateBinding Background}" CornerRadius="{StaticResource Chrome.TabCornerRadius}" />
+            <Path Data="M0,8 A8,8 0 0 0 8,0 L8,8 Z" Width="8" Height="8" Margin="-8,0,0,0"
+                  HorizontalAlignment="Left" VerticalAlignment="Bottom" Fill="{TemplateBinding Background}" />
+            <Path Data="M0,0 A8,8 0 0 0 8,8 L0,8 Z" Width="8" Height="8" Margin="0,0,-8,0"
+                  HorizontalAlignment="Right" VerticalAlignment="Bottom" Fill="{TemplateBinding Background}" />
+        </Grid>
+    </ControlTemplate>
+
     <Style x:Key="Chrome.GroupItem" TargetType="ListBoxItem">
         <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
         <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
-        <Setter Property="Height" Value="{StaticResource Chrome.ButtonSize}" />
-        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Height" Value="{StaticResource Chrome.ItemHeight}" />
+        <Setter Property="VerticalAlignment" Value="Bottom" />
         <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
-                    <Border x:Name="Back" Background="Transparent" CornerRadius="{StaticResource Chrome.ItemCornerRadius}" Padding="{StaticResource Chrome.ItemPadding}">
-                        <StackPanel Orientation="Horizontal">
+                    <Grid>
+                        <!-- 선택된 그룹은 탭 줄과 이어 붙여 그 그룹의 탭이 아래 줄이라는 것을 보인다. -->
+                        <Control x:Name="Lift" Template="{StaticResource Chrome.Lift}" Background="{DynamicResource Surface.TabRow}"
+                                 Focusable="False" IsTabStop="False" IsHitTestVisible="False" Visibility="Collapsed" />
+                        <Border x:Name="Back" Background="Transparent" CornerRadius="{StaticResource Chrome.TabCornerRadius}" />
+                        <StackPanel Orientation="Horizontal" Margin="{StaticResource Chrome.ItemPadding}">
                             <Ellipse Style="{StaticResource Chrome.GroupDot}" local:GroupFill.Color="{Binding Color}" />
-                            <TextBlock x:Name="Label" Text="{Binding Name}" VerticalAlignment="Center"
-                                       MaxWidth="{StaticResource Chrome.TabMaxWidth}" TextTrimming="CharacterEllipsis" />
+                            <!--
+                                선택되면 굵게 보인다. 두 굵기를 늘 배치해 폭을 둘 중 넓은 쪽으로 고정하고 보이는 쪽만 바꾼다.
+                                굵기만 바꾸면 선택이 바뀔 때 이웃 항목이 밀린다. 숫자처럼 보통 굵기가 더 넓은 글자도 있다.
+                            -->
+                            <Grid x:Name="Label" VerticalAlignment="Center" MaxWidth="{StaticResource Chrome.TabMaxWidth}">
+                                <TextBlock x:Name="LabelBold" Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Visibility="Hidden" />
+                                <TextBlock x:Name="LabelText" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                            </Grid>
                             <!--
                                 이름을 고치는 칸이다. 기본 입력 칸은 줄보다 크므로 항목의 높이와 글자 크기에 맞추고, 글자가 이름 자리에 오게 테두리와 안쪽 여백, 입력 칸이 글자 앞에 두는 틈만큼 왼쪽으로 당긴다.
                                 너비 한도가 없으면 긴 이름을 입력할 때 줄을 다 차지한다.
@@ -224,19 +263,23 @@
                             -->
                             <TextBox x:Name="NameBox" Visibility="Collapsed" Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}"
                                      local:RenameBox.IsActive="{Binding IsRenaming}" Style="{DynamicResource DefaultTextBoxBaseStyle}"
-                                     Height="{StaticResource Chrome.ButtonSize}" MinHeight="0" MaxWidth="{StaticResource Chrome.TabMaxWidth}"
+                                     Height="{StaticResource Chrome.ItemHeight}" MinHeight="0" MaxWidth="{StaticResource Chrome.TabMaxWidth}"
                                      Margin="-5,0,0,0" Padding="2,0" VerticalContentAlignment="Center" FontSize="{TemplateBinding FontSize}"
                                      AutomationProperties.Name="그룹 이름" />
                             <TextBlock x:Name="Pin" Style="{StaticResource Chrome.PinMark}" />
                         </StackPanel>
-                    </Border>
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Back" Property="Background" Value="{DynamicResource Fill.Hover}" />
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="Back" Property="Background" Value="{DynamicResource Fill.Selected}" />
+                            <Setter TargetName="Back" Property="Background" Value="Transparent" />
+                            <Setter TargetName="Lift" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="LabelText" Property="Visibility" Value="Hidden" />
+                            <Setter TargetName="LabelBold" Property="Visibility" Value="Visible" />
                             <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
+                            <Setter Property="Panel.ZIndex" Value="1" />
                         </Trigger>
                         <DataTrigger Binding="{Binding IsPinned}" Value="True">
                             <Setter TargetName="Pin" Property="Visibility" Value="Visible" />
@@ -290,22 +333,16 @@
         <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
         <Setter Property="MinWidth" Value="{StaticResource Chrome.TabMinWidth}" />
         <Setter Property="MaxWidth" Value="{StaticResource Chrome.TabMaxWidth}" />
-        <Setter Property="Margin" Value="{StaticResource Chrome.TabTopGap}" />
+        <Setter Property="Height" Value="{StaticResource Chrome.ItemHeight}" />
+        <Setter Property="VerticalAlignment" Value="Bottom" />
         <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
                     <Grid>
-                        <!--
-                            활성 탭의 아래 모서리를 바깥으로 말아 본문 표면과 이어 붙인다. 윗모서리와 아래 곡선의 반지름은 같아야 하는데
-                            경로 데이터가 리소스를 참조하지 못하므로 둘 다 여기에 직접 쓴다.
-                            곡선은 이웃 탭 자리로 나가므로 활성 탭을 맨 위에 그리고, 이웃 탭의 입력을 가로채지 않게 판정에서 뺀다.
-                        -->
-                        <Border x:Name="Back" Background="Transparent" CornerRadius="8,8,0,0" />
-                        <Path x:Name="LeftFlare" Data="M0,8 A8,8 0 0 0 8,0 L8,8 Z" Width="8" Height="8" Margin="-8,0,0,0" IsHitTestVisible="False"
-                              HorizontalAlignment="Left" VerticalAlignment="Bottom" Fill="{DynamicResource Surface.Body}" Visibility="Collapsed" />
-                        <Path x:Name="RightFlare" Data="M0,0 A8,8 0 0 0 8,8 L0,8 Z" Width="8" Height="8" Margin="0,0,-8,0" IsHitTestVisible="False"
-                              HorizontalAlignment="Right" VerticalAlignment="Bottom" Fill="{DynamicResource Surface.Body}" Visibility="Collapsed" />
+                        <Control x:Name="Lift" Template="{StaticResource Chrome.Lift}" Background="{DynamicResource Surface.Body}"
+                                 Focusable="False" IsTabStop="False" IsHitTestVisible="False" Visibility="Collapsed" />
+                        <Border x:Name="Back" Background="Transparent" CornerRadius="{StaticResource Chrome.TabCornerRadius}" />
 
                         <Grid Margin="{StaticResource Chrome.ItemPadding}">
                             <Grid.ColumnDefinitions>
@@ -315,7 +352,11 @@
                             </Grid.ColumnDefinitions>
                             <Image Source="{Binding Icon}" Width="{StaticResource Chrome.IconSize}" Height="{StaticResource Chrome.IconSize}"
                                    Margin="{StaticResource Chrome.LeadingSpacing}" VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            <!-- 그룹 이름과 같은 이유로 두 굵기를 늘 배치한다. -->
+                            <Grid Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock x:Name="TitleBold" Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Visibility="Hidden" />
+                                <TextBlock x:Name="Title" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                            </Grid>
                             <TextBlock x:Name="Pin" Grid.Column="2" Style="{StaticResource Chrome.PinMark}" />
                             <Button x:Name="Close" Grid.Column="2" Style="{StaticResource Chrome.IconButton}" Width="{StaticResource Chrome.IconSize}" Height="{StaticResource Chrome.IconSize}"
                                     Margin="{StaticResource Chrome.TrailingSpacing}" FontSize="8" Content="&#xE8BB;" Focusable="False"
@@ -329,9 +370,10 @@
                             <Setter TargetName="Close" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="Back" Property="Background" Value="{DynamicResource Surface.Body}" />
-                            <Setter TargetName="LeftFlare" Property="Visibility" Value="Visible" />
-                            <Setter TargetName="RightFlare" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="Back" Property="Background" Value="Transparent" />
+                            <Setter TargetName="Lift" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="Title" Property="Visibility" Value="Hidden" />
+                            <Setter TargetName="TitleBold" Property="Visibility" Value="Visible" />
                             <Setter TargetName="Close" Property="Visibility" Value="Visible" />
                             <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
                             <Setter Property="Panel.ZIndex" Value="1" />

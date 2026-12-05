@@ -8,7 +8,9 @@
 - `Text.Primary`, `Text.Secondary`: Fluent 컨트롤 밖에서 직접 그리는 영역의 기본 글자와 보조 글자.
 - `Border.Subtle`: 영역을 나누는 가는 선.
 - `Fill.Hover`: 그룹·탭 줄에서 포인터가 올라간 항목과 버튼의 배경.
-- `Fill.Selected`: 선택된 그룹 항목과 눌린 버튼의 배경. 선택된 탭은 본문과 이어지도록 `Surface.Body`를 쓴다.
+- `Surface.GroupRow`: 그룹 줄의 Mica 위에 겹치는 색. 선택된 그룹이 그룹 줄과 구분되게 그룹 줄과 탭 줄의 밝기 차이를 넓힌다.
+- `Surface.TabRow`: 탭 줄의 배경. 선택된 그룹이 이 색으로 탭 줄과 이어져 아래 탭들이 그 그룹의 것임을 보인다. 불투명해야 한다. 반투명하면 선택된 그룹의 그림자가 면 안으로 비쳐 탭 줄과 색이 어긋난다. 선택된 탭은 본문과 이어지도록 `Surface.Body`를 쓴다.
+- `Fill.Selected`: 눌린 버튼의 배경.
 - `Fill.Checked`: 본문 영역에서 켜진 전환 버튼의 배경. `Fill.Selected`는 라이트 모드의 본문 배경 위에서 보이지 않는다.
 - `Group.*`: 그룹을 구분하는 색 팔레트.
 

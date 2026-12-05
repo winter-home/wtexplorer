@@ -54,7 +54,7 @@
     <DockPanel x:Name="FrameRoot">
         <StackPanel x:Name="ChromeRows" DockPanel.Dock="Top" TextElement.FontSize="12">
             <!-- 목록은 남는 너비만 쓰는 칸에 둔다. 항목이 줄을 다 채워도 추가 버튼의 자리가 남는다. -->
-            <DockPanel Height="{StaticResource Chrome.GroupRowHeight}">
+            <DockPanel Height="{StaticResource Chrome.GroupRowHeight}" Background="{DynamicResource Surface.GroupRow}">
                 <Border x:Name="CaptionButtonSpace" DockPanel.Dock="Right" />
                 <!-- 그룹이 줄을 다 채워도 창을 끌어 옮길 자리가 오른쪽에 남게 한다. -->
                 <Grid x:Name="GroupRow" HorizontalAlignment="Left" Margin="{StaticResource Chrome.DragSpace}">
@@ -67,26 +67,28 @@
                              PreviewMouseRightButtonDown="OnStripRightButtonDown" ContextMenuOpening="OnGroupMenuOpening"
                              PreviewKeyDown="OnGroupListKeyDown" LostKeyboardFocus="OnGroupListLostFocus" />
                     <!-- 그룹 이름을 고치다 이 버튼을 누르면 편집이 끝나면서 줄의 배치가 달라져 버튼이 포인터 밑에서 밀려난다. 뗄 때 동작하면 그 클릭이 사라지므로 누를 때 동작한다. -->
-                    <Button Grid.Column="1" Style="{StaticResource Chrome.IconButton}" Content="&#xE710;" ClickMode="Press"
+                    <Button Grid.Column="1" Style="{StaticResource Chrome.RowButton}" Content="&#xE710;" ClickMode="Press"
                             AutomationProperties.Name="새 그룹" ToolTip="새 그룹" Click="OnAddGroup" />
                 </Grid>
             </DockPanel>
-            <Grid x:Name="TabRow" Height="{StaticResource Chrome.TabRowHeight}" HorizontalAlignment="Left">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <local:StripList x:Name="TabList" ItemContainerStyle="{StaticResource Chrome.TabItem}"
-                         SelectionChanged="OnTabChanged" MouseDown="OnTabMouseDown" MouseUp="OnTabMouseUp" MouseLeave="OnTabMouseLeave"
-                         MouseLeftButtonUp="OnStripMouseLeftButtonUp"
-                         PreviewMouseRightButtonDown="OnStripRightButtonDown" ContextMenuOpening="OnTabMenuOpening">
-                    <ListBox.CommandBindings>
-                        <CommandBinding Command="{x:Static local:MainWindow.CloseTabInStrip}" Executed="OnTabCloseCommand" />
-                    </ListBox.CommandBindings>
-                </local:StripList>
-                <Button Grid.Column="1" Style="{StaticResource Chrome.IconButton}" Content="&#xE710;"
-                        AutomationProperties.Name="새 탭" ToolTip="새 탭" Click="OnAddTab" />
-            </Grid>
+            <Border Background="{DynamicResource Surface.TabRow}">
+                <Grid x:Name="TabRow" Height="{StaticResource Chrome.TabRowHeight}" HorizontalAlignment="Left">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <local:StripList x:Name="TabList" ItemContainerStyle="{StaticResource Chrome.TabItem}"
+                             SelectionChanged="OnTabChanged" MouseDown="OnTabMouseDown" MouseUp="OnTabMouseUp" MouseLeave="OnTabMouseLeave"
+                             MouseLeftButtonUp="OnStripMouseLeftButtonUp"
+                             PreviewMouseRightButtonDown="OnStripRightButtonDown" ContextMenuOpening="OnTabMenuOpening">
+                        <ListBox.CommandBindings>
+                            <CommandBinding Command="{x:Static local:MainWindow.CloseTabInStrip}" Executed="OnTabCloseCommand" />
+                        </ListBox.CommandBindings>
+                    </local:StripList>
+                    <Button Grid.Column="1" Style="{StaticResource Chrome.RowButton}" Content="&#xE710;"
+                            AutomationProperties.Name="새 탭" ToolTip="새 탭" Click="OnAddTab" />
+                </Grid>
+            </Border>
             <!-- 내장 뷰 위에서도 보여야 하므로 별도 창인 팝업으로 띄운다. -->
             <Popup x:Name="DragGhost" AllowsTransparency="True" IsHitTestVisible="False"
                    Placement="Relative" PlacementTarget="{Binding ElementName=FrameRoot}">
