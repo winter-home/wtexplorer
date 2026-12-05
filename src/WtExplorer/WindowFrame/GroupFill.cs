@@ -20,11 +20,14 @@ internal static class GroupFill
         GroupColor.Red => "빨강",
         GroupColor.Orange => "주황",
         GroupColor.Yellow => "노랑",
+        GroupColor.Lime => "연두",
         GroupColor.Green => "초록",
         GroupColor.Teal => "청록",
         GroupColor.Blue => "파랑",
+        GroupColor.Indigo => "남색",
         GroupColor.Purple => "보라",
         GroupColor.Pink => "분홍",
+        GroupColor.Brown => "갈색",
         _ => color.ToString(),
     };
 

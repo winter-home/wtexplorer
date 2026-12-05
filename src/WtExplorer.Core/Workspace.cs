@@ -327,14 +327,39 @@ public sealed class Workspace
         }
     }
 
-    // 이웃한 그룹과 구분되도록 마지막 그룹의 다음 색부터 아직 쓰지 않은 색을 고른다. 모두 썼으면 다음 색을 쓴다.
+    // 이웃한 그룹과 구분되도록, 마지막 그룹의 색을 뺀 색 가운데 가장 적게 쓴 색에서 마지막 색과 가장 먼 색을 고른다. 거리가 같으면 마지막 색의 다음 색부터 본다.
     private GroupColor NextGroupColor()
     {
         var colors = Enum.GetValues<GroupColor>();
-        var next = Array.IndexOf(colors, _groups[^1].Color) + 1;
+        var last = _groups[^1].Color;
+        var uses = colors.ToDictionary(color => color, color => _groups.Count(group => group.Color == color));
+        var fewest = colors.Where(color => color != last).Min(color => uses[color]);
+        var next = Array.IndexOf(colors, last) + 1;
         return Enumerable.Range(next, colors.Length)
             .Select(index => colors[index % colors.Length])
-            .FirstOrDefault(color => _groups.All(group => group.Color != color), colors[next % colors.Length]);
+            .Where(color => color != last && uses[color] == fewest)
+            .MaxBy(color => ColorDistance(last, color));
+    }
+
+    // 유채색은 GroupColor의 선언 순서를 색상환으로 보고 그 위의 칸 수로 잰다.
+    // 회색·갈색은 색상환 밖의 색이라 유채색과는 중간 거리, 서로는 가까운 색으로 본다.
+    private static int ColorDistance(GroupColor a, GroupColor b)
+    {
+        const int OffWheel = 3;
+        var wheel = Enum.GetValues<GroupColor>().Where(color => color is not (GroupColor.Gray or GroupColor.Brown)).ToArray();
+        var (i, j) = (Array.IndexOf(wheel, a), Array.IndexOf(wheel, b));
+        if (a == b)
+        {
+            return 0;
+        }
+
+        if (i < 0 || j < 0)
+        {
+            return i < 0 && j < 0 ? 1 : OffWheel;
+        }
+
+        var steps = Math.Abs(i - j);
+        return Math.Min(steps, wheel.Length - steps);
     }
 
     private static void RequireDefined(GroupColor color)

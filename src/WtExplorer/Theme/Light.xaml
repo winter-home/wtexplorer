@@ -13,13 +13,16 @@
     <SolidColorBrush x:Key="Fill.Selected" Color="#B3FFFFFF" />
     <SolidColorBrush x:Key="Fill.Checked" Color="#0F000000" />
 
-    <SolidColorBrush x:Key="Group.Gray" Color="#7A7A7A" />
-    <SolidColorBrush x:Key="Group.Red" Color="#D13438" />
-    <SolidColorBrush x:Key="Group.Orange" Color="#CA5010" />
-    <SolidColorBrush x:Key="Group.Yellow" Color="#EAA300" />
-    <SolidColorBrush x:Key="Group.Green" Color="#107C10" />
-    <SolidColorBrush x:Key="Group.Teal" Color="#038387" />
-    <SolidColorBrush x:Key="Group.Blue" Color="#0078D4" />
-    <SolidColorBrush x:Key="Group.Purple" Color="#8764B8" />
-    <SolidColorBrush x:Key="Group.Pink" Color="#E3008C" />
+    <SolidColorBrush x:Key="Group.Gray" Color="#696969" />
+    <SolidColorBrush x:Key="Group.Brown" Color="#643400" />
+    <SolidColorBrush x:Key="Group.Red" Color="#D5021C" />
+    <SolidColorBrush x:Key="Group.Orange" Color="#F67601" />
+    <SolidColorBrush x:Key="Group.Yellow" Color="#E6B803" />
+    <SolidColorBrush x:Key="Group.Lime" Color="#75C100" />
+    <SolidColorBrush x:Key="Group.Green" Color="#007914" />
+    <SolidColorBrush x:Key="Group.Teal" Color="#0A9C93" />
+    <SolidColorBrush x:Key="Group.Blue" Color="#028CDE" />
+    <SolidColorBrush x:Key="Group.Indigo" Color="#003AA8" />
+    <SolidColorBrush x:Key="Group.Purple" Color="#AB47FF" />
+    <SolidColorBrush x:Key="Group.Pink" Color="#FF4492" />
 </ResourceDictionary>

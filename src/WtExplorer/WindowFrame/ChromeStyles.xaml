@@ -205,8 +205,8 @@
     </Style>
 
     <Style x:Key="Chrome.GroupDot" TargetType="Ellipse">
-        <Setter Property="Width" Value="10" />
-        <Setter Property="Height" Value="10" />
+        <Setter Property="Width" Value="{StaticResource Chrome.GroupDotSize}" />
+        <Setter Property="Height" Value="{StaticResource Chrome.GroupDotSize}" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Margin" Value="{StaticResource Chrome.LeadingSpacing}" />
     </Style>
