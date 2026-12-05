@@ -257,7 +257,6 @@ internal static partial class Native
     }
 
     public const uint SBSP_ABSOLUTE = 0x0000;
-    public const uint SBSP_PARENT = 0x2000;
 
     public const uint SHCONTF_FOLDERS = 0x20;
     private const uint SHCONTF_INCLUDEHIDDEN = 0x80;

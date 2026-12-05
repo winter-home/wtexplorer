@@ -273,7 +273,8 @@ internal sealed class ExplorerHost : HwndHost
     // 검색 결과의 위는 검색한 폴더다. 셸에서 검색 결과의 상위는 바탕 화면이다.
     public TravelResult GoUp() => _search is { } search ? Browse(search.Origin) : GoToParent();
 
-    // 가는 곳은 앱이 아는 지금 위치의 바로 위로 적는다. 시작하지 못하면 실패는 알리지 않아, 떠남도 셸이 받은 뒤에 알린다.
+    // 앱이 아는 지금 위치의 바로 위로 시킨다. 셸의 상위(SBSP_PARENT)는 셸이 이미 닿은 곳의 상위라, 완료 판정의 위치 비교 중에 받으면 앱이 아는 곳과 다르다.
+    // 상위로 가면 셸이 지나온 폴더를 고르는 것은 절대 위치로 시켜도 같다(실행으로 확인). 시작하지 못하면 실패는 알리지 않아, 떠남도 셸이 받은 뒤에 알린다.
     private TravelResult GoToParent()
     {
         if (!CanGoUp || _browser is null || _location is null || ShellPath.Parent(_location) is not { } parent)
@@ -281,7 +282,7 @@ internal sealed class ExplorerHost : HwndHost
             return TravelResult.Unavailable;
         }
 
-        var sent = Send(_log.Prepare(parent), Native.SBSP_PARENT, hasLeft: false, out _);
+        var sent = Send(_log.Prepare(parent), hasLeft: false, out _);
         if (sent == TravelResult.Started)
         {
             Leaving?.Invoke();
@@ -497,7 +498,7 @@ internal sealed class ExplorerHost : HwndHost
             throw;
         }
 
-        var sent = Send(navigation, Native.SBSP_ABSOLUTE, hasLeft: true, out error, isFollow);
+        var sent = Send(navigation, hasLeft: true, out error, isFollow);
 
         // 첫 탐색이 밀려났으면 대신한 탐색은 첫 탐색이 아니라 그 결과를 탭의 까닭으로 적지 않는다. 그 사이 시킨 다른 첫 탐색의 표시는 두고,
         // 대신한 탐색이 호출 안에서 이미 실패했으면 그 실패의 처리는 이 탐색이 남아 다시 열지 않았으니 여기서 본다.
@@ -516,15 +517,15 @@ internal sealed class ExplorerHost : HwndHost
     // 다시 시킬 곳을 정한 때부터 다시 시키는 동안이다(밀리초). 앞서 따라간 탐색은 곧 끝나거나, 가던 곳이 없어졌으면 셸이 상자를 띄우고 닫힐 때까지 끝내지 않는다(CloseFollowBoxes가 닫음).
     private const long RetryLimit = 1000;
 
-    // 셸에 시키고 그 결과를 적는다. SBSP_PARENT면 위치를 넘기지 않는다. hasLeft는 떠남을 이미 알렸는지다.
+    // 셸에 시키고 그 결과를 적는다. hasLeft는 떠남을 이미 알렸는지다.
     // 시키지 않았거나 거절됐으면 기록에서 뺀다. error는 셸이 돌려준 결과다(시키지 않음을 셸의 결과 코드로 나타내면 셸이 같은 코드로 거절한 것과 갈리지 않음).
     // 호출 안에서 들어온 알림은 호출 결과를 적은 뒤에 처리한다(알림 처리 중에 부른 호출이면 그 처리가 끝난 뒤). 먼저 처리하면 호출 안에서 셸이 시작한 탐색의 결과를
     // 그 호출이 받아질지 모른 채 판정한다. 호출 안에서 알림이 오는 탐색만 그 알림을 호출 안에서 처리한다(그 탐색 자신의 알림이라 호출 뒤 확인이 그 결과를 봄).
-    private TravelResult Send(NavigationLog<byte[]>.Navigation navigation, uint flags, bool hasLeft, out int error, bool isFollow = false)
+    private TravelResult Send(NavigationLog<byte[]>.Navigation navigation, bool hasLeft, out int error, bool isFollow = false)
     {
         // 거절이 밀려났는지는 Reject가 정한다(Rejection). 다른 탐색 없이 기록에서 빠진 거절은 호출 안에서 알림이 오는 탐색이 호출 안에서 알린 자신의 실패라, 시킨 쪽이 결과 코드로 까닭을 적게 실패로 둔다.
         var rejection = new Rejection();
-        var sent = SendCore(navigation, flags, hasLeft, out error, isFollow, rejection);
+        var sent = SendCore(navigation, hasLeft, out error, isFollow, rejection);
         return sent != TravelResult.Failed ? sent
             : rejection.IsOvertaken ? TravelResult.Overtaken
             : error == ERROR_BUSY ? TravelResult.Busy
@@ -537,7 +538,7 @@ internal sealed class ExplorerHost : HwndHost
         public bool IsOvertaken { get; set; }
     }
 
-    private TravelResult SendCore(NavigationLog<byte[]>.Navigation navigation, uint flags, bool hasLeft, out int error, bool isFollow, Rejection rejection)
+    private TravelResult SendCore(NavigationLog<byte[]>.Navigation navigation, bool hasLeft, out int error, bool isFollow, Rejection rejection)
     {
         error = 0;
         var target = GCHandle.Alloc(navigation.Location, GCHandleType.Pinned);
@@ -574,7 +575,7 @@ internal sealed class ExplorerHost : HwndHost
             _noticeCalls += handlesNoticesInCall ? 1 : 0;
             try
             {
-                error = _browser.BrowseToIDList(flags == Native.SBSP_PARENT ? IntPtr.Zero : target.AddrOfPinnedObject(), flags);
+                error = _browser.BrowseToIDList(target.AddrOfPinnedObject(), Native.SBSP_ABSOLUTE);
             }
             finally
             {
@@ -831,7 +832,7 @@ internal sealed class ExplorerHost : HwndHost
                     continue;
                 }
 
-                Send(retry, Native.SBSP_ABSOLUTE, hasLeft: true, out _, isFollow: true);
+                Send(retry, hasLeft: true, out _, isFollow: true);
             }
         }
         finally
