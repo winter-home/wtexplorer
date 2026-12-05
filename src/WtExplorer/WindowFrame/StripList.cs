@@ -36,6 +36,12 @@ internal sealed class StripList : ListBox
     // 스크롤 요청은 다음 배치에서 반영된다. 그 전에 이어 온 입력은 아직 반영되지 않은 이 위치에 더해야 사라지지 않는다.
     private double? _pendingOffset;
 
+    // 항목이 넘치는지 가릴 폭이다. 스크롤 영역은 내용을 폭 제한 없이 재고, 보이는 폭은 줄인 내용에 맞춰 함께 줄어 다시 늘지 않는다.
+    // 그래서 줄이 받은 폭에서 여백을 뺀 값을 쓴다.
+    internal double ItemsWidth { get; private set; } = double.PositiveInfinity;
+
+    internal FitPanel? FitHost { get; set; }
+
     public StripList()
     {
         // 켜 두면 글자 키와 Esc가 탭이나 그룹을 바꾼다. 항목의 찾을 글자가 따로 없어 형식 이름과 견주고, Esc 같은 제어 글자는 모든 항목에 맞는다.
@@ -119,10 +125,34 @@ internal sealed class StripList : ListBox
         e.Handled = true;
     }
 
+    protected override Size MeasureOverride(Size constraint)
+    {
+        var width = Math.Max(0, constraint.Width - Padding.Left - Padding.Right);
+        if (width != ItemsWidth)
+        {
+            ItemsWidth = width;
+
+            // 패널만 무효로 하면 스크롤 영역이 앞서 잰 내용 폭을 그대로 써서 줄이 다시 넓어지지 않는다. 이번 잼에서 패널까지 다시 재게 한다.
+            for (DependencyObject? node = FitHost; node is not null && node != this; node = VisualTreeHelper.GetParent(node))
+            {
+                (node as UIElement)?.InvalidateMeasure();
+            }
+
+            // 창이 좁아지면 선택된 항목이 가려질 수 있다. 보이는 폭은 스크롤 버튼이 나타날 때도 바뀌므로 줄이 받은 폭이 바뀔 때만 맞춘다.
+            BringSelectedIntoView();
+        }
+
+        return base.MeasureOverride(constraint);
+    }
+
     protected override void OnSelectionChanged(SelectionChangedEventArgs e)
     {
         base.OnSelectionChanged(e);
+        BringSelectedIntoView();
+    }
 
+    private void BringSelectedIntoView()
+    {
         // 방금 넣은 항목은 배치가 끝나야 자리가 정해진다.
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {

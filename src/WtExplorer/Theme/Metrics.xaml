@@ -22,5 +22,6 @@
     <GridLength x:Key="Chrome.SplitterWidth">5</GridLength>
 
     <sys:Double x:Key="Chrome.TabMinWidth">96</sys:Double>
+    <sys:Double x:Key="Chrome.GroupMinWidth">72</sys:Double>
     <sys:Double x:Key="Chrome.TabMaxWidth">220</sys:Double>
 </ResourceDictionary>

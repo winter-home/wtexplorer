@@ -65,7 +65,14 @@
                     <local:StripList x:Name="GroupList" ItemContainerStyle="{StaticResource Chrome.GroupItem}"
                              SelectionChanged="OnGroupChanged" MouseLeftButtonUp="OnStripMouseLeftButtonUp"
                              PreviewMouseRightButtonDown="OnStripRightButtonDown" ContextMenuOpening="OnGroupMenuOpening"
-                             PreviewKeyDown="OnGroupListKeyDown" LostKeyboardFocus="OnGroupListLostFocus" />
+                             PreviewKeyDown="OnGroupListKeyDown" LostKeyboardFocus="OnGroupListLostFocus">
+                        <!-- 이름을 줄여도 점의 색으로 그룹을 알아볼 수 있어, 넘치면 스크롤하기 전에 그룹을 줄인다. -->
+                        <local:StripList.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <local:FitPanel MinItemWidth="{StaticResource Chrome.GroupMinWidth}" />
+                            </ItemsPanelTemplate>
+                        </local:StripList.ItemsPanel>
+                    </local:StripList>
                     <!-- 그룹 이름을 고치다 이 버튼을 누르면 편집이 끝나면서 줄의 배치가 달라져 버튼이 포인터 밑에서 밀려난다. 뗄 때 동작하면 그 클릭이 사라지므로 누를 때 동작한다. -->
                     <Button Grid.Column="1" Style="{StaticResource Chrome.RowButton}" Content="&#xE710;" ClickMode="Press"
                             AutomationProperties.Name="새 그룹" ToolTip="새 그룹" Click="OnAddGroup" />

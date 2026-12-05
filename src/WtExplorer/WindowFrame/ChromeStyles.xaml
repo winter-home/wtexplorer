@@ -245,13 +245,19 @@
                         <Control x:Name="Lift" Template="{StaticResource Chrome.Lift}" Background="{DynamicResource Surface.TabRow}"
                                  Focusable="False" IsTabStop="False" IsHitTestVisible="False" Visibility="Collapsed" />
                         <Border x:Name="Back" Background="Transparent" CornerRadius="{StaticResource Chrome.TabCornerRadius}" />
-                        <StackPanel Orientation="Horizontal" Margin="{StaticResource Chrome.ItemPadding}">
+                        <!-- 가로 StackPanel은 이름 칸의 폭을 제한하지 않아 FitPanel이 항목을 줄여도 줄임표가 생기지 않는다. -->
+                        <Grid Margin="{StaticResource Chrome.ItemPadding}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
                             <Ellipse Style="{StaticResource Chrome.GroupDot}" local:GroupFill.Color="{Binding Color}" />
                             <!--
                                 선택되면 굵게 보인다. 두 굵기를 늘 배치해 폭을 둘 중 넓은 쪽으로 고정하고 보이는 쪽만 바꾼다.
                                 굵기만 바꾸면 선택이 바뀔 때 이웃 항목이 밀린다. 숫자처럼 보통 굵기가 더 넓은 글자도 있다.
                             -->
-                            <Grid x:Name="Label" VerticalAlignment="Center" MaxWidth="{StaticResource Chrome.TabMaxWidth}">
+                            <Grid x:Name="Label" Grid.Column="1" VerticalAlignment="Center" MaxWidth="{StaticResource Chrome.TabMaxWidth}">
                                 <TextBlock x:Name="LabelBold" Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Visibility="Hidden" />
                                 <TextBlock x:Name="LabelText" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                             </Grid>
@@ -261,13 +267,13 @@
                                 스타일은 Fluent 테마의 지우기 버튼이 없는 입력 칸 스타일을 쓴다. 기본 스타일의 지우기 버튼은 누르면 포커스를 가져가 편집을 끝내고,
                                 칸이 포커스를 가질 때만 자리를 차지해 줄의 배치를 흔든다. 이 스타일 키는 테마가 정한 것이라, 테마에서 없어지면 알림 없이 기본 스타일로 돌아간다.
                             -->
-                            <TextBox x:Name="NameBox" Visibility="Collapsed" Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}"
+                            <TextBox x:Name="NameBox" Grid.Column="1" Visibility="Collapsed" Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}"
                                      local:RenameBox.IsActive="{Binding IsRenaming}" Style="{DynamicResource DefaultTextBoxBaseStyle}"
                                      Height="{StaticResource Chrome.ItemHeight}" MinHeight="0" MaxWidth="{StaticResource Chrome.TabMaxWidth}"
                                      Margin="-5,0,0,0" Padding="2,0" VerticalContentAlignment="Center" FontSize="{TemplateBinding FontSize}"
                                      AutomationProperties.Name="그룹 이름" />
-                            <TextBlock x:Name="Pin" Style="{StaticResource Chrome.PinMark}" />
-                        </StackPanel>
+                            <TextBlock x:Name="Pin" Grid.Column="2" Style="{StaticResource Chrome.PinMark}" />
+                        </Grid>
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
@@ -280,6 +286,8 @@
                             <Setter TargetName="LabelBold" Property="Visibility" Value="Visible" />
                             <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
                             <Setter Property="Panel.ZIndex" Value="1" />
+                            <!-- 줄이 좁아도 지금 보는 그룹의 이름은 보이게 한다. -->
+                            <Setter Property="local:FitPanel.Keep" Value="True" />
                         </Trigger>
                         <DataTrigger Binding="{Binding IsPinned}" Value="True">
                             <Setter TargetName="Pin" Property="Visibility" Value="Visible" />
@@ -291,6 +299,8 @@
                         <DataTrigger Binding="{Binding IsRenaming}" Value="True">
                             <Setter TargetName="Label" Property="Visibility" Value="Collapsed" />
                             <Setter TargetName="NameBox" Property="Visibility" Value="Visible" />
+                            <!-- 선택되지 않은 그룹도 메뉴로 이름을 고칠 수 있다. 고치는 이름이 보이게 한다. -->
+                            <Setter Property="local:FitPanel.Keep" Value="True" />
                         </DataTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
