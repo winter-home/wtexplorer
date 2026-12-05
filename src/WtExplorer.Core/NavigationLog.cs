@@ -42,10 +42,14 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
         {
             Location = location;
             HasStarted = hasStarted;
+            IsRequested = !hasStarted;
             Order = order;
         }
 
         public T Location { get; }
+
+        // 앱이 시킨 탐색이다. 셸이 시작했거나 바꿔 간 곳으로 대신한 항목은 셸이 알린 위치를 든다.
+        internal bool IsRequested { get; }
 
         internal bool HasStarted { get; set; }
 
@@ -401,12 +405,14 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
     // 결과는 시작 알림보다 늦어, 시작을 알리지 않은 탐색보다 끝난 탐색의 늦은 결과를 먼저 본다.
     // 위치를 모르거나 같은 곳이 없으면 셸이 위치를 바꿔 알린 것으로 보고 그 전에 있던 가장 뒤의 탐색의 결과로 본다.
     // 그런 탐색이 없으면 시작을 알리지 않은 셸의 탐색이라, 그 뒤에 시킨 탐색이 남았을 때만 밀려난 것이다.
-    public NavigationEnd End(T? location, long arrival, bool isCompleted) => End(location, arrival, isCompleted, out _);
+    public NavigationEnd End(T? location, long arrival, bool isCompleted) => End(location, arrival, isCompleted, out _, out _);
 
     // ended는 그 결과의 짝으로 본 탐색이다(셸이 바꿔 간 곳으로 대신한 항목이면 그 항목, 짝이 없으면 null). 시킨 탐색인지는 Represents로 가린다.
-    public NavigationEnd End(T? location, long arrival, bool isCompleted, out Navigation? ended)
+    // isRequested는 앱이 시킨 그곳에 닿았는지다(짝을 위치 비교로 찾았고 셸이 시작하거나 바꿔 간 탐색이 아님).
+    public NavigationEnd End(T? location, long arrival, bool isCompleted, out Navigation? ended, out bool isRequested)
     {
         ended = null;
+        isRequested = false;
         Prune(arrival);
         if (location is not null)
         {
@@ -422,6 +428,7 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
             if (candidates.Find(navigation => IsCandidate(navigation, arrival) && isSame(navigation.Location, location) && IsCandidate(navigation, arrival)) is { } found)
             {
                 ended = found;
+                isRequested = found.IsRequested;
                 return _entries.Contains(found) ? Finish(_entries.IndexOf(found), isCompleted) : EndFinished(found, isCompleted);
             }
         }

@@ -43,6 +43,8 @@ internal sealed class TabTrail
 
     public FolderSearch? SearchAt(byte[] location) => _history.SearchAt(location);
 
+    public bool TryKnow(byte[] target, out FolderSearch? search) => _history.TryKnow(target, out search);
+
     public void AddSearch(object owner, FolderSearch search, FolderSearch? replaced)
     {
         if (owner == _owner)
@@ -90,24 +92,24 @@ internal sealed class TabTrail
     }
 
     // 닿은 곳이 이 탭에서 만든 검색이면 그 검색을 돌려준다. version은 미룬 알림을 낼지 볼 차례다(주인이 아니면 낼 일이 없다).
-    // mayArrive는 그곳에 닿을 수 있는 탐색이 있는지다(Prune).
-    public FolderSearch? Arrive(object owner, byte[] location, Predicate<byte[]> mayArrive, Traveler traveler, out int version)
+    // mayArrive는 그곳에 닿을 수 있는 탐색이 있는지다(Prune). isKnown·known은 시킨 곳으로 안 검색이다(TabHistory.Arrive).
+    public FolderSearch? Arrive(object owner, byte[] location, Predicate<byte[]> mayArrive, Traveler traveler, bool isKnown, FolderSearch? known, out int version)
     {
         if (owner != _owner)
         {
             version = -1;
-            return _history.SearchAt(location);
+            return isKnown && (known is null || _history.Searches.Contains(known)) ? known : _history.SearchAt(location);
         }
 
-        return Arrive(location, mayArrive, traveler, out version);
+        return Arrive(location, mayArrive, traveler, isKnown, known, out version);
     }
 
     // 차례는 올린 때의 것을 돌려준다. 저장된 검색인지 셸에 묻는 동안 메시지가 돌아 다음 완료가 차례를 올릴 수 있다.
-    private FolderSearch? Arrive(byte[] location, Predicate<byte[]> mayArrive, Traveler traveler, out int version)
+    private FolderSearch? Arrive(byte[] location, Predicate<byte[]> mayArrive, Traveler traveler, bool isKnown, FolderSearch? known, out int version)
     {
         version = ++_version;
         _handover = null;
-        return _history.Arrive(location, mayArrive, traveler);
+        return _history.Arrive(location, mayArrive, traveler, isKnown, known);
     }
 
     // 폴더 from의 이름이 to로 바뀌었거나(to가 null이면) 지워졌다. 이름이 바뀌면 지나온 위치를 고쳐 적어 뒤로·앞으로 그곳에 갈 수 있게 한다.
@@ -145,7 +147,7 @@ internal sealed class TabTrail
             && owner == _owner && ReferenceEquals(gone.Location, _history.Current))
         {
             Icon = null;
-            Arrive(remaining, _ => false, Traveler.None, out _);
+            Arrive(remaining, _ => false, Traveler.None, isKnown: false, known: null, out _);
         }
         else if (!isDetached && _history.CurrentVisit is { } visit)
         {

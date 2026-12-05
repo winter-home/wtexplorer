@@ -91,6 +91,23 @@ public sealed class TabHistory(Func<byte[], byte[], bool> isSame, Func<byte[], b
         }
     }
 
+    // 시킨 곳(target)이 이 탭의 검색 결과이거나 검색을 정한 칸과 배열·바이트가 같으면 비교 없이 그곳의 검색을 안다(검색 아님 포함).
+    // 목록에 없는 검색(버린 검색)은 알아보지 않는다. 뷰가 알리는 위치는 만든 것과 바이트가 달라, 닿은 곳이 아니라 시킨 곳으로 찾는다.
+    public bool TryKnow(byte[] target, out FolderSearch? search)
+    {
+        search = _searches.FindLast(other => IsEqual(other.Results, target));
+        if (search is not null)
+        {
+            return true;
+        }
+
+        var visit = _history.Snapshot().FindLast(entry => entry.IsKnown && IsEqual(entry.Location, target) && (entry.Search is null || _searches.Contains(entry.Search)));
+        search = visit?.Search;
+        return visit is not null;
+    }
+
+    private static bool IsEqual(byte[] first, byte[] second) => ReferenceEquals(first, second) || first.AsSpan().SequenceEqual(second);
+
     // 새 검색을 적는다. 같은 이름의 앞 검색(replaced)은 빼고 그 검색을 적은 칸은 새 검색으로 바꾼다. 탐색을 시작하지 못하면 RevertSearch로 되돌린다.
     public void AddSearch(FolderSearch search, FolderSearch? replaced)
     {
@@ -119,14 +136,22 @@ public sealed class TabHistory(Func<byte[], byte[], bool> isSame, Func<byte[], b
     }
 
     // 닿은 곳을 적고, 이 탭에서 만든 검색이면 그 검색을 돌려준다. mayArrive는 그곳에 닿을 수 있는 탐색이 있는지다(Prune).
+    // isKnown이면 known이 시킨 곳으로 안 그곳의 검색이다(TryKnow). 그 검색이 아직 목록에 있으면 비교 없이 칸에 적는다.
     // 견주는 사이 뒤의 닿음이 먼저 적혀 밀려난 닿음은 검색을 찾거나 칸에 적거나 저장된 검색으로 적지 않는다(지금 위치가 아님).
-    public FolderSearch? Arrive(byte[] location, Predicate<byte[]> mayArrive, Traveler traveler)
+    public FolderSearch? Arrive(byte[] location, Predicate<byte[]> mayArrive, Traveler traveler, bool isKnown, FolderSearch? known)
     {
         // 닿아 지금 위치가 된 칸을 잡아 둔다. 뒤의 비교 사이 뒤의 닿음·밀어 넣기·고쳐 적기·다른 닿음의 검색 적기가 있으면 지금 칸이 다른 객체가 된다.
         var kind = _history.Arrive(new TabVisit(location, null, isKnown: false), traveler);
         if (kind == TravelArrival.Superseded || _history.Current is not { } visit)
         {
             return null;
+        }
+
+        if (!visit.IsKnown && isKnown && (known is null || _searches.Contains(known)))
+        {
+            var decided = new TabVisit(visit.Location, known, isKnown: true);
+            _history.Update(entry => ReferenceEquals(entry, visit) ? decided : entry);
+            visit = decided;
         }
 
         if (kind == TravelArrival.Appended)
@@ -142,7 +167,7 @@ public sealed class TabHistory(Func<byte[], byte[], bool> isSame, Func<byte[], b
             return null;
         }
 
-        var search = !visit.IsKnown ? SearchAt(visit.Location) : visit.Search is { } known && !_searches.Contains(known) ? null : visit.Search;
+        var search = !visit.IsKnown ? SearchAt(visit.Location) : visit.Search is { } written && !_searches.Contains(written) ? null : visit.Search;
         if (!ReferenceEquals(_history.Current, visit))
         {
             return null;

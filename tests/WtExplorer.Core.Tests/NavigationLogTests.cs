@@ -203,14 +203,21 @@ public class NavigationLogTests
         Assert.Equal("x", log2.Pending);
 
         // 결과의 짝은 셸이 바꿔 간 곳으로 대신한 항목이어도 시킨 탐색을 나타내고, 셸이 스스로 시작한 탐색은 앞서 시킨 탐색을 나타내지 않는다.
+        // 앱이 시킨 그곳에 닿은 결과만 시킨 곳으로 본다(셸이 바꿔 간 곳·스스로 시작한 곳은 위치로 짝지어도 아님).
         var log3 = New();
         var sent = Begin(log3, "a");
         Assert.True(Start(log3, "x"));
-        Assert.Equal(NavigationEnd.Latest, log3.End("x", log3.Arrive(), isCompleted: false, out var ended));
+        Assert.Equal(NavigationEnd.Latest, log3.End("x", log3.Arrive(), isCompleted: false, out var ended, out var isRequested));
         Assert.True(NavigationLog<string>.Represents(ended!, sent));
+        Assert.False(isRequested);
         Assert.True(Start(log3, "s"));
-        Assert.Equal(NavigationEnd.Latest, log3.End("s", log3.Arrive(), isCompleted: false, out ended));
+        Assert.Equal(NavigationEnd.Latest, log3.End("s", log3.Arrive(), isCompleted: false, out ended, out isRequested));
         Assert.False(NavigationLog<string>.Represents(ended!, sent));
+        Assert.False(isRequested);
+        Begin(log3, "b");
+        Start(log3, "b");
+        log3.End("b", log3.Arrive(), isCompleted: true, out _, out isRequested);
+        Assert.True(isRequested);
     }
 
     [Fact]

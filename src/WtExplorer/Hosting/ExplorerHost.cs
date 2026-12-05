@@ -68,9 +68,6 @@ internal sealed class ExplorerHost : HwndHost
     // 셸이 그 호출 안에서 알림을 보내는 호출(호출 안에서 알림이 오는 탐색, HandlesNoticesInCall)이 진행 중인 수다.
     private int _noticeCalls;
 
-    // 완료를 적용하는 중이라 닿은 곳이 검색 결과인지 아직 모른다(그동안 _search는 비어 있다). 그 사이 이 뷰가 처리하는 입력은 CurrentSearch로 판정한다.
-    private byte[]? _arriving;
-
     private readonly Queue<(Action Handle, string Where)> _deferred = new();
 
     // 첫 탐색(Open)의 이력 위치를 확인하거나 경로를 푸는 중이다.
@@ -149,10 +146,6 @@ internal sealed class ExplorerHost : HwndHost
     public bool IsAt(byte[] idList) => (Pending ?? (_search is null ? _location : null)) is { } place && Native.ILIsEqual(place, idList);
 
     public bool IsGoingTo(byte[] idList) => Pending is { } pending && Native.ILIsEqual(pending, idList);
-
-    // 지금 위치의 검색이다. 완료를 적용하는 중이면 닿은 곳으로 이력에서 찾는다.
-    // 셸 비교라 메시지를 돌려, 이 뷰가 처리하는 입력에서만 쓴다. 창이 읽는 Place·IsAt은 그동안 닿은 곳으로 답하고 뒤이은 Navigated가 맞춘다.
-    private FolderSearch? CurrentSearch => _search ?? (_arriving is { } arriving ? _trail.SearchAt(arriving) : null);
 
     // 다른 곳으로 떠나기 시작했다. Browse로 시킨 탐색은 시키는 때에, 위로 가기는 셸이 받은 때에, 그 밖의 탐색(뷰 안에서 시작한 것,
     // 가는 곳이 빈 뒤 셸이 늦게 시작을 알린 탐색)은 셸이 알리는 때에 알린다. 다시 시킬 따라가기의 갈 곳만 바꾸면 알리지 않는다. 해제를 시작한 뒤에는 알리지 않는다.
@@ -278,7 +271,7 @@ internal sealed class ExplorerHost : HwndHost
     public TravelResult GoForward() => Travel(1);
 
     // 검색 결과의 위는 검색한 폴더다. 셸에서 검색 결과의 상위는 바탕 화면이다.
-    public TravelResult GoUp() => CurrentSearch is { } search ? Browse(search.Origin) : GoToParent();
+    public TravelResult GoUp() => _search is { } search ? Browse(search.Origin) : GoToParent();
 
     // 가는 곳은 앱이 아는 지금 위치의 바로 위로 적는다. 시작하지 못하면 실패는 알리지 않아, 떠남도 셸이 받은 뒤에 알린다.
     private TravelResult GoToParent()
@@ -300,12 +293,12 @@ internal sealed class ExplorerHost : HwndHost
     // 검색 칸의 검색어로 찾는다. 빈 검색어면 검색한 폴더로 돌아가고, 지금 검색어와 같으면 그대로 둔다(시작한 것으로 봄).
     // SearchQuery는 닿은 뒤 미뤄 알려 그 사이 앞 위치의 것이라, 시킬지는 이 뷰가 아는 지금 검색으로 가린다.
     public TravelResult Search(string query) =>
-        query == (CurrentSearch?.Query ?? "") ? TravelResult.Started : query.Length == 0 ? LeaveSearch() : SearchFor(query);
+        query == (_search?.Query ?? "") ? TravelResult.Started : query.Length == 0 ? LeaveSearch() : SearchFor(query);
 
     // 지금 폴더와 그 아래에서 찾는다. 검색 결과에서 다시 찾으면 범위는 처음 검색한 폴더다.
     private TravelResult SearchFor(string query)
     {
-        if ((CurrentSearch?.Origin ?? _location) is not { } origin)
+        if ((_search?.Origin ?? _location) is not { } origin)
         {
             return TravelResult.Failed;
         }
@@ -351,7 +344,7 @@ internal sealed class ExplorerHost : HwndHost
         }
     }
 
-    private TravelResult LeaveSearch() => CurrentSearch is { } search ? Browse(search.Origin) : TravelResult.Failed;
+    private TravelResult LeaveSearch() => _search is { } search ? Browse(search.Origin) : TravelResult.Failed;
 
     public void Reload() => CurrentView()?.Refresh();
 
@@ -429,7 +422,6 @@ internal sealed class ExplorerHost : HwndHost
             {
                 _location = moved;
                 _search = null;
-                _arriving = null;
             }
 
             destination = moved;
@@ -778,10 +770,10 @@ internal sealed class ExplorerHost : HwndHost
 
     // 결과를 판정한다. 끝내 실패로 뺀 앞 탐색의 결과를 기다리느라 미룬 다시 열기는 그 기다림이 끝나면 한다.
     // 셸이 다른 탐색을 받아 끝난 기다림은 그 탐색이 가는 중이라, 그 탐색의 결과(실패면 NotifyFailed)가 다시 열기를 맡는다.
-    private NavigationEnd End(byte[]? location, long arrival, bool isCompleted, out NavigationLog<byte[]>.Navigation? ended)
+    private NavigationEnd End(byte[]? location, long arrival, bool isCompleted, out NavigationLog<byte[]>.Navigation? ended, out bool isRequested)
     {
         var awaited = _log.AwaitsGivenUp;
-        var end = _log.End(location, arrival, isCompleted, out ended);
+        var end = _log.End(location, arrival, isCompleted, out ended, out isRequested);
         if (awaited && !_log.AwaitsGivenUp)
         {
             Dispatcher.BeginInvoke(() =>
@@ -1490,15 +1482,18 @@ internal sealed class ExplorerHost : HwndHost
             // 판정(가는 곳도 고침)과 닿은 곳의 적용은 메시지를 돌리는 셸 호출(이력 기록, 뷰 꾸미기)보다 먼저 해, 그 사이 처리된 입력이 닿은 곳으로 판정하게 한다.
             // 늦은 완료는 이미 지난 곳이라 아무것도 고치지 않는다. 밀려난 완료는 뷰가 닿은 곳이라 적되 뒤 탐색의 가는 곳은 둔다.
             // 뒤로·앞으로는 그것을 시킨 탐색이 아직 가는 중이면 둔다(판정 뒤 셸 호출 중에 시킨 것 포함).
-            var end = owner.End(location, arrival, isCompleted: true, out var ended);
+            var end = owner.End(location, arrival, isCompleted: true, out var ended, out var isRequested);
             if (end == NavigationEnd.Late || owner._isFollowHandedOver)
             {
                 return;
             }
 
+            // 시킨 곳이 이 탭의 검색 결과나 이력 칸이면(검색을 시킴, 뒤로·앞으로, 위로 가기·주소 단계) 셸 비교 없이 그곳의 검색을 알아,
+            // 완료를 적용하는 동안(메시지를 돌리는 셸 호출 중) 처리된 입력·놓기도 그 검색으로 판정한다. 셸이 시작했거나 바꿔 간 곳은 이력이 찾는 동안 검색으로 보지 않는다.
+            FolderSearch? known = null;
+            var isKnown = isRequested && ended is not null && owner._trail.TryKnow(ended.Location, out known);
             owner._location = location;
-            owner._search = null;
-            owner._arriving = location;
+            owner._search = isKnown ? known : null;
 
             // 바탕 화면(이름 공간의 뿌리)의 PIDL은 끝 표시뿐이다.
             owner.CanGoUp = location.Length > sizeof(ushort);
@@ -1514,13 +1509,12 @@ internal sealed class ExplorerHost : HwndHost
             var traveler = ended is not null && owner._travel is { } travel && NavigationLog<byte[]>.Represents(ended, travel) ? Traveler.Arrived
                 : owner.IsTraveling ? Traveler.Going
                 : Traveler.None;
-            var search = owner._trail.Arrive(owner, location, owner.MayArrive, traveler, out var version);
+            var search = owner._trail.Arrive(owner, location, owner.MayArrive, traveler, isKnown, known, out var version);
 
-            // 그 사이 처리된 따라가기가 닿은 곳을 고쳐 적었으면 그 위치와 맞지 않는 검색을 적지 않는다.
-            if (ReferenceEquals(owner._arriving, location))
+            // 그 사이 처리된 따라가기가 닿은 곳을 고쳐 적었으면 그 위치와 맞지 않는 검색을 적지 않는다(같은 뷰의 다음 완료는 이 처리 뒤로 미뤄짐).
+            if (ReferenceEquals(owner._location, location))
             {
                 owner._search = search;
-                owner._arriving = null;
             }
             owner._placeActions = PlaceActions(location);
             owner.CanSort = !ShellPath.SortsItself(location);
@@ -1577,7 +1571,7 @@ internal sealed class ExplorerHost : HwndHost
         // 밀려난·늦은 실패는 뒤 탐색의 가는 곳을 버리지 않고 바깥에 알리지 않는다. 뒤로·앞으로는 그것을 시킨 탐색이 끝났을 때만 버린다.
         private void NavigationFailed(byte[]? location, long arrival)
         {
-            var end = owner.End(location, arrival, isCompleted: false, out var ended);
+            var end = owner.End(location, arrival, isCompleted: false, out var ended, out _);
             if (end != NavigationEnd.Late)
             {
                 owner.AbandonTravel();
