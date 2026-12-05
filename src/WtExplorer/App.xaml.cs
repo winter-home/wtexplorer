@@ -5,6 +5,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using WtExplorer.Core;
 using WtExplorer.Dialogs;
+using WtExplorer.Hosting;
 using WtExplorer.Interop;
 using WtExplorer.WindowFrame;
 
@@ -13,6 +14,7 @@ namespace WtExplorer;
 public partial class App : Application
 {
     private SessionAutoSave? _autoSave;
+    private ShellThreadRef? _shellRef;
     private SingleInstance? _instance;
     private MainWindow? _window;
     private ResourceDictionary? _colors;
@@ -88,6 +90,8 @@ public partial class App : Application
         var defaults = home.Length > 0
             ? new WorkspaceDefaults("그룹", GroupColor.Blue, home, Path.GetFileName(home))
             : new WorkspaceDefaults("그룹", GroupColor.Blue, "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}", "내 PC");
+
+        _shellRef = ShellThreadRef.Start();
 
         var store = OpenSessionStore(sessionDirectory, out var restored);
         var workspace = new Workspace(defaults, restored?.Workspace);
@@ -188,6 +192,9 @@ public partial class App : Application
     {
         SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         ReleaseSessionFolder(save: true);
+
+        // 세션 폴더를 놓은 뒤에 기다린다. 기다리는 동안 새 실행이 세션을 이어받아 창을 띄울 수 있다.
+        _shellRef?.WaitForRelease();
         base.OnExit(e);
     }
 

@@ -68,12 +68,13 @@ internal sealed class ShellMenu : IDisposable
     }
 
     // 셸은 키 상태를 실행 정보로만 본다.
+    // 파일 작업(삭제·붙여넣기)은 늦게 끝나도 된다고 알려야 셸이 다른 스레드에서 한다(ShellThreadRef도 있어야 한다). 아니면 끝날 때까지 화면이 멈춘다.
     public void Invoke(string verb, bool isShiftDown)
     {
         var name = Marshal.StringToHGlobalAnsi(verb);
         try
         {
-            Invoke(name, isShiftDown);
+            Invoke(name, Native.CMIC_MASK_ASYNCOK | (isShiftDown ? Native.CMIC_MASK_SHIFT_DOWN : 0));
         }
         finally
         {
@@ -81,7 +82,7 @@ internal sealed class ShellMenu : IDisposable
         }
     }
 
-    public void Invoke(ShellMenuItem item) => Invoke((IntPtr)(item.Id - FirstId));
+    public void Invoke(ShellMenuItem item) => Invoke((IntPtr)(item.Id - FirstId), 0);
 
     public bool IsOf(object view) => ReferenceEquals(_view, view);
 
@@ -141,12 +142,12 @@ internal sealed class ShellMenu : IDisposable
         return [];
     }
 
-    private void Invoke(IntPtr verb, bool isShiftDown = false)
+    private void Invoke(IntPtr verb, uint mask)
     {
         var info = new CMINVOKECOMMANDINFO
         {
             Size = (uint)Marshal.SizeOf<CMINVOKECOMMANDINFO>(),
-            Mask = isShiftDown ? Native.CMIC_MASK_SHIFT_DOWN : 0,
+            Mask = mask,
             Owner = _owner,
             Verb = verb,
             Show = Native.SW_SHOWNORMAL,

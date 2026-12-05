@@ -239,6 +239,12 @@ internal static partial class Native
     // System.Size
     public static readonly PROPERTYKEY PKEY_Size = new() { FormatId = new Guid("b725f130-47ef-101a-a5f1-02608c9eebac"), PropertyId = 12 };
 
+    [DllImport("shlwapi.dll")]
+    public static extern int SHCreateThreadRef(IntPtr pcRef, out IntPtr ppunk);
+
+    [DllImport("shlwapi.dll")]
+    public static extern int SHSetThreadRef(IntPtr punk);
+
     [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr StrFormatByteSizeW(long bytes, [Out] char[] text, uint capacity);
 
