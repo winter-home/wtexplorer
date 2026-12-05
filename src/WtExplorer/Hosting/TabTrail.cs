@@ -26,6 +26,10 @@ internal sealed class TabTrail
     // 이력을 쓰는 뷰다. 뷰를 해제하는 동안 메시지가 돌아 같은 탭의 새 뷰가 이어받을 수 있다. 그 뒤 앞 뷰의 알림·조작은 이력에 쓰지 않는다.
     private object? _owner;
 
+    // 뷰가 지워진 지금 위치를 따라가는 동안 해제되면 적을 남은 상위다(Release). 뷰의 위치가 아니라 이력의 지금 위치로 정한다(다시 여는 중이거나 이름이 바뀐 곳이 지워져도 같은 기준).
+    // 이어진 변경은 그곳도 따라 옮기고, 닿거나 주인이 바뀌면 비운다.
+    private byte[]? _handover;
+
     // 이력의 지금 위치가 바뀐 차례다. 미뤄 둔 완료 알림을 낸 뒤에 위치가 바뀌었는지 본다.
     // 위치로는 가리지 못한다. 같은 이름의 검색 폴더는 셸 비교로 같고, 지워진 곳은 뷰가 상위에 닿을 때까지 지금 위치로 남는다.
     private int _version;
@@ -63,6 +67,8 @@ internal sealed class TabTrail
         }
     }
 
+    // 목록만 곧바로 되돌린다(메시지를 돌리지 않음). 되살린 앞 검색은 뒤이어 PruneSearches로 정리 규칙을 거친다.
+    // 시키는 호출이 메시지를 돌리는 사이 이력이 갈라져 그 검색이 이력에서 사라졌을 수 있다.
     public void RevertSearch(object owner, FolderSearch search, FolderSearch? replaced)
     {
         if (owner == _owner)
@@ -75,17 +81,26 @@ internal sealed class TabTrail
         }
     }
 
+    public void PruneSearches(object owner, Predicate<byte[]> mayArrive)
+    {
+        if (owner == _owner)
+        {
+            Prune(mayArrive);
+        }
+    }
+
     // 앞 뷰가 끝나기 전에 이어받으면 앞 뷰의 끝나지 않은 뒤로·앞으로와 가는 중이던 검색을 여기서 버리고 앞 뷰의 미룬 알림을 막는다.
     public void Attach(object owner)
     {
         if (_owner is not null)
         {
             _history.Abandon();
-            Prune(pending: null);
+            Prune(_ => false);
             _version++;
         }
 
         _owner = owner;
+        _handover = null;
     }
 
     public void Abandon(object owner)
@@ -97,8 +112,8 @@ internal sealed class TabTrail
     }
 
     // 닿은 곳이 이 탭에서 만든 검색이면 그 검색을 돌려준다. version은 미룬 알림을 낼지 볼 차례다(주인이 아니면 낼 일이 없다).
-    // ownsTarget은 뒤로·앞으로를 시킨 탐색이 닿은 것이고, keepsTarget은 그 탐색이 아직 가는 중이라 그 이동을 남기는 것이다(TravelHistory.Arrive).
-    public FolderSearch? Arrive(object owner, byte[] location, byte[]? pending, bool ownsTarget, bool keepsTarget, out int version)
+    // mayArrive는 그곳에 닿을 수 있는 탐색이 있는지다(Prune).
+    public FolderSearch? Arrive(object owner, byte[] location, Predicate<byte[]> mayArrive, Traveler traveler, out int version)
     {
         if (owner != _owner)
         {
@@ -106,16 +121,17 @@ internal sealed class TabTrail
             return SearchAt(location);
         }
 
-        return Arrive(location, pending, ownsTarget, keepsTarget, out version);
+        return Arrive(location, mayArrive, traveler, out version);
     }
 
     // 차례는 올린 때의 것을 돌려준다. 저장된 검색인지 셸에 묻는 동안 메시지가 돌아 다음 완료가 차례를 올릴 수 있다.
-    private FolderSearch? Arrive(byte[] location, byte[]? pending, bool ownsTarget, bool keepsTarget, out int version)
+    private FolderSearch? Arrive(byte[] location, Predicate<byte[]> mayArrive, Traveler traveler, out int version)
     {
         version = ++_version;
-        if (_history.Arrive(location, ownsTarget, keepsTarget))
+        _handover = null;
+        if (_history.Arrive(location, traveler))
         {
-            Prune(pending);
+            Prune(mayArrive);
         }
 
         // 뒤로·앞으로나 같은 곳이면 이력의 칸(앞서 견준 배열)으로 찾는다. 알림의 위치는 매번 새 배열이라 견준 결과를 다시 쓰지 못한다.
@@ -168,10 +184,39 @@ internal sealed class TabTrail
             && owner == _owner && ReferenceEquals(gone, _history.Current))
         {
             Icon = null;
-            Arrive(remaining, pending: null, ownsTarget: false, keepsTarget: false, out _);
+            Arrive(remaining, _ => false, Traveler.None, out _);
+        }
+        else if (!isDetached && _history.Current is { } place)
+        {
+            // 판정이 셸에 물으며 메시지를 돌린 사이 닿았거나 새 뷰가 이어받았으면 적지 않는다(닿음·이어받기가 비움).
+            var previous = _handover;
+            var handover = move.Remaining(place) ?? (previous is not null ? move.Moved(previous) ?? move.Remaining(previous) ?? previous : null);
+            if (owner == _owner && ReferenceEquals(place, _history.Current) && _handover == previous)
+            {
+                _handover = handover;
+            }
         }
 
         return move;
+    }
+
+    // 뷰를 해제하기 시작했다. 뷰가 지워진 지금 위치를 따라가는 중이면(followLeads, 그 따라가기가 아직 가장 뒤) 남은 상위에 닿은 것으로 적는다(뷰 없이 따라갈 때와 같음).
+    // 남기면 이력은 지워진 곳에 남아 다시 열 때 그사이 같은 이름으로 만든 폴더로 간다.
+    // 해제 중의 셸 호출이 메시지를 돌리기 전에, 메시지를 돌리지 않고 적는다(견주지 않음). 그 사이 새 뷰가 이어받거나 뷰 없는 탭으로 따라간 기록을 앞 뷰의 옛 갈 곳이 덮지 않게 한다.
+    // 저장된 검색 조회와 검색 목록의 정리는 하지 않는다(뒤이은 Detach가 정리). 이미 그곳에 있으면 적지 않는다.
+    public bool Release(object owner, bool followLeads)
+    {
+        var remaining = _handover;
+        _handover = null;
+        if (!followLeads || owner != _owner || remaining is null || _history.Current is not { } current || current.AsSpan().SequenceEqual(remaining))
+        {
+            return false;
+        }
+
+        _version++;
+        _history.Push(remaining);
+        Icon = null;
+        return true;
     }
 
     // 뷰가 끝났다. 끝나지 않은 뒤로·앞으로와 가는 중이던 검색은 알림 없이 끝난 것이다.
@@ -184,18 +229,26 @@ internal sealed class TabTrail
         }
 
         _owner = null;
+        _handover = null;
         _history.Abandon();
-        Prune(pending: null);
+        Prune(_ => false);
     }
 
-    // 가는 중인 곳(pending)은 아직 이력에 없어 둔다.
+    // 닿을 수 있는 곳(mayArrive)의 검색은 아직 이력에 없어 둔다.
     // 이력에 없는 검색은 이력이 갈라져 사라졌거나 닿지 못하고 끝난 검색이다. 남기면 그 이름을 차지해 이름이 같은 다른 폴더의 검색이 번호를 받는다.
     // 뒤로·앞으로는 이력을 바꾸지 않아 부르지 않는다. 닿지 못한 검색은 다음 새 이동에서 지운다.
     // 저장된 검색은 그 결과나 그 아래가 이력에 있을 때만 둔다.
-    private void Prune(byte[]? pending)
+    // 비교는 메시지를 돌려 그 사이 목록이 바뀔 수 있어(이름 바뀜 따라가기) 뺄 것을 복사본에서 정한 뒤 뺀다.
+    // 이력과 두 목록은 첫 비교 전에 함께 복사한다(비교 중 이름 바뀜이 셋을 함께 고침).
+    private void Prune(Predicate<byte[]> mayArrive)
     {
-        _searches.RemoveAll(search => !_history.Exists(entry => TrailCompare.Same(entry, search.Results)) && !(pending is not null && TrailCompare.Same(pending, search.Results)));
-        _savedSearches.RemoveAll(saved => !_history.Exists(entry => TrailCompare.IsAtOrBelow(saved, entry)));
+        var entries = _history.Snapshot();
+        var searches = _searches.ToList();
+        var savedSearches = _savedSearches.ToList();
+        var stale = searches.FindAll(search => !entries.Exists(entry => TrailCompare.Same(entry, search.Results)) && !mayArrive(search.Results));
+        var staleSaved = savedSearches.FindAll(saved => !entries.Exists(entry => TrailCompare.IsAtOrBelow(saved, entry)));
+        _searches.RemoveAll(stale.Contains);
+        _savedSearches.RemoveAll(staleSaved.Contains);
     }
 }
 

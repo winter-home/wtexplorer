@@ -414,10 +414,18 @@ public partial class MainWindow : Window
     // 셸 알림을 처리하는 중인 뷰는 지우지 않는다. 지우면 처리 중인 알림이 닿은 곳을 이력에 적지 못해, 그 탭을 다시 열 때 앞 위치로 돌아간다.
     private void TrimViews()
     {
+        var released = false;
         while (!_isClosed && _trimHolds == 0 && _hosts.Count > MaxViews
             && _shown.Find(tab => tab != _workspace.ActiveGroup.ActiveTab && tab != _dragSource && _hosts.GetValueOrDefault(tab)?.IsNotifying != true) is { } oldest)
         {
             ReleaseHost(oldest);
+            released = true;
+        }
+
+        // 해제하며 이력이 따라가던 곳을 적으면 지워진 곳의 아이콘을 비운다.
+        if (released && !_isClosed)
+        {
+            UpdateTabEntries();
         }
     }
 

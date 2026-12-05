@@ -66,6 +66,7 @@ public class NavigationLogTests
         Start(log, "a");
         Begin(log, "b");
         Begin(log, "c");
+        Assert.True(log.MayArrive(location => location == "a"));
 
         Assert.Equal(NavigationEnd.Superseded, Fail(log, "b"));
         Assert.Equal("c", log.Pending);
@@ -84,6 +85,7 @@ public class NavigationLogTests
         Begin(log, "d");
         Start(log, "d");
         Assert.Equal(NavigationEnd.Latest, Complete(log, "d"));
+        Assert.False(log.MayArrive(location => location == "c"));
 
         Begin(log, "c");
         Assert.Equal(NavigationEnd.Late, Complete(log, "c"));
@@ -110,6 +112,7 @@ public class NavigationLogTests
         // 끝내 실패로 뺀 탐색의 결과는 그만둔 다시 시키기가 많이 쌓여도 알아보고, 셸이 다음 탐색을 받으면 결과를 기다리지 않는다.
         Begin(log, "f8");
         log.GiveUp(Busy(log, "f9"));
+        Assert.True(log.MayArrive(location => location == "f8"));
         for (var count = 0; count < 20; count++)
         {
             Busy(log, $"w{count}");
@@ -118,6 +121,7 @@ public class NavigationLogTests
 
         Assert.Equal(NavigationEnd.Late, Fail(log, "f8"));
         Assert.False(log.AwaitsGivenUp);
+        Assert.False(log.MayArrive(location => location == "f8"));
 
         Begin(log, "g8");
         log.GiveUp(Busy(log, "g9"));

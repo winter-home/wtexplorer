@@ -41,6 +41,13 @@ internal sealed class ExplorerHost : HwndHost
     // 셸이 받은 가장 뒤의 따라가기와 그것을 시킬 때 이미 있던 상자, 그 뒤 닫으려 했는데 아직 닫히지 않은 상자다. 그 따라가기가 띄운 오류 상자만 닫는다(CloseFollowBoxes).
     private NavigationLog<byte[]>.Navigation? _takenFollow;
 
+    // 마지막으로 시킨 따라가기다(다시 시킬 곳을 바꾸면 바꾼 항목). 그것이 아직 가장 뒤일 때 뷰를 해제하면 이력이 지워진 지금 위치의 남은 상위를 적는다(TabTrail.Release).
+    private NavigationLog<byte[]>.Navigation? _follow;
+
+    // 해제를 시작하며 따라가기의 갈 곳을 이력에 넘겼다. 그 뒤 들어온 완료는 적지 않는다. 밀려난 완료는 넘긴 곳보다 앞 탐색의 것이고,
+    // 그 따라가기의 완료는 넘긴 곳이라, 적으면 그사이 뷰 없는 탭으로 따라가 고쳐 적은 이력(넘긴 곳의 이름 바뀜 등)을 덮는다.
+    private bool _isFollowHandedOver;
+
     // 이력의 뒤로·앞으로(다시 열기의 이력 위치 포함)를 시킨 탐색이다. 그 탐색이 가는 중에 다른 탐색이 끝나도 그 이동을 버리지 않는다.
     private NavigationLog<byte[]>.Navigation? _travel;
     private HashSet<IntPtr> _knownBoxes = [];
@@ -155,7 +162,8 @@ internal sealed class ExplorerHost : HwndHost
     // 늦은 완료는 떠남 없이 Navigated로 알린다. 해제를 시작한 뒤에는 알리지 않는다.
     public event Action? Failed;
 
-    // 셸 알림을 처리하는 중이다(알림 처리 안의 셸 호출이 메시지를 돌리는 사이, 미룬 알림이 남은 동안, 그 알림을 호출 뒤로 미루는 셸 탐색 호출 중 포함).
+    // 셸 알림을 처리하는 중이다(알림 처리 안의 셸 호출이 메시지를 돌리는 사이, 미룬 알림이 남은 동안, 그 알림을 호출 뒤로 미루는 셸 탐색 호출 중,
+    // 알림 처리처럼 차례대로 하는 일(AsNotice, 검색 되돌리기) 포함).
     public bool IsNotifying { get; private set; }
 
     // 셸 알림 처리를 미룬 알림까지 마쳤다(IsNotifying이 거짓이 됨). 다른 이벤트처럼 넘겨서 알려 구독자의 실패가 셸 알림의 결과가 되지 않게 한다. 받을 때는 다시 처리 중일 수 있다.
@@ -327,6 +335,7 @@ internal sealed class ExplorerHost : HwndHost
             if (sent != TravelResult.Started)
             {
                 _trail.RevertSearch(this, search, named);
+                AsNotice(() => _trail.PruneSearches(this, MayArrive));
             }
 
             return sent;
@@ -356,6 +365,8 @@ internal sealed class ExplorerHost : HwndHost
     }
 
     private bool IsTraveling => _travel is { } travel && _log.Remains(travel);
+
+    private bool MayArrive(byte[] location) => _log.MayArrive(going => TrailCompare.Same(going, location));
 
     // 뒤로·앞으로 예약은 그것을 시킨 탐색의 것이라 그 탐색이 끝났을 때만 버린다.
     private void AbandonTravel()
@@ -428,8 +439,9 @@ internal sealed class ExplorerHost : HwndHost
         }
 
         // 다시 시키기를 기다리는 중이면 다시 시킬 곳만 바꾼다(떠남은 처음 시킬 때 알렸다).
-        if (_log.Retry is { } retry && _log.Redirect(retry, destination) is not null)
+        if (_log.Retry is { } retry && _log.Redirect(retry, destination) is { } redirected)
         {
+            _follow = redirected;
             KeepRetrying(resetsDeadline: true);
             return;
         }
@@ -464,6 +476,11 @@ internal sealed class ExplorerHost : HwndHost
         if (travels)
         {
             _travel = navigation;
+        }
+
+        if (isFollow)
+        {
+            _follow = navigation;
         }
 
         try
@@ -660,6 +677,26 @@ internal sealed class ExplorerHost : HwndHost
         else
         {
             action();
+        }
+    }
+
+    // 알림 처리처럼 차례대로 한다. 셸 비교가 메시지를 돌리는 사이 들어온 이 뷰의 알림은 이 일 뒤로 미룬다(이력·검색 목록을 함께 고치지 않게).
+    private void AsNotice(Action action, [CallerMemberName] string where = "")
+    {
+        if (IsNotifying)
+        {
+            _deferred.Enqueue((action, where));
+            return;
+        }
+
+        IsNotifying = true;
+        try
+        {
+            action();
+        }
+        finally
+        {
+            HandleDeferred();
         }
     }
 
@@ -1081,6 +1118,8 @@ internal sealed class ExplorerHost : HwndHost
 
     protected override void DestroyWindowCore(HandleRef hwnd)
     {
+        _isFollowHandedOver = _trail.Release(this, _follow is { } follow && _log.Leads(follow));
+
         _closing.Cancel();
         Watch(null, isNew: false);
         if (_browser is not null)
@@ -1407,23 +1446,7 @@ internal sealed class ExplorerHost : HwndHost
                     return 0;
                 }
 
-                var handle = receive(owner._log.Arrive());
-                if (owner.IsNotifying)
-                {
-                    owner._deferred.Enqueue((handle, where));
-                    return 0;
-                }
-
-                owner.IsNotifying = true;
-                try
-                {
-                    handle();
-                }
-                finally
-                {
-                    owner.HandleDeferred();
-                }
-
+                owner.AsNotice(receive(owner._log.Arrive()), where);
                 return 0;
             },
             Native.E_FAIL,
@@ -1457,7 +1480,7 @@ internal sealed class ExplorerHost : HwndHost
             // 늦은 완료는 이미 지난 곳이라 아무것도 고치지 않는다. 밀려난 완료는 뷰가 닿은 곳이라 적되 뒤 탐색의 가는 곳은 둔다.
             // 뒤로·앞으로는 그것을 시킨 탐색이 아직 가는 중이면 둔다(판정 뒤 셸 호출 중에 시킨 것 포함).
             var end = owner.End(location, arrival, isCompleted: true, out var ended);
-            if (end == NavigationEnd.Late)
+            if (end == NavigationEnd.Late || owner._isFollowHandedOver)
             {
                 return;
             }
@@ -1476,9 +1499,11 @@ internal sealed class ExplorerHost : HwndHost
                 owner.ActivateView();
             }
 
-            // 이력 정리는 가는 곳(떠남 알림 중인 새 검색 포함)의 검색을 남긴다.
-            var ownsTarget = ended is not null && owner._travel is { } travel && NavigationLog<byte[]>.Represents(ended, travel);
-            var search = owner._trail.Arrive(owner, location, owner.Pending, ownsTarget, owner.IsTraveling, out var version);
+            // 이력 정리는 닿을 수 있는 곳(떠남 알림 중인 새 검색 포함)의 검색을 남긴다.
+            var traveler = ended is not null && owner._travel is { } travel && NavigationLog<byte[]>.Represents(ended, travel) ? Traveler.Arrived
+                : owner.IsTraveling ? Traveler.Going
+                : Traveler.None;
+            var search = owner._trail.Arrive(owner, location, owner.MayArrive, traveler, out var version);
 
             // 그 사이 처리된 따라가기가 닿은 곳을 고쳐 적었으면 그 위치와 맞지 않는 검색을 적지 않는다.
             if (ReferenceEquals(owner._arriving, location))

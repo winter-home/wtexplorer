@@ -8,9 +8,9 @@ public class TravelHistoryTests
     public void 뒤로_간_뒤_새로_이동하면_앞으로_갈_곳이_없어진다()
     {
         var history = new TravelHistory<string>((a, b) => a == b);
-        history.Arrive("A");
-        history.Arrive("B");
-        history.Arrive("C");
+        history.Arrive("A", Traveler.None);
+        history.Arrive("B", Traveler.None);
+        history.Arrive("C", Traveler.None);
 
         Travel(history, -1, "B");
         Assert.True(history.CanGoBack);
@@ -18,10 +18,10 @@ public class TravelHistoryTests
         Assert.Equal("B", history.Current);
 
         // 같은 곳에 다시 닿은 것(같은 주소를 다시 입력)은 이력을 바꾸지 않는다.
-        Assert.False(history.Arrive("B"));
+        Assert.False(history.Arrive("B", Traveler.None));
         Assert.True(history.CanGoForward);
 
-        Assert.True(history.Arrive("D"));
+        Assert.True(history.Arrive("D", Traveler.None));
         Assert.False(history.CanGoForward);
         Travel(history, -1, "B");
 
@@ -29,13 +29,13 @@ public class TravelHistoryTests
         Assert.True(history.TryTarget(1, out var ahead));
         Assert.Equal("D", ahead);
         Assert.False(history.TryTarget(-1, out _));
-        history.Arrive("E");
+        history.Arrive("E", Traveler.Arrived);
         Assert.False(history.CanGoForward);
 
         // 실패한 이동은 버린다. 그 뒤에 가려던 곳에 닿아도 새 이동이라 앞으로 갈 곳이 남지 않는다.
         Assert.True(history.TryTarget(-1, out _));
         history.Abandon();
-        history.Arrive("B");
+        history.Arrive("B", Traveler.None);
         Assert.False(history.CanGoForward);
         Travel(history, -1, "E");
         Travel(history, -1, "B");
@@ -54,23 +54,32 @@ public class TravelHistoryTests
         // 뒤로 가는 중에 다른 탐색이 먼저 닿으면 적되 뒤로 가는 이동은 남는다. 가려던 곳에 먼저 닿아도 같다. 그 이동을 시킨 탐색이 끝났으면 남기지 않는다.
         Travel(history, 1, "B2");
         Assert.True(history.TryTarget(-1, out _));
-        Assert.True(history.Arrive("F", ownsTarget: false, keepsTarget: true));
-        Assert.True(history.Arrive("A", ownsTarget: false, keepsTarget: true));
-        Assert.False(history.Arrive("A"));
+        Assert.True(history.Arrive("F", Traveler.Going));
+        Assert.True(history.Arrive("A", Traveler.Going));
+        Assert.False(history.Arrive("A", Traveler.Arrived));
         Assert.True(history.CanGoForward);
         Travel(history, 1, "B2");
         Assert.True(history.TryTarget(-1, out _));
-        history.Arrive("G", ownsTarget: false);
+        history.Arrive("G", Traveler.None);
         Assert.True(history.TryTarget(-1, out _));
         history.Abandon();
 
         // 앞으로 가는 중에 다른 곳에 먼저 닿아 가려던 칸이 지워져도 그 이동을 시킨 탐색이 끝날 때까지 다음 이동을 주지 않는다.
         Assert.True(history.TryTarget(-1, out var back));
-        Assert.False(history.Arrive(back));
+        Assert.False(history.Arrive(back, Traveler.Arrived));
         Assert.True(history.TryTarget(1, out var next));
-        Assert.True(history.Arrive("H", ownsTarget: false, keepsTarget: true));
+        Assert.True(history.Arrive("H", Traveler.Going));
         Assert.False(history.TryTarget(-1, out _));
-        Assert.True(history.Arrive(next));
+        Assert.True(history.Arrive(next, Traveler.Arrived));
+        Assert.True(history.TryTarget(-1, out var previous));
+        Assert.False(history.Arrive(previous, Traveler.Arrived));
+        Assert.True(history.CanGoForward);
+        Assert.True(history.TryTarget(-1, out _));
+
+        // 견주지 않고 적은 새 이동도 가려던 이동을 버리고 앞으로 갈 곳을 지운다.
+        history.Push("I");
+        Assert.Equal("I", history.Current);
+        Assert.False(history.CanGoForward);
         Assert.True(history.TryTarget(-1, out _));
     }
 
@@ -78,6 +87,6 @@ public class TravelHistoryTests
     {
         Assert.True(history.TryTarget(step, out var location));
         Assert.Equal(expected, location);
-        Assert.False(history.Arrive(location));
+        Assert.False(history.Arrive(location, Traveler.Arrived));
     }
 }

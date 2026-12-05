@@ -212,6 +212,11 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
     // 결과를 기다리거나 시킬 탐색으로 남았다. 셸이 바꿔 간 곳으로 대신한 항목으로 남은 것도 그렇다.
     public bool Remains(Navigation navigation) => Current(navigation) is not null;
 
+    // 그곳에 닿을 수 있는 탐색이 있다. 가는 중인 탐색과, 끝내 실패로 뺐지만 결과가 아직 오지 않은 탐색이다(그 늦은 완료는 닿은 곳으로 적힘).
+    // 함께 끝난 탐색의 늦은 완료와 거절된 탐색은 닿은 곳으로 적히지 않아 세지 않는다. 비교는 메시지를 돌려 그 사이 기록이 바뀔 수 있어 후보를 먼저 정한다.
+    public bool MayArrive(Predicate<T> match) =>
+        _entries.Concat(_finished.Where(navigation => navigation.IsGivenUp)).Select(navigation => navigation.Location).ToList().Exists(match);
+
     public bool IsWaiting(Navigation navigation) => navigation.IsWaiting && _entries.Contains(navigation);
 
     // 남아 있고 셸이 시작을 알리지 않았다(기다림, 시키는 중 포함).

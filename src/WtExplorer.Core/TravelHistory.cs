@@ -2,6 +2,19 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace WtExplorer.Core;
 
+// 닿은 탐색과 뒤로·앞으로를 시킨 탐색의 관계다. 기본값을 두지 않아 이력에 닿음을 적는 곳마다 정한다(빠뜨리면 다른 탐색의 완료가 예약을 써 버림).
+public enum Traveler
+{
+    // 뒤로·앞으로를 시킨 탐색이 없거나 끝났다.
+    None,
+
+    // 닿은 것이 뒤로·앞으로를 시킨 탐색이다.
+    Arrived,
+
+    // 다른 탐색이 먼저 닿았고 뒤로·앞으로를 시킨 탐색은 아직 가는 중이다.
+    Going,
+}
+
 // 한 탭이 지나온 위치다. 내장한 탐색기 뷰는 자기 이력을 밖에 알려 주지 않아, 뒤로·앞으로 갈 수 있는지 알려면 따로 적어야 한다.
 public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
 {
@@ -16,7 +29,8 @@ public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
 
     public bool CanGoForward => _at < _entries.Count - 1;
 
-    public bool Exists(Predicate<T> match) => _entries.Exists(match);
+    // 칸의 복사본이다. 칸마다 견주는 쪽은 비교가 메시지를 돌려 그 사이 이력을 고쳐 적을 수 있어(Rewrite) 복사본을 돈다.
+    public List<T> Snapshot() => [.. _entries];
 
     // 마지막으로 닿은 위치다. 닿은 곳이 없으면 기본값이다.
     public T? Current => _at >= 0 ? _entries[_at] : default;
@@ -78,20 +92,20 @@ public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
     }
 
     // 새 이동으로 적었으면 참이다(뒤로·앞으로나 같은 곳에 다시 닿은 것은 아님).
-    // ownsTarget은 가려던 이동을 시킨 탐색이 닿은 것이다. 그 탐색이 가려던 곳에 닿았을 때만 이력의 자리를 옮긴다. 다른 탐색이 닿은 것은 가려던 곳이어도 보통 이동이다.
-    // keepsTarget은 그 탐색이 아직 가는 중이라는 것이다(다른 탐색이 먼저 닿음). 그 이동을 남긴다. 새 이동이 그 칸을 지우면 가려던 칸은 없어지되 그 탐색이 끝날 때까지 다음 이동은 주지 않는다.
+    // 가려던 이동을 시킨 탐색이 가려던 곳에 닿았을 때만 이력의 자리를 옮긴다. 다른 탐색이 닿은 것은 가려던 곳이어도 보통 이동이다.
+    // 그 탐색이 아직 가는 중이면 그 이동을 남긴다. 새 이동이 그 칸을 지우면 가려던 칸은 없어지되 그 탐색이 끝날 때까지 다음 이동은 주지 않는다.
     // 그 밖에는(그 탐색이 끝남) 가려던 곳에 닿지 않았으면 버린다.
     // 위치 비교는 메시지를 돌려 그 사이 이력을 고쳐 적을 수 있어(Rewrite가 칸을 합침) 가려던 칸은 비교 뒤에 다시 읽는다.
-    public bool Arrive(T location, bool ownsTarget = true, bool keepsTarget = false)
+    public bool Arrive(T location, Traveler traveler)
     {
-        if (ownsTarget && _target is { } to && isSame(_entries[to], location))
+        if (traveler == Traveler.Arrived && _target is { } to && isSame(_entries[to], location))
         {
             _at = _target ?? to;
             Abandon();
             return false;
         }
 
-        if (!keepsTarget)
+        if (traveler != Traveler.Going)
         {
             Abandon();
         }
@@ -101,7 +115,21 @@ public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
             return false;
         }
 
-        // 가려던 곳이 아니면 새 이동이다. 지금 자리에서 앞으로 갈 곳은 없어진다. 같은 곳에 다시 닿은 것은 적지 않는다.
+        // 가려던 곳이 아니면 새 이동이다. 같은 곳에 다시 닿은 것은 적지 않는다.
+        Append(location);
+        return true;
+    }
+
+    // 견주지 않고 새 이동으로 적는다(가려던 이동은 버림). 지금 위치와 다른 곳임을 부르는 쪽이 알고(지워진 곳의 남은 상위), 메시지를 돌리면 안 되는 곳에서 쓴다.
+    public void Push(T location)
+    {
+        Abandon();
+        Append(location);
+    }
+
+    // 지금 자리에서 앞으로 갈 곳은 없어진다.
+    private void Append(T location)
+    {
         _entries.RemoveRange(_at + 1, _entries.Count - _at - 1);
         if (_target > _at)
         {
@@ -110,6 +138,5 @@ public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
 
         _entries.Add(location);
         _at = _entries.Count - 1;
-        return true;
     }
 }
