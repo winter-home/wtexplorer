@@ -62,6 +62,9 @@ internal sealed class ExplorerHost : HwndHost
     // 다시 시키는 루프가 돈다. 루프는 하나다.
     private bool _isRetrying;
 
+    // Browse를 부른 횟수다. 떠남 알림 중 다른 Browse가 끼었는지 본다.
+    private int _browses;
+
     // 이 뷰의 브라우저에 탐색을 시키는 호출 안이다. 셸이 그 안에서 메시지를 돌려도 다시 시키기는 다음 차례로 미룬다.
     private bool _isSending;
 
@@ -149,6 +152,8 @@ internal sealed class ExplorerHost : HwndHost
     public bool IsAt(byte[] idList) => (Pending ?? (_search is null ? _location : null)) is { } place && Native.ILIsEqual(place, idList);
 
     public bool IsGoingTo(byte[] idList) => Pending is { } pending && Native.ILIsEqual(pending, idList);
+
+    public bool IsGoing => Pending is not null;
 
     // 다른 곳으로 떠나기 시작했다. Browse로 시킨 탐색은 시키는 때에, 위로 가기는 셸이 받은 때에, 그 밖의 탐색(뷰 안에서 시작한 것,
     // 가는 곳이 빈 뒤 셸이 늦게 시작을 알린 탐색)은 셸이 알리는 때에 알린다. 다시 시킬 따라가기의 갈 곳만 바꾸면 알리지 않는다. 해제를 시작한 뒤에는 알리지 않는다.
@@ -490,6 +495,7 @@ internal sealed class ExplorerHost : HwndHost
             _follow = navigation;
         }
 
+        var browse = ++_browses;
         try
         {
             Leaving?.Invoke();
@@ -499,6 +505,20 @@ internal sealed class ExplorerHost : HwndHost
             // 받은 쪽이 실패해도 시키지 않은 탐색이 가는 곳으로 남지 않게 한다.
             _log.Cancel(navigation);
             throw;
+        }
+
+        // 떠남을 받은 쪽이 메시지를 돌리는 사이 또 시켰으면 뒤에 받은 그 입력이 이긴다. 이것을 뒤에 시키면 셸이 받아 그것을 덮거나 받지 않아 실패로 알린다.
+        // 끼어 시킨 탐색이 그 사이 이미 실패했으면 그 실패는 이 탐색에 밀린 것으로 판정되어 알리지 않았고 다시 열기도 건너뛰었다.
+        // 가는 탐색이 남지 않으면 떠난다고 들은 쪽에 떠나지 않은 것을 알린다(NotifyFailed가 다시 열기도 본다).
+        if (browse != _browses)
+        {
+            _log.Cancel(navigation);
+            if (Pending is null)
+            {
+                NotifyFailed();
+            }
+
+            return TravelResult.Overtaken;
         }
 
         var sent = Send(navigation, hasLeft: true, out error, isFollow);

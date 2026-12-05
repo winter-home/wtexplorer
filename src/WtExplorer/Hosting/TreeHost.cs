@@ -37,6 +37,11 @@ internal sealed class TreeHost : HwndHost
     // 선택을 바꾸지 않은 입력이면 거둔다(Unmark). 남기면 그 뒤 트리가 스스로 옮긴 선택이 사용자가 고른 것이 된다.
     private bool _isTouched;
 
+    // 선택을 읽고 고른 항목의 이름·가는 곳을 조회하는 중인 고르기다. 조회는 메시지를 돌려 그 사이 탭을 바꾸거나(Show) 또 고를 수 있다.
+    // 그러면 이것이 바뀌어 조회를 마친 고르기는 적지도 알리지도 않는다. 떠남(Leave)으로는 버리지 않는다. 앞서 시작한 탐색이 늦게 알린 것일 수 있다.
+    // 조회하는 동안 온 앞 탐색의 알림은 이 선택을 옮기지 않는다(Settle·ShowChoice가 둠).
+    private object? _picking;
+
     // 그 선택이 나타내는 폴더다. 즐겨찾기로 고정한 항목이면 가리키는 폴더이고, 그 폴더를 찾지 못했으면 없다.
     private byte[]? _place;
 
@@ -93,6 +98,7 @@ internal sealed class TreeHost : HwndHost
     {
         _shownTab = tab;
         _unplaced = null;
+        _picking = null;
         Settle(place, keepsUnnoticed: false, Marked(place));
         if (place is not null && _choices.TryGetValue(tab, out var choice) && IsGoing(choice, isGoingTo))
         {
@@ -119,8 +125,14 @@ internal sealed class TreeHost : HwndHost
             return;
         }
 
-        // 아직 고른 곳으로 가는 중이면 선택을 고른 항목에 둔다(새 탭으로 열지 못한 Ctrl+누름이 옮겼으면 되돌림).
-        if (end == ChoiceEnd.Going && !_awaitsTabPlace)
+        // 판정하는 동안 새로 골랐으면 선택은 새 고르기의 것이다.
+        if (end == ChoiceEnd.Superseded)
+        {
+            return;
+        }
+
+        // 아직 고른 곳으로 가는 중이면 선택을 고른 항목에 둔다(새 탭으로 열지 못한 Ctrl+누름이 옮겼으면 되돌림). 탭을 바꿔 온 뒤의 첫 위치여도 같다.
+        if (end == ChoiceEnd.Going)
         {
             ShowChoice(choice!);
             return;
@@ -169,7 +181,7 @@ internal sealed class TreeHost : HwndHost
         var reached = going is null ? candidates.FirstOrDefault(candidate => place is not null && IsSame(candidate.Target, place)) : null;
         if (!_choices.TryGetValue(tab, out var current) || !ReferenceEquals(current, judged))
         {
-            return ChoiceEnd.None;
+            return ChoiceEnd.Superseded;
         }
 
         if (going is not null)
@@ -195,7 +207,7 @@ internal sealed class TreeHost : HwndHost
     private void ShowChoice(Choice choice)
     {
         var selected = Selected();
-        if (IsSame(selected, choice.Item) || _isTouched && !IsSame(selected, _settled))
+        if (IsSame(selected, choice.Item) || (_isTouched || _picking is not null) && !IsSame(selected, _settled))
         {
             return;
         }
@@ -245,7 +257,7 @@ internal sealed class TreeHost : HwndHost
         var selected = Selected();
         if (!IsSame(selected, _settled))
         {
-            if (keepsUnnoticed && _isTouched)
+            if (keepsUnnoticed && (_isTouched || _picking is not null))
             {
                 return;
             }
@@ -421,6 +433,7 @@ internal sealed class TreeHost : HwndHost
         Reached,
         Going,
         Dropped,
+        Superseded,
     }
 
     private static bool IsSame(byte[]? a, byte[]? b) => a is null || b is null ? a == b : Native.ILIsEqual(a, b);
@@ -431,13 +444,35 @@ internal sealed class TreeHost : HwndHost
     {
         var isTouched = _isTouched;
         _isTouched = false;
+        var picking = isTouched ? _picking = new object() : null;
+        try
+        {
+            Notice(clicked, isTouched, picking);
+        }
+        finally
+        {
+            if (picking is not null && ReferenceEquals(_picking, picking))
+            {
+                _picking = null;
+            }
+        }
+    }
+
+    private void Notice(byte[]? clicked, bool isTouched, object? picking)
+    {
         if (Selected() is not { } selected || (IsSame(selected, _settled) && !IsSame(selected, clicked)))
         {
             return;
         }
 
+        // 조회 중인 고르기의 선택 알림(누름 뒤에 오는 선택 바뀜)은 받아들이지 않는다. 받아들이면 앞 탐색의 알림이 그 선택을 옮긴다.
         if (!isTouched)
         {
+            if (_picking is not null)
+            {
+                return;
+            }
+
             _settled = selected;
             if (_unplaced is not null)
             {
@@ -453,6 +488,12 @@ internal sealed class TreeHost : HwndHost
 
         var location = ShellPath.Location(selected);
         var target = ShellPath.Target(location);
+        if (!ReferenceEquals(_picking, picking))
+        {
+            return;
+        }
+
+        _picking = null;
         _settled = selected;
         _place = target;
         _unplaced = null;
