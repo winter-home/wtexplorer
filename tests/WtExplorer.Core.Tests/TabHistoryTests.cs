@@ -5,11 +5,22 @@ namespace WtExplorer.Core.Tests;
 public class TabHistoryTests
 {
     [Fact]
-    public void 검색은_이력에_있거나_닿을_수_있을_때만_남고_이름이_바뀌면_검색한_폴더로_고쳐_적는다()
+    public void 칸의_검색은_검색_목록과_함께_바뀌고_검색한_폴더가_옮겨지면_그_폴더로_고쳐_적는다()
     {
-        byte[] folder = [1], results = [1, 9], other = [2];
+        byte[]? trigger = null;
+        Action? duringCompare = null;
+        byte[] folder = [1], results = [1, 9], other = [2], renamed = [5];
         var history = new TabHistory(
-            (first, second) => first.AsSpan().SequenceEqual(second),
+            (first, second) =>
+            {
+                if (ReferenceEquals(first, trigger))
+                {
+                    trigger = null;
+                    duringCompare?.Invoke();
+                }
+
+                return first.AsSpan().SequenceEqual(second);
+            },
             (ancestor, location) => location.AsSpan().StartsWith(ancestor),
             _ => false);
 
@@ -21,21 +32,36 @@ public class TabHistoryTests
         Assert.Same(search, history.Arrive([1, 9], _ => false, Traveler.None));
         Assert.Same(folder, history.Place);
 
+        // 같은 이름의 검색으로 바꾸면 그 검색을 적은 칸도 바뀐다.
+        var again = new FolderSearch("q", folder, [1, 9]);
+        history.AddSearch(again, search);
+        Assert.Same(again, history.Arrive([1, 9], _ => false, Traveler.None));
+
         // 이력에 있는 검색은 남고, 이력에 없고 닿을 수 없는 검색은 지운다.
         history.Arrive(other, _ => false, Traveler.None);
         history.AddSearch(new FolderSearch("q", other, [2, 9]), null);
         history.Arrive([3], _ => false, Traveler.None);
-        Assert.Equal([search], history.Searches);
+        Assert.Equal([again], history.Searches);
 
-        // 검색한 폴더가 옮겨지면 그 검색을 버리고 결과 칸은 검색한 폴더로 고쳐 적어, 이웃한 같은 위치와 합친다.
-        history.Rewrite([search], entry => entry.AsSpan().SequenceEqual(results) ? search.Origin : entry, _ => null);
+        // 그곳의 검색을 찾는 비교 중 뒤의 닿음이 먼저 적히면 앞 닿음은 지난 곳이라 검색을 돌려주거나 칸에 적지 않는다.
+        trigger = again.Results;
+        duringCompare = () => Assert.Null(history.Arrive([4], _ => false, Traveler.None));
+        Assert.Null(history.Arrive([1, 9], _ => false, Traveler.None));
+        Assert.Equal([4], history.Place);
+
+        // 닿은 곳의 검색을 찾는 비교 중 검색한 폴더의 이름이 바뀌면 그 검색을 버리고, 그 검색을 적었거나 찾던 칸은 검색한 폴더의 새 위치로 고쳐 적어 이웃한 같은 위치와 합친다.
+        trigger = again.Results;
+        duringCompare = () => history.Rewrite([again], [again], location => location.AsSpan().SequenceEqual(folder) ? renamed : null, _ => null);
+        Assert.Null(history.Arrive([1, 9], _ => false, Traveler.None));
         Assert.Empty(history.Searches);
-        Assert.True(history.TryTarget(-1, out var back));
-        Assert.Same(other, back);
-        history.Arrive(back, _ => false, Traveler.Arrived);
-        Assert.True(history.TryTarget(-1, out back));
-        Assert.Same(folder, back);
-        history.Arrive(back, _ => false, Traveler.Arrived);
+        Assert.Same(renamed, history.Place);
+        foreach (var expected in new[] { [4], renamed, [3], other, renamed })
+        {
+            Assert.True(history.TryTarget(-1, out var back));
+            Assert.Equal(expected, back);
+            history.Arrive(back, _ => false, Traveler.Arrived);
+        }
+
         Assert.False(history.CanGoBack);
     }
 }

@@ -120,37 +120,39 @@ internal sealed class TabTrail
 
         // 지워졌으면 남은 상위를 판정 전에 묻는다. 셸 조회는 메시지를 돌려 그사이 다음 완료가 닿거나 새 뷰가 이어받을 수 있다.
         // 판정·차례 올리기·뷰 없는 탭의 기록은 조회 뒤의 지금 위치로 한다. 묻는 동안 닿은 무관한 완료를 버리거나 새 주인의 이력을 덮지 않게 한다.
-        if (_history.Current is { } before)
+        if (_history.CurrentVisit is { } before)
         {
-            move.Remaining(before);
+            move.Remaining(move.Unsearched(before));
         }
 
         // 지금 위치가 이름이 바뀌었거나 지워진 곳 아래이면 그 앞의 완료 알림을 버린다(뷰가 따라가 새로 닿는다).
-        if (_history.Current is { } current && move.IsAffected(current))
+        if (_history.CurrentVisit is { } current && move.IsAffected(move.Unsearched(current)))
         {
             _version++;
         }
 
         // 저장된 검색 파일이 든 폴더의 이름이 바뀌면 고쳐 적은 이력이 새 이름 아래를 가리키므로, 그 아래를 알아보도록 결과 위치도 고친다.
         _history.Rewrite(
+            move.Listed,
             move.Stale,
-            entry => move.Unsearched(entry) is var place && move.Moved(place) is { } moved ? moved : place,
+            move.Moved,
             saved => to is not null && ShellPath.Below(from, saved) is { } below ? ShellPath.Join(to, below) : null);
 
         // 아이콘은 뷰가 닿아야 구한다. 지워진 폴더의 것을 남기지 않고 보통 폴더의 것으로 둔다(다시 보면 뷰가 구함).
         // 닿기 전에 비운다. 닿을 때 저장된 검색인지 셸에 묻는 동안 새 뷰가 닿아 아이콘을 적을 수 있다.
         // 주인과 지금 위치는 판정(검색 결과 아래면 셸에 경로를 물음) 뒤에 본다. 그사이 새 뷰가 이어받아 다른 곳에 닿았으면 덮지 않는다.
-        if (isDetached && _history.Current is { } gone && move.Remaining(gone) is { } remaining
-            && owner == _owner && ReferenceEquals(gone, _history.Current))
+        if (isDetached && _history.CurrentVisit is { } gone && move.Remaining(move.Unsearched(gone)) is { } remaining
+            && owner == _owner && ReferenceEquals(gone.Location, _history.Current))
         {
             Icon = null;
             Arrive(remaining, _ => false, Traveler.None, out _);
         }
-        else if (!isDetached && _history.Current is { } place)
+        else if (!isDetached && _history.CurrentVisit is { } visit)
         {
             // 판정이 셸에 물으며 메시지를 돌린 사이 닿았거나 새 뷰가 이어받았으면 적지 않는다(닿음·이어받기가 비움).
+            var place = visit.Location;
             var previous = _handover;
-            var handover = move.Remaining(place) ?? (previous is not null ? move.Moved(previous) ?? move.Remaining(previous) ?? previous : null);
+            var handover = move.Remaining(move.Unsearched(visit)) ?? (previous is not null ? move.Moved(previous) ?? move.Remaining(previous) ?? previous : null);
             if (owner == _owner && ReferenceEquals(place, _history.Current) && _handover == previous)
             {
                 _handover = handover;
@@ -242,6 +244,7 @@ internal sealed class TrailMove
     {
         _from = from;
         To = to;
+        Listed = searches;
         _searches = [.. searches.Select(search => search.Results), .. savedSearches];
         _fromPath = _searches.Count > 0 ? ShellPath.FileSystemPathOf(from) : null;
         _toPath = _fromPath is null || to is null ? null : ShellPath.FileSystemPathOf(to);
@@ -252,6 +255,9 @@ internal sealed class TrailMove
 
     // 지워졌으면 null이다.
     public byte[]? To { get; }
+
+    // 판정을 시작할 때의 검색 목록이다. 이력의 고쳐 적기도 이 목록으로 검색을 아는지 가린다(TabHistory.Unsearched).
+    public List<FolderSearch> Listed { get; }
 
     // 버린 검색이다(검색한 폴더가 옮겨짐).
     public List<FolderSearch> Stale { get; }
@@ -266,13 +272,13 @@ internal sealed class TrailMove
         : _toPath is not null && SearchedPath(location) is { } path ? ShellPath.Moved(location, path, _fromPath!, To, _toPath)
         : null;
 
-    // location(검색 결과면 검색한 폴더)이 옮겨질 곳이다. 지워졌으면 남은 상위로 옮겨질 때만이다(그사이 다시 만들어졌으면 그대로 둠).
-    public bool IsAffected(byte[] location) => To is null ? Remaining(location) is not null : IsBelow(Unsearched(location));
+    // place(버린 검색의 결과면 검색한 폴더, Unsearched)가 옮겨질 곳이다. 지워졌으면 남은 상위로 옮겨질 때만이다(그사이 다시 만들어졌으면 그대로 둠).
+    public bool IsAffected(byte[] place) => To is null ? Remaining(place) is not null : IsBelow(place);
 
-    // location(검색 결과면 검색한 폴더)이 지워진 폴더나 그 아래이면 남아 있는 가장 가까운 상위다. 디스크를 물어 한 번만 구한다.
-    public byte[]? Remaining(byte[] location)
+    // place(Unsearched)가 지워진 폴더나 그 아래이면 남아 있는 가장 가까운 상위다. 디스크를 물어 한 번만 구한다.
+    public byte[]? Remaining(byte[] place)
     {
-        if (To is not null || !IsBelow(Unsearched(location)))
+        if (To is not null || !IsBelow(place))
         {
             return null;
         }
@@ -286,8 +292,10 @@ internal sealed class TrailMove
         return _remaining;
     }
 
-    // 버린 검색의 결과이면 그 검색한 폴더다.
-    public byte[] Unsearched(byte[] location) => Stale.Find(search => TrailCompare.Same(search.Results, location))?.Origin ?? location;
+    // 버린 검색의 결과이면 그 검색한 폴더다(TabHistory.Unsearched). search·isKnown은 그곳의 검색을 아는지와 그 검색이다.
+    public byte[] Unsearched(byte[] location, FolderSearch? search, bool isKnown) => TabHistory.Unsearched(Listed, Stale, location, search, isKnown, TrailCompare.Same);
+
+    public byte[] Unsearched(TabVisit visit) => Unsearched(visit.Location, visit.Search, visit.IsKnown);
 
     private string? SearchedPath(byte[] location) =>
         _fromPath is not null && _searches.Exists(results => TrailCompare.IsAtOrBelow(results, location)) ? ShellPath.FileSystemPathOf(location) : null;

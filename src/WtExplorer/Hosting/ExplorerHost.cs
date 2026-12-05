@@ -322,8 +322,17 @@ internal sealed class ExplorerHost : HwndHost
             }
 
             // 같은 폴더의 같은 검색이면 새로 만든 것으로 바꾼다. 앞서 만든 것은 「오늘」 같은 상대 날짜가 그때의 시각으로 풀려 있다.
+            // 검색한 폴더를 견주는 비교도 메시지를 돌려, 그 사이 다른 검색이 그 이름을 바꾸거나 비웠으면 같은 번호로 다시 찾는다.
+            // 그대로 적으면 같은 이름이 둘 남거나 빈 이름을 두고 번호를 받는다. 다시 찾은 뒤 적기까지는 메시지를 돌리지 않는다.
             var named = _trail.SearchAt(results);
-            if (named is not null && !(named.Query == query && Native.ILIsEqual(named.Origin, origin)))
+            var isOther = named is not null && !(named.Query == query && Native.ILIsEqual(named.Origin, origin));
+            if (named is not null && !ReferenceEquals(_trail.SearchAt(results), named))
+            {
+                number--;
+                continue;
+            }
+
+            if (isOther)
             {
                 continue;
             }
@@ -402,8 +411,10 @@ internal sealed class ExplorerHost : HwndHost
             return;
         }
 
+        // 뷰가 아는 검색이 있으면 그것으로 가린다. 가는 곳과 검색을 모르는 닿은 곳(완료를 적용하는 중 포함)은 위치 비교로 가린다.
         var basis = _log.Retry;
-        var place = move.Unsearched(current);
+        var search = Pending is null ? _search : null;
+        var place = move.Unsearched(current, search, isKnown: search is not null);
         byte[] destination;
         if (to is not null)
         {
@@ -423,7 +434,7 @@ internal sealed class ExplorerHost : HwndHost
 
             destination = moved;
         }
-        else if (move.Remaining(current) is { } remaining)
+        else if (move.Remaining(place) is { } remaining)
         {
             destination = remaining;
         }

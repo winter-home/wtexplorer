@@ -15,6 +15,19 @@ public enum Traveler
     Going,
 }
 
+// 닿음을 이력에 어떻게 적었는지다.
+public enum TravelArrival
+{
+    // 새 이동으로 적었다.
+    Appended,
+
+    // 지금 칸이나 가려던 칸에 다시 닿아 그 칸이 지금 위치다.
+    Revisited,
+
+    // 지금 칸으로 적지 못했다. 견주는 사이 뒤의 닿음이 먼저 자리를 옮겼거나 새 뒤로·앞으로를 받았거나, 가려던 칸을 잃었다.
+    Superseded,
+}
+
 // 한 탭이 지나온 위치다. 내장한 탐색기 뷰는 자기 이력을 밖에 알려 주지 않아, 뒤로·앞으로 갈 수 있는지 알려면 따로 적어야 한다.
 public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
     where T : class
@@ -65,6 +78,15 @@ public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
     {
         _target = null;
         _isTraveling = false;
+    }
+
+    // 칸을 견주지 않고 곧바로 바꾼다(메시지를 돌리지 않는 바꾸기만 넘긴다). 자리와 가려던 이동은 그대로다.
+    public void Update(Func<T, T> change)
+    {
+        for (var index = 0; index < _entries.Count; index++)
+        {
+            _entries[index] = change(_entries[index]);
+        }
     }
 
     // 위치를 고쳐 적는다. 지나온 폴더의 이름이 바뀌어도 뒤로·앞으로 그 폴더에 갈 수 있다.
@@ -130,32 +152,35 @@ public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
         _target = target;
     }
 
-    // 새 이동으로 적었으면 참이다(뒤로·앞으로나 같은 곳에 다시 닿은 것은 아님).
     // 가려던 이동을 시킨 탐색이 가려던 곳에 닿았을 때만 이력의 자리를 옮긴다. 다른 탐색이 닿은 것은 가려던 곳이어도 보통 이동이다.
     // 그 탐색이 아직 가는 중이면 그 이동을 남긴다. 새 이동이 그 칸을 지우면 가려던 칸은 없어지되 그 탐색이 끝날 때까지 다음 이동은 주지 않는다.
     // 그 밖에는(그 탐색이 끝남) 가려던 곳에 닿지 않았으면 버린다.
     // 위치 비교는 메시지를 돌려 그 사이 이력을 고쳐 적을 수 있어(Rewrite가 칸을 합침) 가려던 칸은 비교 뒤에 다시 읽는다.
     // 그 사이 뒤의 닿음이 먼저 자리를 옮겼으면 이 닿음은 이미 지난 곳이라 자리를 옮기거나 적지 않는다(지금 위치를 앞 곳으로 되돌리지 않음).
     // 그 사이 새로 준 뒤로·앞으로는 이 닿음과 무관해 버리지 않는다.
-    public bool Arrive(T location, Traveler traveler)
+    public TravelArrival Arrive(T location, Traveler traveler)
     {
         var moves = _moves;
         var travels = _travels;
-        if (traveler == Traveler.Arrived && _target is { } to && isSame(_entries[to], location))
+        if (traveler == Traveler.Arrived && _target is { } to && _entries[to] is var aimed && isSame(aimed, location))
         {
-            // 그 사이 가려던 이동만 버려졌으면(실패 알림 등, 자리는 그대로) 전처럼 비교한 칸으로 옮긴다.
-            if (travels == _travels)
+            if (travels != _travels)
             {
-                if (moves == _moves)
-                {
-                    _at = _target ?? to;
-                    _moves++;
-                }
-
-                Abandon();
+                return TravelArrival.Superseded;
             }
 
-            return false;
+            // 가려던 이동이 남았으면 고쳐 적기가 옮긴 그 칸으로 간다. 그 사이 버려졌으면(실패 알림 등) 비교한 칸이 같은 객체로 그 자리에 남았을 때만 간다.
+            // 고쳐 적기가 칸을 합친 뒤라면 비교 전의 번호는 다른 칸이나 범위 밖을 가리킨다.
+            var arrived = moves != _moves ? null : _target ?? (to < _entries.Count && ReferenceEquals(_entries[to], aimed) ? to : null);
+            Abandon();
+            if (arrived is not { } at)
+            {
+                return TravelArrival.Superseded;
+            }
+
+            _at = at;
+            _moves++;
+            return TravelArrival.Revisited;
         }
 
         if (traveler != Traveler.Going && travels == _travels)
@@ -163,14 +188,20 @@ public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
             Abandon();
         }
 
-        if (_at >= 0 && isSame(_entries[_at], location) || moves != _moves)
+        var isCurrent = _at >= 0 && isSame(_entries[_at], location);
+        if (moves != _moves)
         {
-            return false;
+            return TravelArrival.Superseded;
+        }
+
+        if (isCurrent)
+        {
+            return TravelArrival.Revisited;
         }
 
         // 가려던 곳이 아니면 새 이동이다. 같은 곳에 다시 닿은 것은 적지 않는다.
         Append(location);
-        return true;
+        return TravelArrival.Appended;
     }
 
     // 견주지 않고 새 이동으로 적는다(가려던 이동은 버림). 지금 위치와 다른 곳임을 부르는 쪽이 알고(지워진 곳의 남은 상위), 메시지를 돌리면 안 되는 곳에서 쓴다.
