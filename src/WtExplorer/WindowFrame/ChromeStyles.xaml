@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:emoji="clr-namespace:Emoji.Wpf;assembly=Emoji.Wpf"
                     xmlns:interop="clr-namespace:WtExplorer.Interop"
                     xmlns:local="clr-namespace:WtExplorer.WindowFrame">
     <!--
@@ -211,12 +212,10 @@
     </Style>
 
     <!--
-        줄 선은 이름 글자 사이에서 묻힌다. 채운 모양에 강조색을 입혀, 닫히지 않는 항목임을 한눈에 알아보게 한다. 강조색은 모드마다 읽히는 밝기로 바뀌는 글자용 강조색을 쓴다.
-        아이콘 글꼴의 채운 핀은 줄 선 핀 밑에 까는 면이라 바늘이 없다. 줄 선 핀을 위에 겹쳐 그린다.
+        한 가지 색의 아이콘은 이름 글자 사이에서 묻혀, 닫히지 않는 항목임을 한눈에 알아보게 컬러 압정 이모지로 보인다.
+        WPF는 컬러 이모지 글꼴의 색을 그리지 못해 한 가지 색 윤곽으로 나온다. Emoji.Wpf의 TextBlock이 글꼴의 색 정보를 읽어 그린다.
     -->
     <Style x:Key="Chrome.PinMark" TargetType="Control">
-        <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
-        <Setter Property="FontFamily" Value="Segoe Fluent Icons" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Margin" Value="{StaticResource Chrome.TrailingSpacing}" />
         <Setter Property="Focusable" Value="False" />
@@ -225,10 +224,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Control">
-                    <Grid>
-                        <TextBlock Text="&#xE841;" />
-                        <TextBlock Text="&#xE718;" />
-                    </Grid>
+                    <emoji:TextBlock Text="&#x1F4CC;" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
