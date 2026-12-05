@@ -493,11 +493,11 @@ public partial class MainWindow : Window
             }
         };
         host.Settled += TrimViews;
-        host.Leaving += () =>
+        host.Leaving += isRequested =>
         {
             if (host == ActiveHost)
             {
-                Tree.Leave();
+                Tree.Leave(isRequested);
             }
         };
         host.Failed += () =>
@@ -509,6 +509,7 @@ public partial class MainWindow : Window
         // 탭 경로는 here와 새 탭 모두 ShellPath.TabPathOf로 정한다. here는 탭 경로가 있고 옮길 수 있을 때만 이 탭을 옮기고,
         // 아니면 새 탭으로 넘겨 열지 못한 것과 함께 알린다. 셸이 메시지를 돌리는 사이 보이는 탭이 바뀌었으면 이 탭도 옮기지 않는다.
         // 새 탭은 시작한 그룹에 더한다. 셸을 부르는 사이 그룹이 바뀔 수 있다.
+        // 탭 경로를 정하는 사이 이 탭에 다른 이동이 시켜졌으면 그것이 뒤에 받은 입력이라 이 탭은 옮기지 않고 here도 새 탭으로 연다.
         host.Opened += (here, folders) =>
         {
             if (host != ActiveHost)
@@ -517,11 +518,12 @@ public partial class MainWindow : Window
             }
 
             var group = _workspace.ActiveGroup;
+            var inputs = host.Inputs;
             var opening = folders.Select(folder => (folder.Name, ShellPath.TabPathOf(folder))).ToList();
             if (here is not null)
             {
                 var path = ShellPath.TabPathOf(here);
-                if (path is null || host.Navigate(here).IsFailure())
+                if (path is null || host.Inputs != inputs || host.Navigate(here).IsFailure())
                 {
                     opening.Insert(0, (here.Name, path));
                 }

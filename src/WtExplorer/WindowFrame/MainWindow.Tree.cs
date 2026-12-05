@@ -45,9 +45,11 @@ public partial class MainWindow
         // 이미 그곳이면 이동 없이 닿은 것으로 적는다. 가는 중인 곳이면 이동을 다시 시키지 않고, 닿았는지는 그 탐색의 결과로 정한다.
         // 가는 중에 적으면 그 탐색이 실패할 때 탭이 남은 곳의 기억(고정 항목)을 덮어쓴 채 잃는다.
         // 비교하는 사이 그 탭에서 또 골랐거나 탭을 닫았으면 이 고르기는 시키지 않는다(새 고르기가 이어 감).
+        // 비교하는 사이 그 탭에 뒤로·위로 등 다른 이동이 시켜졌으면 그것이 뒤에 받은 입력이라 이 고르기는 시키지 않는다.
         var send = _treeSends[tab!] = new TreeSend(target);
+        var inputs = host.Inputs;
         var isAt = host.IsAt(target);
-        var isCurrent = IsSending(tab!, send) && HostOf(tab) == host;
+        var isCurrent = IsSending(tab!, send) && HostOf(tab) == host && host.Inputs == inputs;
         var failed = isCurrent && !isAt && host.Navigate(new ShellLocation(location.Name, target)).IsFailure();
         if (IsSending(tab!, send))
         {

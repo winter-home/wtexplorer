@@ -62,8 +62,12 @@ internal sealed class ExplorerHost : HwndHost
     // 다시 시키는 루프가 돈다. 루프는 하나다.
     private bool _isRetrying;
 
-    // Browse를 부른 횟수다. 떠남 알림 중 다른 Browse가 끼었는지 본다.
-    private int _browses;
+    // 앱이 시킨 탐색 입력(Browse, 위로 가기)의 차례다. 셸에 시키기 전 메시지가 도는 사이(떠남 알림, 뷰 조회) 뒤 입력이 끼었는지 본다.
+    private int _requests;
+
+    // 그 가운데 앱이 받은 입력으로 시킨 탐색(저절로 시키는 따라가기·여는 탐색·이력 위치 탐색을 뺌)의 차례다.
+    // 셸 조회 뒤에 시킬 입력(트리 고르기, 검색)은 그 사이 다른 입력이 시켜졌으면 시키지 않는다. 저절로 시킨 탐색에는 물러나지 않는다.
+    private int _inputs;
 
     // 이 뷰의 브라우저에 탐색을 시키는 호출 안이다. 셸이 그 안에서 메시지를 돌려도 다시 시키기는 다음 차례로 미룬다.
     private bool _isSending;
@@ -155,9 +159,12 @@ internal sealed class ExplorerHost : HwndHost
 
     public bool IsGoing => Pending is not null;
 
+    public int Inputs => _inputs;
+
     // 다른 곳으로 떠나기 시작했다. Browse로 시킨 탐색은 시키는 때에, 위로 가기는 셸이 받은 때에, 그 밖의 탐색(뷰 안에서 시작한 것,
     // 가는 곳이 빈 뒤 셸이 늦게 시작을 알린 탐색)은 셸이 알리는 때에 알린다. 다시 시킬 따라가기의 갈 곳만 바꾸면 알리지 않는다. 해제를 시작한 뒤에는 알리지 않는다.
-    public event Action? Leaving;
+    // 인자는 앱이 지금 받은 입력으로 시킨 탐색인지다(_inputs). 저절로 시킨 탐색과 셸이 알린 탐색은 앞서 시작한 것일 수 있어 아니다.
+    public event Action<bool>? Leaving;
 
     // 가장 뒤의 탐색을 시작하지 못했거나 그 탐색이 실패했다(따라가기는 다시 시키기가 끝내 실패한 때). 그 뒤 앞 탐색의 늦은 실패는 다시 알리지 않고,
     // 늦은 완료는 떠남 없이 Navigated로 알린다. 해제를 시작한 뒤에는 알리지 않는다.
@@ -266,7 +273,13 @@ internal sealed class ExplorerHost : HwndHost
     }
 
     // 탐색을 시키는 공개 연산(이동, 뒤로·앞으로·위로, 검색)은 시킨 결과를 돌려준다(TravelResult). 이동은 가리키는 폴더를 찾지 못했거나 셸이 받지 않으면 실패다.
-    public TravelResult Navigate(ShellLocation location) => ShellPath.Target(location) is { } idList ? Browse(idList) : TravelResult.Failed;
+    // 가리키는 곳을 푸는 셸 조회가 메시지를 돌리는 사이 다른 입력이 시켜졌으면 그것이 뒤에 받은 입력이라 시키지 않는다.
+    public TravelResult Navigate(ShellLocation location)
+    {
+        var inputs = _inputs;
+        var idList = ShellPath.Target(location);
+        return inputs != _inputs ? TravelResult.Overtaken : idList is not null ? Browse(idList) : TravelResult.Failed;
+    }
 
     // 뷰의 목록이 키를 받는 중인지. 뷰 안의 이름 편집 칸에 포커스가 있으면 아니다.
     public bool HasListFocus => HasFocusWithinCore() && !IsEditingName;
@@ -290,10 +303,11 @@ internal sealed class ExplorerHost : HwndHost
             return TravelResult.Unavailable;
         }
 
-        var sent = Send(_log.Prepare(parent), hasLeft: false, out _);
+        _inputs++;
+        var sent = Send(_log.Prepare(parent), hasLeft: false, out _, request: ++_requests);
         if (sent == TravelResult.Started)
         {
-            Leaving?.Invoke();
+            Leaving?.Invoke(true);
         }
 
         return sent;
@@ -312,6 +326,9 @@ internal sealed class ExplorerHost : HwndHost
             return TravelResult.Failed;
         }
 
+        // 검색 폴더를 만들고 견주는 셸 호출이 메시지를 돌리는 사이 다른 입력이 시켜졌으면 그것이 뒤에 받은 입력이라 찾지 않는다.
+        var inputs = _inputs;
+
         // 셸은 검색 폴더를 표시 이름으로만 가린다. 이름이 같은 다른 폴더에서 한 같은 검색어의 검색은 번호로 이름을 갈라야
         // 다시 닿았을 때 어느 폴더의 검색인지 알 수 있다.
         var folder = Native.NameOf(origin, Native.SIGDN_NORMALDISPLAY);
@@ -320,7 +337,7 @@ internal sealed class ExplorerHost : HwndHost
             var name = $"{query} - {folder}의 검색 결과" + (number > 1 ? $" ({number})" : "");
             if (ShellSearch.Folder(origin, query, name) is not { } results)
             {
-                return TravelResult.Failed;
+                return inputs != _inputs ? TravelResult.Overtaken : TravelResult.Failed;
             }
 
             // 같은 폴더의 같은 검색이면 새로 만든 것으로 바꾼다. 앞서 만든 것은 「오늘」 같은 상대 날짜가 그때의 시각으로 풀려 있다.
@@ -337,6 +354,11 @@ internal sealed class ExplorerHost : HwndHost
             if (isOther)
             {
                 continue;
+            }
+
+            if (inputs != _inputs)
+            {
+                return TravelResult.Overtaken;
             }
 
             // 탐색이 Browse 안에서 끝날 수도 있어 먼저 적는다. 시작하지 못했으면(다른 탐색이 대신함 포함) 되돌린다. 남기면 다음 검색이 그 이름을 피해 번호를 받는다.
@@ -495,10 +517,13 @@ internal sealed class ExplorerHost : HwndHost
             _follow = navigation;
         }
 
-        var browse = ++_browses;
+        // 여는 탐색과 다시 만든 뷰의 이력 위치 탐색은 앞서 받은 입력(탭 열기, 뒤로)에 이어 저절로 시키는 것이라 받은 입력으로 알리지 않는다.
+        var isInput = !isFollow && !isOpening && !resumes;
+        _inputs += isInput ? 1 : 0;
+        var request = ++_requests;
         try
         {
-            Leaving?.Invoke();
+            Leaving?.Invoke(isInput);
         }
         catch
         {
@@ -507,21 +532,8 @@ internal sealed class ExplorerHost : HwndHost
             throw;
         }
 
-        // 떠남을 받은 쪽이 메시지를 돌리는 사이 또 시켰으면 뒤에 받은 그 입력이 이긴다. 이것을 뒤에 시키면 셸이 받아 그것을 덮거나 받지 않아 실패로 알린다.
-        // 끼어 시킨 탐색이 그 사이 이미 실패했으면 그 실패는 이 탐색에 밀린 것으로 판정되어 알리지 않았고 다시 열기도 건너뛰었다.
-        // 가는 탐색이 남지 않으면 떠난다고 들은 쪽에 떠나지 않은 것을 알린다(NotifyFailed가 다시 열기도 본다).
-        if (browse != _browses)
-        {
-            _log.Cancel(navigation);
-            if (Pending is null)
-            {
-                NotifyFailed();
-            }
-
-            return TravelResult.Overtaken;
-        }
-
-        var sent = Send(navigation, hasLeft: true, out error, isFollow);
+        // 떠남을 받은 쪽이 메시지를 돌리는 사이 또 시켰으면 뒤에 받은 그 입력이 이긴다(Yield).
+        var sent = request != _requests ? Yield(navigation) : Send(navigation, hasLeft: true, out error, isFollow, request);
 
         // 첫 탐색이 밀려났으면 대신한 탐색은 첫 탐색이 아니라 그 결과를 탭의 까닭으로 적지 않는다. 그 사이 시킨 다른 첫 탐색의 표시는 두고,
         // 대신한 탐색이 호출 안에서 이미 실패했으면 그 실패의 처리는 이 탐색이 남아 다시 열지 않았으니 여기서 본다.
@@ -540,15 +552,30 @@ internal sealed class ExplorerHost : HwndHost
     // 다시 시킬 곳을 정한 때부터 다시 시키는 동안이다(밀리초). 앞서 따라간 탐색은 곧 끝나거나, 가던 곳이 없어졌으면 셸이 상자를 띄우고 닫힐 때까지 끝내지 않는다(CloseFollowBoxes가 닫음).
     private const long RetryLimit = 1000;
 
+    // 뒤에 받은 입력이 끼었다. 이것을 뒤에 시키면 셸이 받아 그것을 덮거나 받지 않아 실패로 알리므로 시키지 않는다.
+    // 끼어 시킨 탐색이 그 사이 이미 실패했으면 그 실패는 이 탐색에 밀린 것으로 판정되어 알리지 않았고 다시 열기도 건너뛰었을 수 있다.
+    // 가는 탐색이 남지 않으면 실패를 알린다(떠남을 들은 쪽이 떠나지 않은 것을 알고, 끼어든 탐색의 실패를 들어야 했던 쪽도 판정한다. NotifyFailed가 다시 열기도 본다).
+    private TravelResult Yield(NavigationLog<byte[]>.Navigation navigation)
+    {
+        _log.Cancel(navigation);
+        if (Pending is null)
+        {
+            NotifyFailed();
+        }
+
+        return TravelResult.Overtaken;
+    }
+
     // 셸에 시키고 그 결과를 적는다. hasLeft는 떠남을 이미 알렸는지다.
     // 시키지 않았거나 거절됐으면 기록에서 뺀다. error는 셸이 돌려준 결과다(시키지 않음을 셸의 결과 코드로 나타내면 셸이 같은 코드로 거절한 것과 갈리지 않음).
     // 호출 안에서 들어온 알림은 호출 결과를 적은 뒤에 처리한다(알림 처리 중에 부른 호출이면 그 처리가 끝난 뒤). 먼저 처리하면 호출 안에서 셸이 시작한 탐색의 결과를
     // 그 호출이 받아질지 모른 채 판정한다. 호출 안에서 알림이 오는 탐색만 그 알림을 호출 안에서 처리한다(그 탐색 자신의 알림이라 호출 뒤 확인이 그 결과를 봄).
-    private TravelResult Send(NavigationLog<byte[]>.Navigation navigation, bool hasLeft, out int error, bool isFollow = false)
+    // request는 시킨 입력의 차례다(_requests). 따라가기를 다시 시키는 것은 입력이 아니라 없다.
+    private TravelResult Send(NavigationLog<byte[]>.Navigation navigation, bool hasLeft, out int error, bool isFollow = false, int? request = null)
     {
         // 거절이 밀려났는지는 Reject가 정한다(Rejection). 다른 탐색 없이 기록에서 빠진 거절은 호출 안에서 알림이 오는 탐색이 호출 안에서 알린 자신의 실패라, 시킨 쪽이 결과 코드로 까닭을 적게 실패로 둔다.
         var rejection = new Rejection();
-        var sent = SendCore(navigation, hasLeft, out error, isFollow, rejection);
+        var sent = SendCore(navigation, hasLeft, out error, isFollow, rejection, request);
         return sent != TravelResult.Failed ? sent
             : rejection.IsOvertaken ? TravelResult.Overtaken
             : error == ERROR_BUSY ? TravelResult.Busy
@@ -561,7 +588,7 @@ internal sealed class ExplorerHost : HwndHost
         public bool IsOvertaken { get; set; }
     }
 
-    private TravelResult SendCore(NavigationLog<byte[]>.Navigation navigation, bool hasLeft, out int error, bool isFollow, Rejection rejection)
+    private TravelResult SendCore(NavigationLog<byte[]>.Navigation navigation, bool hasLeft, out int error, bool isFollow, Rejection rejection, int? request)
     {
         error = 0;
         var target = GCHandle.Alloc(navigation.Location, GCHandleType.Pinned);
@@ -573,7 +600,13 @@ internal sealed class ExplorerHost : HwndHost
             // 뷰가 아직 없으면 셸이 그 탐색의 알림을 호출 안에서 보낸다. 그런 호출 안에서 겹쳐 시킨 탐색(첫 탐색이 끝난 뒤 그 알림 처리 중에 시킴)도
             // 뷰가 생겼어도 셸이 받아 그 알림을 그 호출 안에서 보낸다(실행으로 확인). 뷰를 묻는 사이 탭이 닫혔거나 기록에서 빠졌거나(갈 곳을 바꾼 다시 시키기)
             // 셸이 그리로 갔으면(기록을 그대로 둠) 시키지 않는다.
+            // 뒤 입력이 끼었으면 그 사이 탭이 닫혔어도 밀려남으로 돌려준다. 실패로 돌려주면 부른 쪽이 밀려난 입력의 실패를 알린다.
             var noticesInCall = CurrentView() is null || _noticeCalls > 0;
+            if (request is not null && request != _requests)
+            {
+                return Yield(navigation);
+            }
+
             if (_browser is null)
             {
                 if (_log.IsUnstarted(navigation))
@@ -1515,7 +1548,7 @@ internal sealed class ExplorerHost : HwndHost
                 {
                     if (!owner._closing.IsCancellationRequested)
                     {
-                        owner.Leaving?.Invoke();
+                        owner.Leaving?.Invoke(false);
                     }
                 });
             }

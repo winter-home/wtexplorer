@@ -38,7 +38,8 @@ internal sealed class TreeHost : HwndHost
     private bool _isTouched;
 
     // 선택을 읽고 고른 항목의 이름·가는 곳을 조회하는 중인 고르기다. 조회는 메시지를 돌려 그 사이 탭을 바꾸거나(Show) 또 고를 수 있다.
-    // 그러면 이것이 바뀌어 조회를 마친 고르기는 적지도 알리지도 않는다. 떠남(Leave)으로는 버리지 않는다. 앞서 시작한 탐색이 늦게 알린 것일 수 있다.
+    // 그러면 이것이 바뀌어 조회를 마친 고르기는 적지도 알리지도 않는다. 앱이 그 뒤 받은 입력으로 시킨 탐색의 떠남(Leave)이면 버린다.
+    // 셸이 늦게 알린 떠남과 따라가기는 앞서 시작한 탐색일 수 있어 버리지 않는다.
     // 조회하는 동안 온 앞 탐색의 알림은 이 선택을 옮기지 않는다(Settle·ShowChoice가 둠).
     private object? _picking;
 
@@ -248,7 +249,16 @@ internal sealed class TreeHost : HwndHost
     // 보이는 탭이 다른 곳으로 떠나기 시작했다. 사용자가 옮기고 아직 알려지지 않은 선택은 그보다 앞선 조작이라 버린다.
     // 두면 그 알림이 뒤에 한 이동(뒤로 가기 등)을 되돌린다.
     // 트리에서 고른 이동이면 버릴 것이 없다. 그 이동을 시키는 호출 안에서 알려 오고, 고른 선택은 그 전에 받아들였다.
-    public void Leave() => Settle(null, keepsUnnoticed: false);
+    // isRequested는 앱이 받은 입력(뒤로·위로·주소 등)으로 시킨 탐색인지다. 그러면 조회 중인 고르기보다 뒤의 입력이라 그 고르기도 버린다.
+    public void Leave(bool isRequested)
+    {
+        if (isRequested)
+        {
+            _picking = null;
+        }
+
+        Settle(null, keepsUnnoticed: false);
+    }
 
     // marked는 탭을 바꿔 올 때 그 탭을 나타낼 항목이다(적어 둔 항목, 아니면 폴더). 같은 폴더라도 선택이 그 항목이 아니면 다시 고른다.
     // 적어 둔 항목이 없어졌으면(고정을 풂, 지워짐) 폴더를 고른다.
@@ -257,7 +267,8 @@ internal sealed class TreeHost : HwndHost
         var selected = Selected();
         if (!IsSame(selected, _settled))
         {
-            if (keepsUnnoticed && (_isTouched || _picking is not null))
+            // 조회 중인 고르기의 선택은 떠남(셸이 늦게 알린 것)으로도 받아들이지 않는다. 받아들이면 조회를 마친 고르기가 받아들인 선택이라 알리지 않는다.
+            if (keepsUnnoticed && _isTouched || _picking is not null)
             {
                 return;
             }
