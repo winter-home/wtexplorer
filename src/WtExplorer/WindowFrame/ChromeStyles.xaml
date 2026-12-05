@@ -269,7 +269,7 @@
         <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
         <Setter Property="Height" Value="{StaticResource Chrome.ItemHeight}" />
         <Setter Property="VerticalAlignment" Value="Bottom" />
-        <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
+        <Setter Property="Foreground" Value="{DynamicResource Text.Item}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
@@ -385,7 +385,7 @@
         <Setter Property="MaxWidth" Value="{StaticResource Chrome.TabMaxWidth}" />
         <Setter Property="Height" Value="{StaticResource Chrome.ItemHeight}" />
         <Setter Property="VerticalAlignment" Value="Bottom" />
-        <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
+        <Setter Property="Foreground" Value="{DynamicResource Text.Item}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">

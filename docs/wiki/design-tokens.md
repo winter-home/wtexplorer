@@ -6,6 +6,7 @@
 
 - `Surface.Body`: 주소 줄부터 상태 표시줄까지 본문 영역의 배경.
 - `Text.Primary`, `Text.Secondary`: Fluent 컨트롤 밖에서 직접 그리는 영역의 기본 글자와 보조 글자.
+- `Text.Item`: 그룹·탭 줄에서 선택되지 않은 항목의 이름. `Text.Secondary`로는 이름이 옅어 잘 띄지 않아 그보다 짙게 둔다.
 - `Border.Subtle`: 영역을 나누는 가는 선.
 - `Fill.Hover`: 그룹·탭 줄에서 포인터가 올라간 항목과 버튼의 배경.
 - `Surface.GroupRow`: 그룹 줄의 Mica 위에 겹치는 색. 선택된 그룹이 그룹 줄과 구분되게 그룹 줄과 탭 줄의 밝기 차이를 넓힌다.

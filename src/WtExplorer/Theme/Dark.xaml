@@ -8,6 +8,7 @@
 
     <SolidColorBrush x:Key="Text.Primary" Color="#FFFFFF" />
     <SolidColorBrush x:Key="Text.Secondary" Color="#C5FFFFFF" />
+    <SolidColorBrush x:Key="Text.Item" Color="#E6FFFFFF" />
     <SolidColorBrush x:Key="Border.Subtle" Color="#15FFFFFF" />
     <SolidColorBrush x:Key="Fill.Hover" Color="#0FFFFFFF" />
     <SolidColorBrush x:Key="Fill.Selected" Color="#1FFFFFFF" />
