@@ -74,7 +74,7 @@
                         </local:StripList.ItemsPanel>
                     </local:StripList>
                     <!-- 그룹 이름을 고치다 이 버튼을 누르면 편집이 끝나면서 줄의 배치가 달라져 버튼이 포인터 밑에서 밀려난다. 뗄 때 동작하면 그 클릭이 사라지므로 누를 때 동작한다. -->
-                    <Button Grid.Column="1" Style="{StaticResource Chrome.RowButton}" Content="&#xE710;" ClickMode="Press"
+                    <Button Grid.Column="1" Style="{StaticResource Chrome.AddButton}" Content="&#xE710;" ClickMode="Press"
                             AutomationProperties.Name="새 그룹" ToolTip="새 그룹" Click="OnAddGroup" />
                 </Grid>
             </DockPanel>
@@ -92,7 +92,7 @@
                             <CommandBinding Command="{x:Static local:MainWindow.CloseTabInStrip}" Executed="OnTabCloseCommand" />
                         </ListBox.CommandBindings>
                     </local:StripList>
-                    <Button Grid.Column="1" Style="{StaticResource Chrome.RowButton}" Content="&#xE710;"
+                    <Button Grid.Column="1" Style="{StaticResource Chrome.AddButton}" Content="&#xE710;"
                             AutomationProperties.Name="새 탭" ToolTip="새 탭" Click="OnAddTab" />
                 </Grid>
             </Border>
@@ -115,11 +115,11 @@
                         <ColumnDefinition Width="*" MaxWidth="{StaticResource Chrome.SearchWidth}" />
                     </Grid.ColumnDefinitions>
                     <!-- 탐색 버튼은 포커스를 받지 않는다. 키보드로는 단축키를 쓴다. -->
-                    <Button x:Name="BackButton" Grid.Column="0" Style="{StaticResource Chrome.IconButton}" Content="&#xE72B;" Focusable="False"
+                    <Button x:Name="BackButton" Grid.Column="0" Style="{StaticResource Chrome.ToolButton}" Content="&#xE72B;" Focusable="False"
                             AutomationProperties.Name="뒤로" ToolTip="뒤로 (Alt+왼쪽 화살표)" Click="OnBack" />
-                    <Button x:Name="ForwardButton" Grid.Column="1" Style="{StaticResource Chrome.IconButton}" Content="&#xE72A;" Focusable="False"
+                    <Button x:Name="ForwardButton" Grid.Column="1" Style="{StaticResource Chrome.ToolButton}" Content="&#xE72A;" Focusable="False"
                             AutomationProperties.Name="앞으로" ToolTip="앞으로 (Alt+오른쪽 화살표)" Click="OnForward" />
-                    <Button x:Name="UpButton" Grid.Column="2" Style="{StaticResource Chrome.IconButton}" Content="&#xE74A;" Focusable="False"
+                    <Button x:Name="UpButton" Grid.Column="2" Style="{StaticResource Chrome.ToolButton}" Content="&#xE74A;" Focusable="False"
                             AutomationProperties.Name="위로" ToolTip="위로 (Alt+위쪽 화살표)" Click="OnUp" />
                     <Button Grid.Column="3" Style="{StaticResource Chrome.IconButton}" Content="&#xE72C;" Focusable="False"
                             AutomationProperties.Name="새로 고침" ToolTip="새로 고침 (F5)" Click="OnReload" />

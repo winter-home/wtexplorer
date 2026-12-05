@@ -27,11 +27,22 @@ internal sealed class StripList : ListBox
 
     private const double EdgeZone = 24;
 
+    // 탐색기처럼 강조된 항목의 양옆에는 구분선을 그리지 않는다. 항목은 이웃의 상태를 모르므로 줄이 정해 준다.
+    private static readonly DependencyPropertyKey SeparatedPropertyKey = DependencyProperty.RegisterAttachedReadOnly(
+        "Separated", typeof(bool), typeof(StripList), new FrameworkPropertyMetadata(false));
+
+    public static readonly DependencyProperty SeparatedProperty = SeparatedPropertyKey.DependencyProperty;
+
+    // 강조(포인터가 올라감·선택·끌어 온 것을 놓을 대상)는 항목 템플릿이 켠다. 놓을 대상은 끄는 동안 포인터를 잡고 있어 IsMouseOver로 알 수 없다.
+    public static readonly DependencyProperty HighlightedProperty = DependencyProperty.RegisterAttached(
+        "Highlighted", typeof(bool), typeof(StripList), new FrameworkPropertyMetadata(false, OnHighlightedChanged));
+
     private readonly TranslateTransform _dropMarkShift = new();
     private ScrollViewer? _scroll;
     private FrameworkElement? _dropMark;
     private Drag? _drag;
     private HwndSource? _source;
+    private bool _separatorsPending;
 
     // 스크롤 요청은 다음 배치에서 반영된다. 그 전에 이어 온 입력은 아직 반영되지 않은 이 위치에 더해야 사라지지 않는다.
     private double? _pendingOffset;
@@ -41,6 +52,12 @@ internal sealed class StripList : ListBox
     internal double ItemsWidth { get; private set; } = double.PositiveInfinity;
 
     internal FitPanel? FitHost { get; set; }
+
+    public static bool GetSeparated(DependencyObject element) => (bool)element.GetValue(SeparatedProperty);
+
+    public static bool GetHighlighted(DependencyObject element) => (bool)element.GetValue(HighlightedProperty);
+
+    public static void SetHighlighted(DependencyObject element, bool value) => element.SetValue(HighlightedProperty, value);
 
     public StripList()
     {
@@ -150,6 +167,43 @@ internal sealed class StripList : ListBox
         base.OnSelectionChanged(e);
         BringSelectedIntoView();
     }
+
+    protected override void PrepareContainerForItemOverride(DependencyObject element, object item)
+    {
+        base.PrepareContainerForItemOverride(element, item);
+        ScheduleSeparators();
+    }
+
+    private static void OnHighlightedChanged(DependencyObject container, DependencyPropertyChangedEventArgs e) =>
+        (ItemsControlFromItemContainer(container) as StripList)?.ScheduleSeparators();
+
+    // 그룹을 바꾸면 탭이 하나씩 빠지고 들어와 알림이 몰린다. 한 번만 계산하도록 모은다.
+    // 항목을 빼거나 옮기면 항목 상자는 그 알림의 처리가 다 끝난 뒤에야 새 순서로 맞춰지므로 그 뒤에 계산한다. 그리기보다 먼저 돈다.
+    private void ScheduleSeparators()
+    {
+        if (_separatorsPending)
+        {
+            return;
+        }
+
+        _separatorsPending = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Normal, UpdateSeparators);
+    }
+
+    private void UpdateSeparators()
+    {
+        _separatorsPending = false;
+        DependencyObject? previous = null;
+        for (var index = 0; index < Items.Count; index++)
+        {
+            var container = ItemContainerGenerator.ContainerFromIndex(index);
+            container?.SetValue(SeparatedPropertyKey, Separates(previous, container));
+            previous = container;
+        }
+    }
+
+    private static bool Separates(DependencyObject? previous, DependencyObject container) =>
+        previous is not null && !GetHighlighted(previous) && !GetHighlighted(container);
 
     private void BringSelectedIntoView()
     {
@@ -261,6 +315,8 @@ internal sealed class StripList : ListBox
     protected override void OnItemsChanged(NotifyCollectionChangedEventArgs e)
     {
         base.OnItemsChanged(e);
+
+        ScheduleSeparators();
 
         // 끄는 동안에도 모델은 바뀐다. 끌던 항목이 줄에서 빠지면 놓을 것이 없다.
         if (_drag is { } drag && !Items.Contains(drag.Item))

@@ -12,6 +12,7 @@
     <CornerRadius x:Key="Chrome.ItemCornerRadius">4</CornerRadius>
     <Thickness x:Key="Chrome.LeadingSpacing">0,0,8,0</Thickness>
     <Thickness x:Key="Chrome.TrailingSpacing">8,0,0,0</Thickness>
+    <Thickness x:Key="Chrome.ToolSpacing">0,0,4,0</Thickness>
     <sys:Double x:Key="Chrome.IconSize">16</sys:Double>
     <sys:Double x:Key="Chrome.ButtonSize">28</sys:Double>
     <sys:Double x:Key="Chrome.CrumbHeight">24</sys:Double>

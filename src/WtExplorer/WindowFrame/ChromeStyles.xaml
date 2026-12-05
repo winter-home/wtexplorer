@@ -48,6 +48,10 @@
         <Setter Property="FontFamily" Value="Segoe Fluent Icons" />
     </Style>
 
+    <Style x:Key="Chrome.ToolButton" TargetType="ButtonBase" BasedOn="{StaticResource Chrome.IconButton}">
+        <Setter Property="Margin" Value="{StaticResource Chrome.ToolSpacing}" />
+    </Style>
+
     <Style x:Key="Chrome.IconToggle" TargetType="ToggleButton" BasedOn="{StaticResource Chrome.IconButton}">
         <Style.Triggers>
             <Trigger Property="IsChecked" Value="True">
@@ -84,6 +88,18 @@
         <Setter Property="Width" Value="1" />
         <Setter Property="Margin" Value="6" />
         <Setter Property="Background" Value="{DynamicResource Border.Subtle}" />
+    </Style>
+
+    <!-- 그룹·탭 사이의 구분선이다. 보일지는 줄(StripList)이 이웃이 강조됐는지 보고 정한다. -->
+    <Style x:Key="Chrome.ItemSeparator" TargetType="Border">
+        <Setter Property="Width" Value="1" />
+        <Setter Property="Height" Value="16" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Background" Value="{DynamicResource Border.Subtle}" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+        <Setter Property="Visibility" Value="Hidden" />
     </Style>
 
     <!-- 주소 줄의 경로 단계다. 탐색 버튼처럼 포커스를 받지 않는다. -->
@@ -130,6 +146,11 @@
     <Style x:Key="Chrome.RowButton" TargetType="ButtonBase" BasedOn="{StaticResource Chrome.IconButton}">
         <Setter Property="VerticalAlignment" Value="Bottom" />
         <Setter Property="Margin" Value="0,0,0,2" />
+    </Style>
+
+    <!-- 그룹·탭을 더하는 버튼은 줄의 이름들 사이에서 묻히지 않게 기본 글자색으로 보인다. -->
+    <Style x:Key="Chrome.AddButton" TargetType="Button" BasedOn="{StaticResource Chrome.RowButton}">
+        <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
     </Style>
 
     <Style x:Key="Chrome.ScrollButton" TargetType="RepeatButton" BasedOn="{StaticResource Chrome.RowButton}">
@@ -189,12 +210,28 @@
         </Setter>
     </Style>
 
-    <Style x:Key="Chrome.PinMark" TargetType="TextBlock">
-        <Setter Property="Text" Value="&#xE718;" />
+    <!--
+        줄 선은 이름 글자 사이에서 묻힌다. 채운 모양에 강조색을 입혀, 닫히지 않는 항목임을 한눈에 알아보게 한다. 강조색은 모드마다 읽히는 밝기로 바뀌는 글자용 강조색을 쓴다.
+        아이콘 글꼴의 채운 핀은 줄 선 핀 밑에 까는 면이라 바늘이 없다. 줄 선 핀을 위에 겹쳐 그린다.
+    -->
+    <Style x:Key="Chrome.PinMark" TargetType="Control">
+        <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
         <Setter Property="FontFamily" Value="Segoe Fluent Icons" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Margin" Value="{StaticResource Chrome.TrailingSpacing}" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
         <Setter Property="Visibility" Value="Collapsed" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Control">
+                    <Grid>
+                        <TextBlock Text="&#xE841;" />
+                        <TextBlock Text="&#xE718;" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <Style x:Key="Chrome.CheckMark" TargetType="TextBlock">
@@ -245,6 +282,7 @@
                         <Control x:Name="Lift" Template="{StaticResource Chrome.Lift}" Background="{DynamicResource Surface.TabRow}"
                                  Focusable="False" IsTabStop="False" IsHitTestVisible="False" Visibility="Collapsed" />
                         <Border x:Name="Back" Background="Transparent" CornerRadius="{StaticResource Chrome.TabCornerRadius}" />
+                        <Border x:Name="Separator" Style="{StaticResource Chrome.ItemSeparator}" />
                         <!-- 가로 StackPanel은 이름 칸의 폭을 제한하지 않아 FitPanel이 항목을 줄여도 줄임표가 생기지 않는다. -->
                         <Grid Margin="{StaticResource Chrome.ItemPadding}">
                             <Grid.ColumnDefinitions>
@@ -272,15 +310,20 @@
                                      Height="{StaticResource Chrome.ItemHeight}" MinHeight="0" MaxWidth="{StaticResource Chrome.TabMaxWidth}"
                                      Margin="-5,0,0,0" Padding="2,0" VerticalContentAlignment="Center" FontSize="{TemplateBinding FontSize}"
                                      AutomationProperties.Name="그룹 이름" />
-                            <TextBlock x:Name="Pin" Grid.Column="2" Style="{StaticResource Chrome.PinMark}" />
+                            <Control x:Name="Pin" Grid.Column="2" Style="{StaticResource Chrome.PinMark}" />
                         </Grid>
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Back" Property="Background" Value="{DynamicResource Fill.Hover}" />
+                            <Setter Property="local:StripList.Highlighted" Value="True" />
+                        </Trigger>
+                        <Trigger Property="local:StripList.Separated" Value="True">
+                            <Setter TargetName="Separator" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Back" Property="Background" Value="Transparent" />
+                            <Setter Property="local:StripList.Highlighted" Value="True" />
                             <Setter TargetName="Lift" Property="Visibility" Value="Visible" />
                             <Setter TargetName="LabelText" Property="Visibility" Value="Hidden" />
                             <Setter TargetName="LabelBold" Property="Visibility" Value="Visible" />
@@ -295,6 +338,7 @@
                         <!-- 끄는 동안에는 포인터를 잡고 있어 항목이 포인터가 올라온 것을 알지 못한다. -->
                         <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
                             <Setter TargetName="Back" Property="Background" Value="{DynamicResource Fill.Hover}" />
+                            <Setter Property="local:StripList.Highlighted" Value="True" />
                         </DataTrigger>
                         <DataTrigger Binding="{Binding IsRenaming}" Value="True">
                             <Setter TargetName="Label" Property="Visibility" Value="Collapsed" />
@@ -353,6 +397,7 @@
                         <Control x:Name="Lift" Template="{StaticResource Chrome.Lift}" Background="{DynamicResource Surface.Body}"
                                  Focusable="False" IsTabStop="False" IsHitTestVisible="False" Visibility="Collapsed" />
                         <Border x:Name="Back" Background="Transparent" CornerRadius="{StaticResource Chrome.TabCornerRadius}" />
+                        <Border x:Name="Separator" Style="{StaticResource Chrome.ItemSeparator}" />
 
                         <Grid Margin="{StaticResource Chrome.ItemPadding}">
                             <Grid.ColumnDefinitions>
@@ -367,24 +412,27 @@
                                 <TextBlock x:Name="TitleBold" Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Visibility="Hidden" />
                                 <TextBlock x:Name="Title" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
                             </Grid>
-                            <TextBlock x:Name="Pin" Grid.Column="2" Style="{StaticResource Chrome.PinMark}" />
+                            <Control x:Name="Pin" Grid.Column="2" Style="{StaticResource Chrome.PinMark}" />
                             <Button x:Name="Close" Grid.Column="2" Style="{StaticResource Chrome.IconButton}" Width="{StaticResource Chrome.IconSize}" Height="{StaticResource Chrome.IconSize}"
                                     Margin="{StaticResource Chrome.TrailingSpacing}" FontSize="8" Content="&#xE8BB;" Focusable="False"
                                     Command="{x:Static local:MainWindow.CloseTabInStrip}"
-                                    AutomationProperties.Name="탭 닫기" ToolTip="탭 닫기" Visibility="Hidden" />
+                                    AutomationProperties.Name="탭 닫기" ToolTip="탭 닫기" />
                         </Grid>
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Back" Property="Background" Value="{DynamicResource Fill.Hover}" />
-                            <Setter TargetName="Close" Property="Visibility" Value="Visible" />
+                            <Setter Property="local:StripList.Highlighted" Value="True" />
+                        </Trigger>
+                        <Trigger Property="local:StripList.Separated" Value="True">
+                            <Setter TargetName="Separator" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Back" Property="Background" Value="Transparent" />
+                            <Setter Property="local:StripList.Highlighted" Value="True" />
                             <Setter TargetName="Lift" Property="Visibility" Value="Visible" />
                             <Setter TargetName="Title" Property="Visibility" Value="Hidden" />
                             <Setter TargetName="TitleBold" Property="Visibility" Value="Visible" />
-                            <Setter TargetName="Close" Property="Visibility" Value="Visible" />
                             <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
                             <Setter Property="Panel.ZIndex" Value="1" />
                         </Trigger>
