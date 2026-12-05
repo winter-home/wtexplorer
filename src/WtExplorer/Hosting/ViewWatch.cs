@@ -246,6 +246,27 @@ internal sealed class ViewWatch : IDisposable
 
     private static readonly Guid ShellItemId = new("43826d1e-e718-42ee-bc55-a1e261c37bfe");
 
+    // 뷰가 보이는 폴더다. 읽지 못하면 null이다.
+    public byte[]? Folder()
+    {
+        var iid = PersistFolder2Id;
+        if (_view.GetFolder(ref iid, out var folder) != 0 || folder is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return Native.IdListOf(folder);
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(folder);
+        }
+    }
+
+    private static readonly Guid PersistFolder2Id = new("1ac3d9f0-175c-11d1-95be-00609797ea4f");
+
     public void Dispose()
     {
         Unhook();

@@ -94,6 +94,9 @@ internal sealed class ExplorerHost : HwndHost
     private bool _isFirstViewFitted;
     private ViewWatch? _watch;
     private int _watchGeneration;
+
+    // 연결을 마지막으로 시도한 뷰다(이을 수 없는 뷰 포함). 같은 COM 객체는 같은 RCW라 참조로 비교한다.
+    private object? _watchedView;
     private bool _isEnteringAtEnd;
     private ViewActions _placeActions;
     private ViewStatus? _status;
@@ -1255,10 +1258,12 @@ internal sealed class ExplorerHost : HwndHost
     // isNew는 방금 생긴 뷰인지다. 보던 뷰에 다시 잇는 것이면 뷰가 가진 보기와 정렬을 건드리지 않는다.
     private void Watch(object? view, bool isNew)
     {
-        // 앞 뷰의 연결을 먼저 비운다. 끊거나 새로 잇다가 실패하면 없어진 뷰를 계속 가리키게 된다.
+        // 앞 뷰의 연결과 위치 명령을 먼저 비운다. 끊거나 새로 잇다가 실패하면 없어진 뷰를 계속 가리키게 되고, 잇는 셸 호출 중 읽은 상태에 앞 폴더의 켜짐이 섞인다.
         var generation = ++_watchGeneration;
         var previous = _watch;
         _watch = null;
+        _placeActions = ViewActions.None;
+        CanSort = false;
         QueueStatus();
         previous?.Dispose();
         // 해제가 시작된 뒤에는 잇지 않는다(알림 처리 중의 셸 호출 사이에 해제됨). 이으면 그 연결을 거둘 곳이 없다.
@@ -1272,9 +1277,11 @@ internal sealed class ExplorerHost : HwndHost
             return;
         }
 
+        _watchedView = view;
         _watch = attached;
         if (attached is not { } watch)
         {
+            SetPlace(generation, null);
             return;
         }
 
@@ -1290,6 +1297,22 @@ internal sealed class ExplorerHost : HwndHost
 
         var shown = watch.ReadView();
         _tracker.Start(shown.Kind, shown.Sort);
+
+        SetPlace(generation, watch.Folder());
+    }
+
+    // 위치에 달린 명령은 이은 뷰의 폴더로만 켠다(완료 알림의 위치로 정하지 않음). 새 뷰는 탐색을 마치기 전에 보이고, 그 탐색이 실패하면 앞 뷰가 다시 보이며,
+    // 미뤄 처리한 앞 완료의 위치는 보이는 뷰의 것이 아닐 수 있다. 폴더를 읽지 못한 뷰는 끈다. 폴더를 묻는 셸 호출 중 다시 이었으면 뒤의 연결이 정한다.
+    private void SetPlace(int generation, byte[]? folder)
+    {
+        var actions = folder is null ? ViewActions.None : PlaceActions(folder);
+        var canSort = folder is not null && !ShellPath.SortsItself(folder);
+        if (generation == _watchGeneration)
+        {
+            _placeActions = actions;
+            CanSort = canSort;
+            QueueStatus();
+        }
     }
 
     // 뷰의 콜백 안에서 불린다. 탭을 만드는 일은 메시지 처리로 넘긴다.
@@ -1517,8 +1540,22 @@ internal sealed class ExplorerHost : HwndHost
             {
                 owner._search = search;
             }
-            owner._placeActions = PlaceActions(location);
-            owner.CanSort = !ShellPath.SortsItself(location);
+
+            // 셸에 묻는 이 일은 이력을 적은 뒤에 한다(그 사이 처리된 뒤로·앞으로가 적기 전의 이력을 보지 않게).
+            // 앞 탐색의 실패가 이 탐색의 뷰가 생긴 뒤에 와 그때의 현재 뷰(앞 뷰)에 다시 이었으면 연결이 없어질 뷰에 남는다. 보이는 뷰에 다시 잇는다
+            // (그 뷰는 생길 때 탭의 보기·정렬을 넣었다). 이은 뷰 그대로이면 그 뷰의 폴더로 위치 명령을 다시 정한다(뷰가 생길 때 폴더를 읽지 못했을 수 있음).
+            if (owner.CurrentView() is { } current)
+            {
+                if (!ReferenceEquals(current, owner._watchedView))
+                {
+                    owner.Watch(current, isNew: false);
+                }
+                else if (owner._watch is { } watch)
+                {
+                    owner.SetPlace(owner._watchGeneration, watch.Folder());
+                }
+            }
+
             owner.QueueStatus();
 
             var place = search?.Origin ?? location;

@@ -24,7 +24,7 @@ internal interface IFolderView2
 {
     void GetCurrentViewMode();
     void SetCurrentViewMode();
-    void GetFolder();
+    [PreserveSig] int GetFolder(ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object? folder);
     void Item();
     [PreserveSig] int ItemCount(uint flags, out int count);
     void Items();
