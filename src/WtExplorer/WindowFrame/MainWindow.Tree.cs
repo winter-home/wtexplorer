@@ -16,6 +16,9 @@ public partial class MainWindow
     // 셸 비교와 이동이 메시지를 돌리는 사이 온 앞 탐색의 알림이 이 고른 이동을 가는 중으로 보도록 시키기 전부터 적어 둔다. 같은 탭에서 또 고르면 뒤 고르기가 대신한다.
     private readonly Dictionary<FolderTab, TreeSend> _treeSends = [];
 
+    // 고정 탭에서 새 탭의 경로를 구하는 셸 호출이 메시지를 돌리는 사이 다시 고르면 뒤 고르기가 대신한다.
+    private int _treeTurn;
+
     private sealed class TreeSend(byte[] target)
     {
         public byte[] Target { get; } = target;
@@ -25,6 +28,7 @@ public partial class MainWindow
     // 셸 비교와 안내 상자가 메시지를 돌리는 사이 보이는 탭이 바뀔 수 있어 탭과 뷰를 함께 잡는다.
     private void OnTreeChosen(FolderTab? tab, ShellLocation location, byte[]? target)
     {
+        var turn = ++_treeTurn;
         if (tab is not null)
         {
             _treeSends.Remove(tab);
@@ -38,6 +42,19 @@ public partial class MainWindow
         if (target is null)
         {
             TellTreeFailure(location, tab, host);
+            return;
+        }
+
+        if (tab!.IsPinned && LeavesPin(host, target))
+        {
+            var group = _workspace.Groups.First(each => each.Tabs.Contains(tab));
+            FollowTree(tab, host);
+            var path = ShellPath.PathOf(target);
+            if (turn == _treeTurn && AddFolderTabs([(location.Name, path)], group).Count > 0)
+            {
+                TellTreeFailure(location, null, null);
+            }
+
             return;
         }
 

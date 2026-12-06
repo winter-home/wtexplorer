@@ -105,6 +105,8 @@ internal sealed class ExplorerHost : HwndHost
     // 참이면 옮긴 위치로 가거나 남은 곳을 따라가지 않는다(그 처리가 지금 위치를 옮기거나 판정을 더 적음). 창은 줄을 비운 뒤 모든 뷰의 FollowLeftovers를 불러야 한다.
     public Func<bool> HasQueuedChanges { get; init; } = () => false;
 
+    public Func<bool> OpensInNewTab { get; init; } = () => false;
+
     public ExplorerHost(Func<string> initialPath, TabTrail trail, bool dark, ViewKind view, SortOrder? sort)
     {
         _initialPath = initialPath;
@@ -1724,8 +1726,10 @@ internal sealed class ExplorerHost : HwndHost
             // 선택의 메뉴로 보면 16개부터 셸이 여는 항목을 빼 Ctrl 열기가 개수에 막힌다. 여럿을 고른 열기는 선택의 메뉴로 본다(16개부터는 탐색기도 열지 않음).
             var shown = Marshal.GetObjectForIUnknown(view);
             var isNewTab = Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || Native.GetKeyState(Native.VK_MBUTTON) < 0;
+            var opensAside = isNewTab || owner.OpensInNewTab();
+            var isMany = !isNewTab && ViewWatch.SelectedCount(shown) >= 2;
             // 뷰에 맡길 선택이면 항목을 하나씩 읽지 않게 선택의 판정을 먼저 한다.
-            if (!isNewTab && (ViewWatch.SelectedCount(shown) < 2 || !ViewWatch.SelectsFolders(shown) || !ViewWatch.OpensSelection(shown))
+            if ((isMany ? !ViewWatch.SelectsFolders(shown) || !ViewWatch.OpensSelection(shown) : !opensAside)
                 || ViewWatch.SelectedFolders(shown) is not { Count: > 0 } folders)
             {
                 return 1;
@@ -1733,12 +1737,12 @@ internal sealed class ExplorerHost : HwndHost
 
             var focused = ViewWatch.FocusedItem(shown);
             var here = folders.FirstOrDefault(folder => focused is not null && Native.ILIsEqual(folder.IdList, focused)) ?? folders[0];
-            if (isNewTab && !ShellMenu.Opens(here.IdList))
+            if (!isMany && !ShellMenu.Opens(here.IdList))
             {
                 return 1;
             }
 
-            owner.Open(isNewTab ? null : here, isNewTab ? folders : [.. folders.Where(folder => !ReferenceEquals(folder, here))]);
+            owner.Open(opensAside ? null : here, opensAside ? folders : [.. folders.Where(folder => !ReferenceEquals(folder, here))]);
             return 0;
         }
 

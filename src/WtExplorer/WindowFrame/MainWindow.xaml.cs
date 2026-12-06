@@ -575,7 +575,7 @@ public partial class MainWindow : Window
             _trails.Add(tab, trail);
         }
 
-        var host = new ExplorerHost(() => tab.Path, trail, _dark, tab.View, tab.Sort) { HasQueuedChanges = () => _shellChangeQueue.Count > 0 };
+        var host = new ExplorerHost(() => tab.Path, trail, _dark, tab.View, tab.Sort) { HasQueuedChanges = () => _shellChangeQueue.Count > 0, OpensInNewTab = () => tab.IsPinned };
         host.Navigated += (path, title) =>
         {
             // 알림이 메시지 처리로 넘어오는 사이 탭이 닫혔을 수 있다. 그룹을 지우면 탭이 먼저 빠지고 뷰는 하나씩 지워진다.

@@ -31,7 +31,7 @@ public partial class MainWindow
     {
         if (sender is FrameworkElement { DataContext: ShellLocation crumb })
         {
-            Move(host => host.Navigate(crumb));
+            Move(host => Go(host, crumb));
         }
     }
 
@@ -132,7 +132,7 @@ public partial class MainWindow
     {
         if (e.OriginalSource is MenuItem { Header: ShellLocation location })
         {
-            Move(host => host.Navigate(location));
+            Move(host => Go(host, location));
         }
     }
 
@@ -175,14 +175,14 @@ public partial class MainWindow
         var stays = e.Key == Key.Escape || string.IsNullOrWhiteSpace(text) || (text == _pathShown && shownFolder is null);
         if (stays || shownFolder is not null)
         {
-            Submit(_pathInput, stays ? null : host => host.Navigate(shownFolder!), "주소", failure);
+            Submit(_pathInput, stays ? null : host => Go(host, shownFolder!), "주소", failure);
             return;
         }
 
         Submit(
             _pathInput,
             () => ShellPath.FindAsync(text),
-            (host, found) => found is { IsFile: false } ? host.Navigate(found.Folder) : TravelResult.Failed,
+            (host, found) => found is { IsFile: false } ? Go(host, found.Folder) : TravelResult.Failed,
             "주소",
             failure);
     }

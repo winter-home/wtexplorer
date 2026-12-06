@@ -20,11 +20,37 @@ public partial class MainWindow
             return TravelResult.Started;
         }, ownInputs: 0);
 
-    private void GoBack(bool tells = true) => Move(host => host.GoBack(), tells);
+    private void GoBack(bool tells = true) => Step(host => host.GoBack(), tells);
 
-    private void GoForward(bool tells = true) => Move(host => host.GoForward(), tells);
+    private void GoForward(bool tells = true) => Step(host => host.GoForward(), tells);
 
-    private void GoUp(bool tells = true) => Move(host => host.GoUp(), tells);
+    private void GoUp(bool tells = true) => Step(host => host.GoUp(), tells);
+
+    // 단축키와 마우스 버튼은 꺼진 버튼과 달리 고정 탭에서도 온다.
+    private void Step(Func<ExplorerHost, TravelResult> go, bool tells)
+    {
+        if (!_workspace.ActiveGroup.ActiveTab.IsPinned)
+        {
+            Move(go, tells);
+        }
+    }
+
+    // 경로를 구하는 셸 호출이 메시지를 돌리는 사이 그룹이 바뀔 수 있어 그룹을 먼저 잡는다.
+    private TravelResult Go(ExplorerHost host, ShellLocation location)
+    {
+        var group = _workspace.ActiveGroup;
+        if (!group.ActiveTab.IsPinned || !LeavesPin(host, location.IdList))
+        {
+            return host.Navigate(location);
+        }
+
+        return AddFolderTabs([(location.Name, ShellPath.TabPathOf(location))], group).Count > 0 ? TravelResult.Failed : TravelResult.Started;
+    }
+
+    // 검색 결과를 보는 동안 Place는 검색한 폴더라 보이는 곳도 견준다.
+    private static bool LeavesPin(ExplorerHost host, byte[] target) =>
+        !(host.Place is { } place && Native.ILIsEqual(place, target))
+        && !(host.Steps is [.., var shown] && Native.ILIsEqual(shown.IdList, target));
 
     // 단축키와 마우스 버튼은 버튼처럼 꺼져 있지 않아 갈 수 없을 때도 오므로, 갈 곳이 있는데 시작하지 못했을 때만 알린다.
     private void Move(Func<ExplorerHost, TravelResult> go, bool tells = true)
@@ -108,7 +134,7 @@ public partial class MainWindow
 
     private void UpdateTravelButtons()
     {
-        var host = ActiveHost;
+        var host = _workspace.ActiveGroup.ActiveTab.IsPinned ? null : ActiveHost;
         BackButton.IsEnabled = host is { CanGoBack: true };
         ForwardButton.IsEnabled = host is { CanGoForward: true };
         UpButton.IsEnabled = host is { CanGoUp: true };
