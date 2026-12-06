@@ -56,6 +56,12 @@ internal sealed class ExplorerHost : HwndHost
     // 새 상자마다 닫을 수 있는지 작업 스레드에서 가리는 일이다(결과는 닫을 단추 창, 닫을 수 없으면 0). 끝난 것은 다음 차례에 받는다.
     private readonly Dictionary<IntPtr, Task<IntPtr>> _boxChecks = [];
 
+    // 이름 바뀜·지워짐의 판정과, 받을 때 아직 끝날 수 있던 탐색 중 그 판정이 옮기는 것이다(Note). 그 탐색이 뒤에 끝나면 셸은 옛 위치를 알려, 그 판정으로 옮긴 위치로 적는다(MovedWhileGoing).
+    private readonly List<(TrailMove Move, List<NavigationLog<byte[]>.Navigation> Going)> _movesWhileGoing = [];
+
+    // 옮긴 위치로 적은 가장 뒤 탐색의 완료의 그 위치다. 알림 처리를 모두 마친 뒤 그리로 간다(BrowseMoved).
+    private byte[]? _movedLocation;
+
     // 가장 뒤 탐색의 실패를 알린 수다. 거절의 실패 알림을 미루는 사이 다른 실패를 알렸으면 겹친 실패라 다시 알리지 않는다.
     private long _failuresNotified;
 
@@ -494,6 +500,58 @@ internal sealed class ExplorerHost : HwndHost
         Browse(destination, isOpening: false, out _, isFollow: true);
     }
 
+    // 이력을 고치기 전에 판정을 받는다. 판정이 옮기는 곳으로 가던 탐색만 적는다(결과가 오지 않는 무관한 탐색이 판정을 붙잡지 않게). 가던 탐색의 위치는
+    // 앞서 적은 판정으로 옮긴 뒤 본다(이어진 이름 바꿈 A → B → C의 뒤 판정은 옛 위치 A로는 옮기지 않음).
+    public void Note(TrailMove move)
+    {
+        PruneMoves();
+        var going = _log.Unended().FindAll(navigation => move.IsAffected(move.Unsearched(MovedWhileGoing(navigation, navigation.Location), null, isKnown: false)));
+        if (going.Count > 0)
+        {
+            _movesWhileGoing.Add((move, going));
+        }
+    }
+
+    // 이름 바뀜·지워짐을 받을 때 가던 탐색(ended, 셸이 바꿔 간 항목 포함)이 끝났으면 적어 둔 판정을 차례로 적용한 위치다. 버린 검색의 결과는 이력·뷰처럼
+    // 검색한 폴더로 본다(Unsearched). 판정 목록은 복사해 돈다(셸 조회가 메시지를 돌림).
+    private byte[] MovedWhileGoing(NavigationLog<byte[]>.Navigation ended, byte[] location)
+    {
+        foreach (var (move, going) in _movesWhileGoing.ToList())
+        {
+            if (going.Exists(navigation => NavigationLog<byte[]>.Represents(ended, navigation)))
+            {
+                var place = move.Unsearched(location, null, isKnown: false);
+                location = move.Moved(place) ?? move.Remaining(place) ?? place;
+            }
+        }
+
+        return location;
+    }
+
+    // 끝날 수 있는 탐색이 남지 않은 판정은 버린다(성공한 완료가 없어도 쌓이지 않게).
+    private void PruneMoves()
+    {
+        var going = _log.Unended();
+        _movesWhileGoing.RemoveAll(record => !record.Going.Exists(navigation => going.Exists(entry => NavigationLog<byte[]>.Represents(entry, navigation))));
+    }
+
+    // 옮긴 위치로 적은 가장 뒤 탐색의 완료가 있었다. 뷰는 옛 PIDL을 보인다. 그 이름 바뀜의 따라가기는 이 탐색을 옮겨 시켰으나 셸이 받지 않았다(받았으면 이 완료는 가장 뒤가 아님).
+    // 알림 처리를 모두 마친 뒤 간다. 처리 중에 시키면 미룬 알림(셸이 시작한 다음 탐색 등)이 가는 곳을 정하기 전이라 그 탐색을 덮는다.
+    // 그사이 다른 곳으로 가거나 닿았으면 그쪽에 맡긴다.
+    private void BrowseMoved()
+    {
+        if (IsNotifying || _movedLocation is not { } location)
+        {
+            return;
+        }
+
+        _movedLocation = null;
+        if (Pending is null && ReferenceEquals(_location, location) && !_closing.IsCancellationRequested)
+        {
+            Browse(location, isOpening: false, out _, isFollow: true);
+        }
+    }
+
     private TravelResult Browse(byte[] location) => Browse(location, isOpening: false, out _);
 
     // isOpening은 첫 탐색(Open)인지다. 시키기 전에 적는다. 셸은 첫 탐색의 실패 알림을 호출 안에서 보낼 수 있다.
@@ -834,7 +892,18 @@ internal sealed class ExplorerHost : HwndHost
 
         _deferred.Clear();
         IsNotifying = false;
-        Dispatcher.BeginInvoke(() => Settled?.Invoke());
+        // 옮긴 위치로 가기는 창이 줄에 남긴 이름 바뀜(Settled)을 처리한 뒤에 본다. 먼저 가면 이미 다시 바뀐 곳으로 보낸다(따라가기가 _location을 옮겨 가지 않게 됨).
+        Dispatcher.BeginInvoke(() =>
+        {
+            try
+            {
+                Settled?.Invoke();
+            }
+            finally
+            {
+                BrowseMoved();
+            }
+        });
     }
 
     // 가장 뒤의 탐색이 실패했다(셸이 알림, 시키는 호출이 거절됨, 따라가기가 끝내 실패함). 넘겨서 알려 부른 쪽이 이력과 검색 목록을 되돌린 뒤에 받게 한다.
@@ -1657,13 +1726,26 @@ internal sealed class ExplorerHost : HwndHost
             var end = owner.End(location, arrival, isCompleted: true, out var ended, out var isRequested);
             if (end == NavigationEnd.Late || owner._isFollowHandedOver)
             {
+                owner.PruneMoves();
                 return;
             }
 
+            // 이름 바뀜을 받기 전에 시킨 탐색이면 이력이 이미 새 위치로 고쳐 적혔다. 옛 위치로 적으면 옛 경로가 이력에 남는다.
+            // 옮길 때만 셸 조회(메시지를 돎)가 닿은 곳의 적용보다 앞선다.
+            var reached = location;
+            if (ended is not null)
+            {
+                location = owner.MovedWhileGoing(ended, location);
+            }
+
+            owner.PruneMoves();
+            var isMoved = !ReferenceEquals(location, reached);
+
             // 시킨 곳이 이 탭의 검색 결과나 이력 칸이면(검색을 시킴, 뒤로·앞으로, 위로 가기·주소 단계) 셸 비교 없이 그곳의 검색을 알아,
             // 완료를 적용하는 동안(메시지를 돌리는 셸 호출 중) 처리된 입력·놓기도 그 검색으로 판정한다. 셸이 시작했거나 바꿔 간 곳은 이력이 찾는 동안 검색으로 보지 않는다.
+            // 옮긴 위치에는 시킨 곳의 검색이 맞지 않는다.
             FolderSearch? known = null;
-            var isKnown = isRequested && ended is not null && owner._trail.TryKnow(ended.Location, out known);
+            var isKnown = !isMoved && isRequested && ended is not null && owner._trail.TryKnow(ended.Location, out known);
             owner._location = location;
             owner._search = isKnown ? known : null;
 
@@ -1688,6 +1770,8 @@ internal sealed class ExplorerHost : HwndHost
             {
                 owner._search = search;
             }
+
+            owner._movedLocation = isMoved && end == NavigationEnd.Latest ? location : null;
 
             // 셸에 묻는 이 일은 이력을 적은 뒤에 한다(그 사이 처리된 뒤로·앞으로가 적기 전의 이력을 보지 않게).
             // 앞 탐색의 실패가 이 탐색의 뷰가 생긴 뒤에 와 그때의 현재 뷰(앞 뷰)에 다시 이었으면 연결이 없어질 뷰에 남는다. 보이는 뷰에 다시 잇는다
@@ -1758,6 +1842,7 @@ internal sealed class ExplorerHost : HwndHost
         private void NavigationFailed(byte[]? location, long arrival)
         {
             var end = owner.End(location, arrival, isCompleted: false, out var ended, out _);
+            owner.PruneMoves();
             if (end != NavigationEnd.Late)
             {
                 owner.AbandonTravel();

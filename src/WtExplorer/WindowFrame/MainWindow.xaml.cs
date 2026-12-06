@@ -233,7 +233,9 @@ public partial class MainWindow : Window
         foreach (var (tab, trail) in _trails.ToList())
         {
             var host = _hosts.GetValueOrDefault(tab);
-            var move = trail.Follow(from, to, isDetached: host is not { IsPlaced: true });
+            var move = trail.Move(from, to);
+            host?.Note(move);
+            trail.Follow(move, isDetached: host is not { IsPlaced: true });
             if (host is not null)
             {
                 moves.Add((tab, host, move));

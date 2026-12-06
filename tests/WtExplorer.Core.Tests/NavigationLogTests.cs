@@ -86,6 +86,7 @@ public class NavigationLogTests
         Start(log, "d");
         Assert.Equal(NavigationEnd.Latest, Complete(log, "d"));
         Assert.False(log.MayArrive(location => location == "c"));
+        Assert.DoesNotContain(log.Unended(), navigation => navigation.Location == "c");
 
         Begin(log, "c");
         Assert.Equal(NavigationEnd.Late, Complete(log, "c"));
@@ -354,6 +355,9 @@ public class NavigationLogTests
         retry = log.Redirect(retry, "b10")!;
         Assert.Equal("b10", log.Pending);
 
+        // 바꾸기 전에 들어온 알림을 모두 처리했으면 바꾸기 전 항목은 되살아나지 않는다.
+        Assert.DoesNotContain(log.Unended(), navigation => navigation.Location == "b9");
+
         Send(log, retry);
         Assert.Null(log.Redirect(retry, "b11"));
         Assert.False(Start(log, "b10"));
@@ -466,6 +470,7 @@ public class NavigationLogTests
         waiting = Busy(log, "h9");
         var wentBefore = log.Arrive();
         var redirected = log.Redirect(waiting, "h10")!;
+        Assert.Contains(log.Unended(), navigation => navigation.Location == "h9");
         Assert.False(log.Start("h9", wentBefore));
         Assert.True(log.IsWaiting(redirected));
         Assert.Equal(NavigationEnd.Superseded, Complete(log, "p"));

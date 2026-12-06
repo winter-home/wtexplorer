@@ -112,13 +112,16 @@ internal sealed class TabTrail
         return _history.Arrive(location, mayArrive, traveler, isKnown, known);
     }
 
-    // 폴더 from의 이름이 to로 바뀌었거나(to가 null이면) 지워졌다. 이름이 바뀌면 지나온 위치를 고쳐 적어 뒤로·앞으로 그곳에 갈 수 있게 한다.
-    // 뷰가 지금 위치를 옮길 때 쓸 판정을 돌려준다.
+    // 폴더 from의 이름이 to로 바뀌었거나(to가 null이면) 지워졌을 때의 판정이다. 뷰가 지금 위치와 가던 탐색을 옮길 때도 이 판정을 쓴다.
+    public TrailMove Move(byte[] from, byte[]? to) => new(from, to, _history.Searches, _history.SavedSearches);
+
+    // 이름이 바뀌면 지나온 위치를 고쳐 적어 뒤로·앞으로 그곳에 갈 수 있게 한다.
     // 따라갈 뷰가 없으면(isDetached) 지워진 곳에 있었을 때 남은 상위에 닿은 것으로 적는다. 뷰가 그리로 가서 남기는 이력과 같다.
-    public TrailMove Follow(byte[] from, byte[]? to, bool isDetached)
+    public void Follow(TrailMove move, bool isDetached)
     {
         var owner = _owner;
-        var move = new TrailMove(from, to, _history.Searches, _history.SavedSearches);
+        var from = move.From;
+        var to = move.To;
 
         // 지워졌으면 남은 상위를 판정 전에 묻는다. 셸 조회는 메시지를 돌려 그사이 다음 완료가 닿거나 새 뷰가 이어받을 수 있다.
         // 판정·차례 올리기·뷰 없는 탭의 기록은 조회 뒤의 지금 위치로 한다. 묻는 동안 닿은 무관한 완료를 버리거나 새 주인의 이력을 덮지 않게 한다.
@@ -160,8 +163,6 @@ internal sealed class TabTrail
                 _handover = handover;
             }
         }
-
-        return move;
     }
 
     // 뷰를 해제하기 시작했다. 뷰가 지워진 지금 위치를 따라가는 중이면(followLeads, 그 따라가기가 아직 가장 뒤) 남은 상위에 닿은 것으로 적는다(뷰 없이 따라갈 때와 같음).
@@ -235,7 +236,6 @@ internal static class TrailCompare
 // 파싱 경로로 먼저 옮기면 그 알림을 놓쳐 실제 폴더 쪽 이름 공간으로 바뀐다.
 internal sealed class TrailMove
 {
-    private readonly byte[] _from;
     private byte[]? _remaining;
     private bool _isRemainingKnown;
     private readonly List<byte[]> _searches;
@@ -244,7 +244,7 @@ internal sealed class TrailMove
 
     public TrailMove(byte[] from, byte[]? to, List<FolderSearch> searches, List<byte[]> savedSearches)
     {
-        _from = from;
+        From = from;
         To = to;
         Listed = searches;
         _searches = [.. searches.Select(search => search.Results), .. savedSearches];
@@ -254,6 +254,8 @@ internal sealed class TrailMove
         // 검색 폴더는 만들 때의 폴더가 범위로 박혀 있어 고쳐 적지 못한다. 그 검색은 버리고, 그 결과를 가리키던 곳은 검색한 폴더로 본다.
         Stale = searches.FindAll(search => IsBelow(search.Origin));
     }
+
+    public byte[] From { get; }
 
     // 지워졌으면 null이다.
     public byte[]? To { get; }
@@ -265,12 +267,12 @@ internal sealed class TrailMove
     public List<FolderSearch> Stale { get; }
 
     private bool IsBelow(byte[] location) =>
-        ShellPath.Below(_from, location) is not null || SearchedPath(location) is { } path && TabPath.IsAtOrBelow(path, _fromPath!);
+        ShellPath.Below(From, location) is not null || SearchedPath(location) is { } path && TabPath.IsAtOrBelow(path, _fromPath!);
 
     // 이름이 바뀐 뒤의 위치다. 지워졌거나 옮겨지지 않는 위치면 null이다.
     public byte[]? Moved(byte[] location) =>
         To is null ? null
-        : ShellPath.Below(_from, location) is { } below ? ShellPath.Join(To, below)
+        : ShellPath.Below(From, location) is { } below ? ShellPath.Join(To, below)
         : _toPath is not null && SearchedPath(location) is { } path ? ShellPath.Moved(location, path, _fromPath!, To, _toPath)
         : null;
 
@@ -287,7 +289,7 @@ internal sealed class TrailMove
 
         if (!_isRemainingKnown)
         {
-            _remaining = ShellPath.Remaining(_from);
+            _remaining = ShellPath.Remaining(From);
             _isRemainingKnown = true;
         }
 

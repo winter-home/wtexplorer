@@ -32,6 +32,9 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
     // 마지막으로 알림이 들어온(또는 호출이 돌아온) 차례다.
     private long _lastArrival;
 
+    // 마지막으로 처리한 알림의 차례다(알림은 들어온 차례대로 처리한다).
+    private long _lastHandled;
+
     // 셸에 아직 시키지 않은 탐색(시킬 준비 중, 셸이 받지 않아 다시 시킬 것)의 차례다. 어느 알림보다도 뒤라 알림의 짝·대신할 자리·위치 없는 결과의 대상에서 빠지고,
     // 그 사이 셸이 시작을 알린 탐색은 그 앞에 적는다. 셸에 시키는 때(Send)에 차례를 받는다.
     private const long Unsent = long.MaxValue;
@@ -212,6 +215,12 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
 
     // 결과를 기다리거나 시킬 탐색으로 남았다. 끝났거나 거절됐거나 다른 탐색이 대신했으면 아니다.
     public bool Contains(Navigation navigation) => _entries.Contains(navigation);
+
+    // 아직 늦은 결과가 아닌 결과를 받을 수 있는 탐색이다. 기록에 남은 것, 끝내 실패로 빼 첫 결과를 기다리는 것, 그만둔 다시 시키기 중 그 사이(기다린 뒤, 그만두기 전)
+    // 들어와 아직 처리하지 않은 시작 알림이 되살릴 수 있는 것이다(함께 끝난 탐색의 결과는 늦은 결과다).
+    public List<Navigation> Unended() =>
+        [.. _entries, .. _finished.Where(navigation => navigation.IsGivenUp
+            || navigation.IsWaiting && Math.Max(_lastHandled, navigation.WaitingSince) < Math.Min(_lastArrival, navigation.CancelledAt - 1))];
 
     // 결과를 기다리거나 시킬 탐색으로 남았다. 셸이 바꿔 간 곳으로 대신한 항목으로 남은 것도 그렇다.
     public bool Remains(Navigation navigation) => Current(navigation) is not null;
@@ -503,6 +512,7 @@ public sealed class NavigationLog<T>(Func<T, T, bool> isSame) where T : class
     // 다르게 되는 것은 겹친 두 호출이 둘 다 받아진 경우뿐이라 방어 범위 밖으로 둔다.
     private void Prune(long arrival)
     {
+        _lastHandled = Math.Max(_lastHandled, arrival);
         var dead = _finished.FindAll(navigation => navigation.CancelledAt < arrival
             || navigation.CancelledAt == Unsent && navigation.HasEnded && navigation.CalledUntil < arrival && IsTakenAfter(navigation, settled: true));
         _finished.RemoveAll(dead.Contains);
