@@ -37,6 +37,12 @@ public partial class MainWindow : Window
     private readonly Dictionary<FolderTab, TabTrail> _trails = [];
     private ShellChanges? _shellChanges;
     private readonly Queue<(byte[] From, byte[]? To)> _shellChangeQueue = [];
+
+    // 이름 바뀜 알림을 처리하는 중이다.
+    private bool _isFollowingChanges;
+
+    // 뷰 수 상한 등으로 해제하는 중인 뷰다(_hosts에서 뺀 뒤 Dispose가 끝날 때까지). 해제 중에도 알림을 받아 이력에 적는다.
+    private readonly HashSet<ExplorerHost> _releasingHosts = [];
     private readonly FrameInput _pathInput;
     private readonly FrameInput _searchInput;
     private bool _isRefreshing;
@@ -97,6 +103,10 @@ public partial class MainWindow : Window
         // 고치던 이름이 종료할 때 저장되도록 여기서 적용한다. 닫히면서 칸이 포커스를 잃는 때에 기대지 않는다.
         EndRename(apply: true);
         CapturePlacement();
+        if (!e.Cancel)
+        {
+            FollowOnClose();
+        }
     }
 
     // 닫힌 창의 화면은 더 맞추지 않는다. 탐색 완료를 모델에 반영하는 쪽은 끊지 않는다.
@@ -105,6 +115,8 @@ public partial class MainWindow : Window
     {
         _isClosed = true;
         _workspace.Changed -= OnWorkspaceChanged;
+
+        FollowOnClose();
         ComponentDispatcher.ThreadPreprocessMessage -= WatchPress;
         ComponentDispatcher.ThreadFilterMessage -= WatchInput;
         _shellChanges?.Dispose();
@@ -113,6 +125,21 @@ public partial class MainWindow : Window
     }
 
     private void OnWorkspaceChanged(object? sender, EventArgs e) => Refresh();
+
+    // 줄에 남은 이름 바뀜도 모델(탭 경로·이력)에 반영해 종료 저장에 들어가게 한다. 닫기를 시작할 때 한다. 마지막 창이면 닫힌 뒤(OnClosed)에는 종료 처리가
+    // 이미 넘겨져 있어, 처리 중 셸 조회가 메시지를 돌리는 사이 종료 저장이 먼저 돈다. OnClosed에서는 그 사이 들어온 것만 남는다.
+    // 뷰가 알림 처리 중이어도 기다리지 않는다(그 처리 뒤로 미룬 일보다 종료 저장이 먼저 돈다). 실패해도 닫기는 이어 간다.
+    private void FollowOnClose()
+    {
+        try
+        {
+            FollowQueued(isClosing: true);
+        }
+        catch (Exception exception)
+        {
+            ErrorLog.Write(exception, nameof(FollowOnClose));
+        }
+    }
 
     // 설정이 바뀌었다는 알림은 최상위 창에만 온다. 내장한 트리는 그 알림을 받지 못한다.
     private IntPtr SettingProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -135,31 +162,68 @@ public partial class MainWindow : Window
             return IntPtr.Zero;
         }
 
-        // 따라가는 탐색은 메시지를 돌려 그 안에서 다음 알림이 올 수 있다. 알림이 온 차례대로 하나씩 마친다.
         _shellChangeQueue.Enqueue(change);
-        if (_shellChangeQueue.Count > 1)
+        FollowQueued();
+        return IntPtr.Zero;
+    }
+
+    // 따라가는 탐색은 메시지를 돌려 그 안에서 다음 알림이 올 수 있다. 알림이 온 차례대로 하나씩 마친다.
+    // 이 창의 뷰가 셸 알림을 처리하는 중이면(완료를 적용해 이력에 적는 셸 비교 중 포함) 그 처리가 끝난 뒤 한다(Settled).
+    // 끼어들면 기록에서 빠졌지만 이력에는 아직 적지 않은 완료가 고쳐 적기에서 빠져 옛 경로로 남는다.
+    private void FollowQueued() => FollowQueued(isClosing: false);
+
+    private void FollowQueued(bool isClosing)
+    {
+        if (_isFollowingChanges)
         {
-            return IntPtr.Zero;
+            return;
         }
 
-        // 처리하다 실패해도 다음 알림은 받도록 비운다.
+        _isFollowingChanges = true;
         try
         {
-            while (_shellChangeQueue.TryPeek(out var next))
+            while ((isClosing || !_hosts.Values.Concat(_releasingHosts).Any(host => host.IsNotifying)) && _shellChangeQueue.TryPeek(out var next))
             {
                 Follow(next.From, next.To);
                 _shellChangeQueue.Dequeue();
             }
         }
+        catch
+        {
+            // 처리하다 실패해도 다음 알림은 받도록 비운다.
+            _shellChangeQueue.Clear();
+            throw;
+        }
         finally
         {
-            _shellChangeQueue.Clear();
+            _isFollowingChanges = false;
         }
-
-        return IntPtr.Zero;
     }
 
-    private void Follow(byte[] from, byte[]? to) => HoldTrim(() => ShellWork.Run(() => FollowCore(from, to)));
+    // 처리하는 동안 이 창 뷰들의 셸 알림(완료·실패)은 처리 뒤로 미룬다. 이력·탭 경로·뷰를 고치는 셸 조회가 메시지를 돌리는 사이
+    // 완료가 끼면 고친 이력에 옛 위치를 적거나 고칠 대상을 놓친다. 미룬 알림은 처리를 마친 뒤 뷰마다 들어온 차례대로 처리한다.
+    // 해제 중인 뷰는 잡지 않는다. 미룬 사이 브라우저가 없어지면 그 알림을 버려 닿은 곳을 이력에 적지 못한다. 처리 중 새로 만든 뷰도 잡지 않는다.
+    // 뷰마다 잡는 사이 메시지가 돌아 뷰가 늘거나 줄 수 있어 처음 목록으로 돈다.
+    private void Follow(byte[] from, byte[]? to) => HoldTrim(() => ShellWork.Run(() =>
+    {
+        List<ExplorerHost> held = [];
+        try
+        {
+            foreach (var host in _hosts.Values.ToList())
+            {
+                if (host.TryHold())
+                {
+                    held.Add(host);
+                }
+            }
+
+            FollowCore(from, to);
+        }
+        finally
+        {
+            held.ForEach(host => host.Release());
+        }
+    }));
 
     private void FollowCore(byte[] from, byte[]? to)
     {
@@ -434,8 +498,16 @@ public partial class MainWindow : Window
         _shown.Remove(tab);
         if (_hosts.Remove(tab, out var host))
         {
-            ViewArea.Children.Remove(host);
-            host.Dispose();
+            _releasingHosts.Add(host);
+            try
+            {
+                ViewArea.Children.Remove(host);
+                host.Dispose();
+            }
+            finally
+            {
+                _releasingHosts.Remove(host);
+            }
         }
     }
 
@@ -493,6 +565,7 @@ public partial class MainWindow : Window
             }
         };
         host.Settled += TrimViews;
+        host.Settled += FollowQueued;
         host.Leaving += isRequested =>
         {
             if (host == ActiveHost)

@@ -77,6 +77,9 @@ internal sealed class ExplorerHost : HwndHost
 
     private readonly Queue<(Action Handle, string Where)> _deferred = new();
 
+    // 창이 이름 바뀜 처리를 위해 이 뷰의 알림을 미루는 중이다(TryHold).
+    private bool _isHeld;
+
     // 첫 탐색(Open)의 이력 위치를 확인하거나 경로를 푸는 중이다.
     private bool _isResolving;
 
@@ -762,6 +765,30 @@ internal sealed class ExplorerHost : HwndHost
         }
     }
 
+    // 창의 이름 바뀜 처리를 이 뷰의 알림 처리처럼 차례에 넣는다. 그동안 들어온 이 뷰의 알림은 Release까지 미룬다(이력을 고치는 사이 완료가 끼지 않게).
+    // 그동안 시킨 탐색(따라가기, 그 사이 받은 사용자 이동)은 알림 처리 중에 시킨 호출로 다뤄진다. 사용자 이동을 위해 풀면 그 탐색의 호출 안이나
+    // 남은 처리 중에 미룬 알림이 끼어 차례가 어긋난다. 창은 그 처리(ShellWork 안) 안에서 부른다.
+    // 알림 처리 중이거나 셸이 알림을 호출 안에서 보내는 탐색(첫 탐색 등)을 할 수 있는 뷰는 잡지 않는다. 그 알림을 호출 뒤로 미루면 판정이 달라진다.
+    // 뷰 조회가 메시지를 돌릴 수 있어, 조회한 뒤에 알림 처리 상태를 본다.
+    public bool TryHold()
+    {
+        if (CurrentView() is null || IsNotifying || _noticeCalls > 0)
+        {
+            return false;
+        }
+
+        IsNotifying = true;
+        _isHeld = true;
+        return true;
+    }
+
+    // TryHold로 미룬 알림을 들어온 차례대로 처리한다.
+    public void Release()
+    {
+        _isHeld = false;
+        HandleDeferred();
+    }
+
     // 알림 처리처럼 차례대로 한다. 셸 비교가 메시지를 돌리는 사이 들어온 이 뷰의 알림은 이 일 뒤로 미룬다(이력·검색 목록을 함께 고치지 않게).
     private void AsNotice(Action action, [CallerMemberName] string where = "")
     {
@@ -902,8 +929,9 @@ internal sealed class ExplorerHost : HwndHost
                 }
 
                 // 이 뷰의 셸 호출 안이거나 알림 처리 중이거나(그 알림이 다시 시키기를 그만두게 할 수 있음) 뒤에 시킬 탐색이 떠남을 알리는 중이면
-                // (셸이 받으면 그것이 대신함) 이 차례는 건너뛴다.
-                if (_isSending || IsNotifying || !_log.IsLatest(retry))
+                // (셸이 받으면 그것이 대신함) 이 차례는 건너뛴다. 창의 이름 바뀜 처리가 알림을 미루는 중이면 상자는 닫는다. 앞 따라가기의 오류 상자가
+                // 그 처리 안(셸 조회가 돌리는 메시지)에서 뜨면 닫혀야 처리가 끝난다. 그동안은 다른 셸 작업 중이라 다시 시키지 않는다.
+                if (_isSending || IsNotifying && !_isHeld || !_log.IsLatest(retry))
                 {
                     continue;
                 }
