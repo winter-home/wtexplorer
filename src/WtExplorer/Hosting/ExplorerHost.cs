@@ -41,12 +41,15 @@ internal sealed class ExplorerHost : HwndHost
     // 셸이 받은 가장 뒤의 따라가기와 그것을 시킬 때 이미 있던 상자, 그 뒤 닫으려 했는데 아직 닫히지 않은 상자다. 그 따라가기가 띄운 오류 상자만 닫는다(CloseFollowBoxes).
     private NavigationLog<byte[]>.Navigation? _takenFollow;
 
-    // 마지막으로 시킨 따라가기다(다시 시킬 곳을 바꾸면 바꾼 항목). 그것이 아직 가장 뒤일 때 뷰를 해제하면 이력이 지워진 지금 위치의 남은 상위를 적는다(TabTrail.Release).
+    // 마지막으로 시킨 따라가기다(다시 시킬 곳을 바꾸면 바꾼 항목).
     private NavigationLog<byte[]>.Navigation? _follow;
 
-    // 해제를 시작하며 따라가기의 갈 곳을 이력에 넘겼다. 그 뒤 들어온 완료는 적지 않는다. 밀려난 완료는 넘긴 곳보다 앞 탐색의 것이고,
-    // 그 따라가기의 완료는 넘긴 곳이라, 적으면 그사이 뷰 없는 탭으로 따라가 고쳐 적은 이력(넘긴 곳의 이름 바뀜 등)을 덮는다.
-    private bool _isFollowHandedOver;
+    // 해제를 시작하며 이력에 넘긴 곳(Location)과, 그때 가장 뒤였던 그곳으로 가는 따라가기다. 그 뒤 들어온 밀려난 완료와 그 따라가기의 완료는 적지 않는다.
+    // 밀려난 완료는 넘긴 곳보다 앞 탐색의 것이고, 따라가기의 완료를 적으면 그사이 뷰 없는 탭으로 따라가 고쳐 적은 이력(넘긴 곳의 이름 바뀜·지워짐)을 옛 위치로 덮는다.
+    // 해제 중인 뷰는 창의 판정을 받지 않아 그 완료를 옮겨 적지 못한다. 셸이 알리는 위치는 시킨 배열과 바이트가 다를 수 있어 기록의 항목으로 가리고,
+    // 짝은 위치 비교로 찾은 것만 본다(시작 알림 없이 다른 곳의 완료가 오면 그 앞 항목이 짝이 됨).
+    // 다른 탐색(다른 곳을 따라가는 이름 바뀜, 사용자 탐색)이 가장 뒤였거나 셸이 다른 곳으로 바꿔 갔으면(해제 중 포함) 그 완료는 넘긴 곳 뒤에 적는다.
+    private (NavigationLog<byte[]>.Navigation Follow, byte[] Location)? _handedOver;
 
     // 이력의 뒤로·앞으로(다시 열기의 이력 위치 포함)를 시킨 탐색이다. 그 탐색이 가는 중에 다른 탐색이 끝나도 그 이동을 버리지 않는다.
     private NavigationLog<byte[]>.Navigation? _travel;
@@ -1557,7 +1560,9 @@ internal sealed class ExplorerHost : HwndHost
 
     protected override void DestroyWindowCore(HandleRef hwnd)
     {
-        _isFollowHandedOver = _trail.Release(this, _follow is { } follow && _log.Leads(follow));
+        // 넘긴 곳과 따라가기의 갈 곳은 같은 판정의 남은 상위(같은 배열)이거나 같은 이름 바뀜으로 옮긴 것이라 바이트로 견준다(메시지를 돌리지 않음).
+        // 갈 곳은 셸이 바꿔 간 곳을 포함한 기록의 지금 항목으로 본다.
+        _handedOver = _trail.Release(this) is { } handed && _follow is { } follow && _log.Leads(follow) && Pending is { } going && going.AsSpan().SequenceEqual(handed) ? (follow, handed) : null;
 
         _closing.Cancel();
         Watch(null, isNew: false);
@@ -1939,7 +1944,9 @@ internal sealed class ExplorerHost : HwndHost
             // 늦은 완료는 이미 지난 곳이라 아무것도 고치지 않는다. 밀려난 완료는 뷰가 닿은 곳이라 적되 뒤 탐색의 가는 곳은 둔다.
             // 뒤로·앞으로는 그것을 시킨 탐색이 아직 가는 중이면 둔다(판정 뒤 셸 호출 중에 시킨 것 포함).
             var end = owner.End(location, arrival, isCompleted: true, out var ended, out var isRequested);
-            if (end == NavigationEnd.Late || owner._isFollowHandedOver)
+            if (end == NavigationEnd.Late || owner._handedOver is { } handed
+                && (end == NavigationEnd.Superseded
+                    || isRequested && ended is not null && NavigationLog<byte[]>.Represents(ended, handed.Follow) && ended.Location.AsSpan().SequenceEqual(handed.Location)))
             {
                 owner.PruneMoves();
                 return;

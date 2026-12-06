@@ -15,8 +15,9 @@ internal sealed class TabTrail
     // 이력을 쓰는 뷰다. 뷰를 해제하는 동안 메시지가 돌아 같은 탭의 새 뷰가 이어받을 수 있다. 그 뒤 앞 뷰의 알림·조작은 이력에 쓰지 않는다.
     private object? _owner;
 
-    // 뷰가 지워진 지금 위치를 따라가는 동안 해제되면 적을 남은 상위다(Release). 뷰의 위치가 아니라 이력의 지금 위치로 정한다(다시 여는 중이거나 이름이 바뀐 곳이 지워져도 같은 기준).
-    // 이어진 변경은 그곳도 따라 옮기고, 닿거나 주인이 바뀌면 비운다.
+    // 이력의 지금 위치가 지워졌을 때 뷰가 그 남은 상위에 닿기 전에 해제되면 적을 곳이다(Release). 뷰의 위치·따라가기가 아니라 이력의 지금 위치로 정한다.
+    // 창이 탭 경로를 고치는 기준과 같아 해제 뒤 이력과 탭 경로(세션)가 갈리지 않는다. 뷰가 아직 닿지 않았어도(다시 만든 뷰, 처음 여는 뷰) 같고, 뷰가 가는 곳만 지워졌으면 두지 않는다.
+    // 이어진 변경은 그곳도 따라 옮기고, 닿거나 주인이 바뀌면 비운다. 지워진 곳으로 가던 탐색의 늦은 완료는 뷰가 남은 상위로 옮겨 적는다(MovedWhileGoing).
     private byte[]? _handover;
 
     // 이력의 지금 위치가 바뀐 차례다. 미뤄 둔 완료 알림을 낸 뒤에 위치가 바뀌었는지 본다.
@@ -183,36 +184,41 @@ internal sealed class TabTrail
             Icon = null;
             Arrive(remaining, _ => false, Traveler.None, isKnown: false, known: null, out _);
         }
-        else if (!isDetached && _history.CurrentVisit is { } visit)
+        else
         {
-            // 판정이 셸에 물으며 메시지를 돌린 사이 닿았거나 새 뷰가 이어받았으면 적지 않는다(닿음·이어받기가 비움).
-            var place = visit.Location;
-            var previous = _handover;
-            var handover = move.Remaining(move.Unsearched(visit)) ?? (previous is not null ? move.Moved(previous) ?? move.Remaining(previous) ?? previous : null);
-            if (owner == _owner && ReferenceEquals(place, _history.Current) && _handover == previous)
+            // 판정이 셸에 물으며 메시지를 돌린 사이 닿았거나 새 뷰가 이어받았으면 그 뒤의 지금 칸·주인으로 다시 정한다(뷰 없던 탭을 그사이 연 경우 포함).
+            // 창은 고친 이력을 다시 따라가지 않아, 적지 않으면 새 뷰가 남은 상위에 닿기 전에 해제될 때 이력이 지워진 곳에 남는다. 남은 상위는 판정이 한 번만 구한다.
+            while (_owner is { } holder && _history.CurrentVisit is { } visit)
             {
-                _handover = handover;
+                var place = visit.Location;
+                var previous = _handover;
+                var handover = move.Remaining(move.Unsearched(visit)) ?? (previous is not null ? move.Moved(previous) ?? move.Remaining(previous) ?? previous : null);
+                if (holder == _owner && ReferenceEquals(place, _history.Current) && _handover == previous)
+                {
+                    _handover = handover;
+                    break;
+                }
             }
         }
     }
 
-    // 뷰를 해제하기 시작했다. 뷰가 지워진 지금 위치를 따라가는 중이면(followLeads, 그 따라가기가 아직 가장 뒤) 남은 상위에 닿은 것으로 적는다(뷰 없이 따라갈 때와 같음).
+    // 뷰를 해제하기 시작했다. 이력의 지금 위치가 지워졌으면 남은 상위에 닿은 것으로 적고 그곳을 돌려준다(뷰 없이 따라갈 때와 같음).
     // 남기면 이력은 지워진 곳에 남아 다시 열 때 그사이 같은 이름으로 만든 폴더로 간다.
     // 해제 중의 셸 호출이 메시지를 돌리기 전에, 메시지를 돌리지 않고 적는다(견주지 않음). 그 사이 새 뷰가 이어받거나 뷰 없는 탭으로 따라간 기록을 앞 뷰의 옛 갈 곳이 덮지 않게 한다.
     // 저장된 검색 조회와 검색 목록의 정리는 하지 않는다(뒤이은 Detach가 정리). 이미 그곳에 있으면 적지 않는다.
-    public bool Release(object owner, bool followLeads)
+    public byte[]? Release(object owner)
     {
         var remaining = _handover;
         _handover = null;
-        if (!followLeads || owner != _owner || remaining is null || _history.Current is not { } current || current.AsSpan().SequenceEqual(remaining))
+        if (owner != _owner || remaining is null || _history.Current is not { } current || current.AsSpan().SequenceEqual(remaining))
         {
-            return false;
+            return null;
         }
 
         _version++;
         _history.Push(remaining);
         Icon = null;
-        return true;
+        return remaining;
     }
 
     // 뷰가 끝났다. 끝나지 않은 뒤로·앞으로와 가는 중이던 검색은 알림 없이 끝난 것이다.
