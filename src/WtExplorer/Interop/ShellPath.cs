@@ -407,6 +407,21 @@ internal static class ShellPath
 
     private static readonly Dictionary<string, Task<bool>> Checking = new(StringComparer.Ordinal);
 
+    // 폴더의 이름이 바뀌거나 지워졌다. 진행 중인 조회는 바뀌기 전의 디스크를 봤을 수 있어(있던 폴더가 없다고, 없던 폴더의 상위로) 뒤 조회가 함께 쓰지 않게 한다.
+    // 진행 중인 조회는 그대로 끝나 이미 기다리는 쪽이 받는다. 끝난 작업은 자기 항목만 지운다(Shared).
+    public static void ForgetRunning()
+    {
+        lock (Resolving)
+        {
+            Resolving.Clear();
+        }
+
+        lock (Checking)
+        {
+            Checking.Clear();
+        }
+    }
+
     // 같은 조회가 진행 중이면 그 작업을 함께 쓴다. 뷰를 해제했다 다시 만들거나 끌어 지날 때마다 응답 없는 위치의 조회 스레드가 쌓이지 않게 한다.
     // 끝나면 지운다. 끝난 결과는 그사이 바뀌었을 수 있어 다시 쓰지 않는다.
     private static Task<T> Shared<T>(Dictionary<string, Task<T>> running, string key, Func<Task<T>> start)

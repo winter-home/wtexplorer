@@ -162,6 +162,8 @@ public partial class MainWindow : Window
             return IntPtr.Zero;
         }
 
+        // 알림을 받은 뒤 시작하는 조회는 바뀐 디스크를 보지만, 그 전에 시작해 진행 중인 조회를 함께 쓰면 바뀌기 전의 결과를 받는다.
+        ShellPath.ForgetRunning();
         _shellChangeQueue.Enqueue(change);
         FollowQueued();
         return IntPtr.Zero;
@@ -357,6 +359,7 @@ public partial class MainWindow : Window
                 if (moved is not null)
                 {
                     _workspace.UpdateTabLocation(tab, moved, moved == self ? title! : tab.Title);
+                    _hosts.GetValueOrDefault(tab)?.NotePathMoved();
                 }
             }
         }

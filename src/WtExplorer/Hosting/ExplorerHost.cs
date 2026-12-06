@@ -108,8 +108,13 @@ internal sealed class ExplorerHost : HwndHost
     // 해제했다 다시 열기를 거듭하면 끝난 뷰가 조회가 끝날 때까지 쌓인다.
     private readonly CancellationTokenSource _closing = new();
 
-    // 첫 탐색(Open)이 마지막으로 푼 탭의 경로다.
+    // 첫 탐색(Open)이 마지막으로 푼 탭의 경로다. 푸는 동안 창이 이 탭의 경로를 고치면 비운다(NotePathMoved).
+    // 이름이 돌아오면(A → B → A) 경로 글자는 같아도 푼 결과는 폴더가 없던 때의 상위일 수 있다.
     private string? _openedPath;
+
+    // 창이 이름 바뀜을 처리하는 동안 풀어 시키지 않은 결과와 그 열기의 시도 횟수다. 처리가 끝나 열 때 그 사이 이 탭의 경로가 고쳐지지 않았으면
+    // 다시 풀지 않고 쓴다(느린 경로를 푸는 동안 무관한 폴더 알림이 올 때마다 다시 풀면 첫 열기가 계속 밀림).
+    private (string Path, ShellPath.Resolution Resolution, int Attempt)? _heldResolution;
 
     // 첫 탐색(Open)으로 시켰고 셸의 알림을 기다린다. 다른 탐색을 시키거나 밀려나면 지운다. 셸이 이 탐색의 실패를 알리면 그 까닭을 탭의 것으로 적는다.
     private NavigationLog<byte[]>.Navigation? _opening;
@@ -551,6 +556,13 @@ internal sealed class ExplorerHost : HwndHost
     // 창이 이름 바뀜 줄을 비운 뒤(뷰의 알림 처리가 끝날 때 포함) 모든 뷰에서 부른다. 줄이 남아 건너뛴 뷰는 그 줄을 처리한 뒤 다시 본다.
     public void FollowLeftovers()
     {
+        // 처리 중 미룬 첫 탐색을 연다. 열지 못하면(그사이 다른 곳으로 감) 풀어 둔 결과는 버린다. 나중 열기가 쓰면 그 사이 바뀐 디스크를 보지 못한다.
+        if (!HasQueuedChanges())
+        {
+            ReopenIfBlank();
+            _heldResolution = null;
+        }
+
         BrowseMoved();
         FollowLeftBehind();
         Reannounce();
@@ -1311,9 +1323,11 @@ internal sealed class ExplorerHost : HwndHost
     }
 
     // 첫 탐색을 다시 한다(다시 만든 뷰면 이력의 지금 위치부터). 열지 못했던 탭의 드라이브·네트워크가 돌아왔을 때 쓴다.
+    // 들고 있던 결과는 쓰지 않는다. 그 결과는 다시 시도하기 전의 실패일 수 있다.
     public void Retry()
     {
         _isResumeTried = false;
+        _heldResolution = null;
         Open();
     }
 
@@ -1410,18 +1424,28 @@ internal sealed class ExplorerHost : HwndHost
 
         var path = _initialPath();
         _openedPath = path;
-        _isResolving = true;
         ShellPath.Resolution resolution;
-        try
+        if (_heldResolution is { } held && held.Path == path)
         {
-            resolution = await ShellPath.ResolveAsync(path).WaitAsync(_closing.Token);
+            resolution = held.Resolution;
+            attempt = held.Attempt;
         }
-        catch (OperationCanceledException)
+        else
         {
-            return;
+            _isResolving = true;
+            try
+            {
+                resolution = await ShellPath.ResolveAsync(path).WaitAsync(_closing.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            _isResolving = false;
         }
 
-        _isResolving = false;
+        _heldResolution = null;
 
         // 푸는 동안 탭이 닫혔거나 다른 곳으로 갔으면(탐색 창·주소 입력) 버린다. 탭의 경로가 바뀌었으면(그 폴더의 이름이 바뀜) 새 경로로 다시 푼다.
         // 가는 중인 곳이 앞서 시킨 첫 탐색(옛 경로를 다시 시도함)이면 버리지 않는다. 새 경로가 그것을 대신한다.
@@ -1437,11 +1461,20 @@ internal sealed class ExplorerHost : HwndHost
             return;
         }
 
+        // 창이 이름 바뀜을 처리하는 중이면 시키지 않는다. 푼 경로는 처리가 고치기 전의 탭 경로일 수 있고, 이름이 이미 바뀐 폴더는 없어 남은 상위로 풀린다.
+        // 상위로 가는 탐색은 그 이름 바뀜에 걸리지 않아 상위에 닿고 그 경로를 탭에 적는다. 받은 요청은 남아 처리가 끝나면 고친 탭 경로로 연다(FollowLeftovers).
+        if (HasQueuedChanges() && _initialPath() == _openedPath)
+        {
+            _heldResolution = (path, resolution, attempt);
+            GiveBack();
+            return;
+        }
+
         _isOpenDeferred = false;
 
         // 열지 못한 까닭은 이 탐색의 것만 적는다. 결과 코드가 셸의 실패 알림보다 까닭을 더 잘 말해 준다(권한 없음 등).
         // 다른 탐색(탐색 창·주소 입력)의 실패는 그것을 시킨 곳이 알린다.
-        if (_initialPath() != path)
+        if (_initialPath() != _openedPath)
         {
             Open();
         }
@@ -1472,6 +1505,16 @@ internal sealed class ExplorerHost : HwndHost
             {
                 SetProblem(error);
             }
+        }
+    }
+
+    // 창이 이름 바뀜·지워짐으로 이 탭의 경로를 고쳤다(MainWindow.FollowPaths). 푸는 중이거나 풀어 둔 결과는 고치기 전 경로의 것이라 다시 푼다.
+    public void NotePathMoved()
+    {
+        _heldResolution = null;
+        if (_isResolving)
+        {
+            _openedPath = null;
         }
     }
 
