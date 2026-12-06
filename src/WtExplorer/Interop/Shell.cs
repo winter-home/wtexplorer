@@ -334,6 +334,12 @@ internal static partial class Native
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     public static extern int SHParseDisplayName(string name, IntPtr bindCtx, out IntPtr pidl, uint sfgaoIn, out uint sfgaoOut);
 
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "SHParseDisplayName")]
+    public static extern int SHParseDisplayName(string name, System.Runtime.InteropServices.ComTypes.IBindCtx bindCtx, out IntPtr pidl, uint sfgaoIn, out uint sfgaoOut);
+
+    [DllImport("ole32.dll")]
+    public static extern int CreateBindCtx(uint reserved, out System.Runtime.InteropServices.ComTypes.IBindCtx bindCtx);
+
     [DllImport("shell32.dll")]
     private static extern int SHGetNameFromIDList(byte[] pidl, uint sigdn, out IntPtr name);
 

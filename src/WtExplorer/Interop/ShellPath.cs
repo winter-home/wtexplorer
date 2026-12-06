@@ -325,7 +325,32 @@ internal static class ShellPath
     {
         isFolder = false;
         error = Native.SHParseDisplayName(name, IntPtr.Zero, out var pidl, Native.SFGAO_FOLDER, out var attributes);
-        if (error != 0)
+        return error == 0 ? Take(pidl, attributes, out isFolder) : null;
+    }
+
+    // 디스크에 없는 폴더 경로의 위치다. 파일 시스템 바인드 데이터를 넘기면 셸은 디스크에 묻지 않고 경로 단계마다 폴더 항목을 만든다.
+    private static byte[]? ParseAbsentFolder(string path)
+    {
+        if (Native.CreateBindCtx(0, out var bindCtx) != 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            bindCtx.RegisterObjectParam("File System Bind Data", new FolderBindData());
+            return Native.SHParseDisplayName(path, bindCtx, out var pidl, 0, out var attributes) == 0 ? Take(pidl, attributes, out _) : null;
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(bindCtx);
+        }
+    }
+
+    private static byte[]? Take(IntPtr pidl, uint attributes, out bool isFolder)
+    {
+        isFolder = false;
+        if (pidl == IntPtr.Zero)
         {
             return null;
         }
@@ -581,7 +606,6 @@ internal static class ShellPath
     // 파싱 경로가 path인 idList를, 이름이 바뀐 폴더(fromPath → to) 아래에서 to 아래로 옮긴 위치다. idList의 끝 항목(fromPath 다음 경로 단계마다 하나)을 to에 붙인다.
     // 디스크에 묻지 않아야 이어진 이름 바꿈(처리할 때 to가 이미 없음)에서도 다음 알림을 옮긴 위치로 판정한다.
     // 검색 폴더가 낸 항목은 실제 폴더 아래에 붙지 않아, 그 항목의 상위 이름이 바뀌면 탭 경로를 옮긴 글자(TabPath.Rebase)를 셸에 풀어 얻는다.
-    // 그때 이름이 이어서 바뀌었으면 풀지 못해 따라가지 않는다.
     public static byte[]? Moved(byte[] idList, string path, string fromPath, byte[] to, string toPath)
     {
         if (TabPath.Rebase(path, fromPath, toPath, toPath) is not { } moved)
@@ -590,19 +614,33 @@ internal static class ShellPath
         }
 
         var depth = path[fromPath.TrimEnd('\\').Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries).Length;
+        if (Tail(idList, depth) is { } tail && Join(to, tail) is var joined
+            && moved.Equals(FileSystemPathOf(joined), StringComparison.OrdinalIgnoreCase))
+        {
+            return joined;
+        }
+
+        if (Parse(moved, out var isFolder, out var error) is { } parsed)
+        {
+            return isFolder ? parsed : null;
+        }
+
+        // 이어진 이름 바꿈으로 가운데 이름이 이미 없으면 끝 항목을 디스크에 묻지 않고 만들어 to에 붙인다. 다음 알림이 이 위치를 옮긴다.
+        // 경로를 통째로 풀지 않고 to를 남겨야, 알려진 폴더(문서 등) 아래에서 다음 알림이 같은 이름 공간으로 준 옮긴 폴더와 비교된다.
+        // 없는 것이 아닌 실패(끊긴 네트워크 등)는 그곳으로 가면 멈출 수 있어 따라가지 않는다.
+        return FolderLookup.IsMissing(error) && ParseAbsentFolder(moved) is { } absent && Tail(absent, depth) is { } absentTail ? Join(to, absentTail) : null;
+    }
+
+    // 끝 count개 항목이다. 모자라면 null이다.
+    private static byte[]? Tail(byte[] idList, int count)
+    {
         var starts = new List<int>();
         for (var at = 0; BitConverter.ToUInt16(idList, at) is var size and > 0; at += size)
         {
             starts.Add(at);
         }
 
-        if (starts.Count >= depth && Join(to, depth == 0 ? Root : idList[starts[^depth]..]) is var joined
-            && moved.Equals(FileSystemPathOf(joined), StringComparison.OrdinalIgnoreCase))
-        {
-            return joined;
-        }
-
-        return Parse(moved, out var isFolder) is { } parsed && isFolder ? parsed : null;
+        return starts.Count < count ? null : count == 0 ? Root : idList[starts[^count]..];
     }
 
     // 바로 위의 위치다. 뿌리이면 null이다.
@@ -667,4 +705,47 @@ internal static class ShellPath
             && new Guid(idList.AsSpan(end - 32, 16)) == DelegateItem && new Guid(idList.AsSpan(end - 16, 16)) == QuickAccess
             && FileSystemPathOf(idList) is not null;
     }
+}
+
+// 디스크에 없는 경로를 풀 때 셸에 넘기는 찾기 정보다(STR_FILE_SYS_BIND_DATA). 모든 경로 단계를 폴더로 알린다.
+internal sealed class FolderBindData : IFileSystemBindData
+{
+    private const uint FILE_ATTRIBUTE_DIRECTORY = 0x10;
+
+    public int SetFindData(ref Win32FindData data) => 0;
+
+    public int GetFindData(out Win32FindData data)
+    {
+        data = new Win32FindData { FileAttributes = FILE_ATTRIBUTE_DIRECTORY, FileName = "", AlternateFileName = "" };
+        return 0;
+    }
+}
+
+[ComImport, Guid("01E18D10-4D8B-11d2-855D-006008059367"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IFileSystemBindData
+{
+    [PreserveSig]
+    int SetFindData(ref Win32FindData data);
+
+    [PreserveSig]
+    int GetFindData(out Win32FindData data);
+}
+
+[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+internal struct Win32FindData
+{
+    public uint FileAttributes;
+    public System.Runtime.InteropServices.ComTypes.FILETIME CreationTime;
+    public System.Runtime.InteropServices.ComTypes.FILETIME LastAccessTime;
+    public System.Runtime.InteropServices.ComTypes.FILETIME LastWriteTime;
+    public uint FileSizeHigh;
+    public uint FileSizeLow;
+    public uint Reserved0;
+    public uint Reserved1;
+
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+    public string FileName;
+
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)]
+    public string AlternateFileName;
 }
