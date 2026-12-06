@@ -15,9 +15,9 @@ internal sealed class TabTrail
     // 이력을 쓰는 뷰다. 뷰를 해제하는 동안 메시지가 돌아 같은 탭의 새 뷰가 이어받을 수 있다. 그 뒤 앞 뷰의 알림·조작은 이력에 쓰지 않는다.
     private object? _owner;
 
-    // 이력의 지금 위치가 지워졌을 때 뷰가 그 남은 상위에 닿기 전에 해제되면 적을 곳이다(Release). 뷰의 위치·따라가기가 아니라 이력의 지금 위치로 정한다.
+    // 이력의 지금 위치가 지워졌을 때 뷰가 그 남은 상위에 닿기 전에 해제되거나 따라가기가 닿지 못하고 끝나면 적을 곳이다(HandOver). 뷰의 위치·따라가기가 아니라 이력의 지금 위치로 정한다.
     // 창이 탭 경로를 고치는 기준과 같아 해제 뒤 이력과 탭 경로(세션)가 갈리지 않는다. 뷰가 아직 닿지 않았어도(다시 만든 뷰, 처음 여는 뷰) 같고, 뷰가 가는 곳만 지워졌으면 두지 않는다.
-    // 이어진 변경은 그곳도 따라 옮기고, 닿거나 주인이 바뀌면 비운다. 지워진 곳으로 가던 탐색의 늦은 완료는 뷰가 남은 상위로 옮겨 적는다(MovedWhileGoing).
+    // 이어진 변경은 그곳도 따라 옮기고, 닿거나 주인이 바뀌면 비운다. 지워진 곳으로 가던 탐색의 밀려난 완료는 뷰가 남은 상위로 옮겨 적는다(MovedWhileGoing).
     private byte[]? _handover;
 
     // 이력의 지금 위치가 바뀐 차례다. 미뤄 둔 완료 알림을 낸 뒤에 위치가 바뀌었는지 본다.
@@ -208,14 +208,23 @@ internal sealed class TabTrail
     // 저장된 검색 조회와 검색 목록의 정리는 하지 않는다(뒤이은 Detach가 정리). 이미 그곳에 있으면 적지 않는다.
     public byte[]? Release(object owner)
     {
-        var remaining = _handover;
+        var remaining = HandOver(owner, out _);
         _handover = null;
-        if (owner != _owner || remaining is null || _history.Current is not { } current || current.AsSpan().SequenceEqual(remaining))
+        return remaining;
+    }
+
+    // 넘길 곳이 남았으면(해제 때, 따라가기가 닿지 못하고 끝났을 때) 그곳에 닿은 것으로 메시지를 돌리지 않고 적고 돌려준다.
+    // 검색 목록의 정리는 부르는 쪽이 맡는다. version은 적은 차례다.
+    public byte[]? HandOver(object owner, out int version)
+    {
+        version = _version;
+        if (owner != _owner || _handover is not { } remaining || _history.Current is not { } current || current.AsSpan().SequenceEqual(remaining))
         {
             return null;
         }
 
-        _version++;
+        _handover = null;
+        version = ++_version;
         _history.Push(remaining);
         Icon = null;
         return remaining;

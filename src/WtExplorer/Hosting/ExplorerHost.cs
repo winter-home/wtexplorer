@@ -581,7 +581,19 @@ internal sealed class ExplorerHost : HwndHost
             return;
         }
 
-        // 뷰는 고쳐 적은 폴더를 옛 PIDL로 보인다. 닿은 곳도 알린 위치로 적어 트리·위로 가기·검색이 그곳을 기준으로 한다(이력과 뷰의 판정이 갈렸을 때 포함).
+        // 이력의 지금 위치가 지워졌는데 따라가는 탐색이 닿지 못하고 끝났으면 남은 상위(해제 때 넘길 곳)에 닿은 것으로 적고 알린다. 그대로 알리면 탭 경로가 지워진 곳이 된다.
+        // 뷰가 가는 곳만 지워졌으면 이력은 넘길 곳을 두지 않아 지금 위치(뷰가 보이는 앞 폴더)를 그대로 둔다.
+        // 적으며 잘린 앞으로 가기 칸에만 있던 검색은 뺀다. 남기면 다음 검색이 닿기 전에 그 이름을 차지한다.
+        if (_trail.HandOver(this, out var handed) is { } remaining)
+        {
+            _location = remaining;
+            _search = null;
+            AsNotice(() => _trail.PruneSearches(this, MayArrive));
+            Announce(remaining, null, handed, completes: false);
+            return;
+        }
+
+        // 뷰는 고쳐 적은 폴더를 옛 PIDL로 보인다(지워진 폴더도 같음). 닿은 곳도 알린 위치로 적어 트리·위로 가기·검색이 그곳을 기준으로 한다(이력과 뷰의 판정이 갈렸을 때 포함).
         if (_trail.TakeRewritten(this, out var version) is { } location)
         {
             _location = location;
