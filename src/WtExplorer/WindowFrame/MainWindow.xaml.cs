@@ -159,7 +159,7 @@ public partial class MainWindow : Window
         return IntPtr.Zero;
     }
 
-    private void Follow(byte[] from, byte[]? to) => HoldTrim(() => FollowCore(from, to));
+    private void Follow(byte[] from, byte[]? to) => HoldTrim(() => ShellWork.Run(() => FollowCore(from, to)));
 
     private void FollowCore(byte[] from, byte[]? to)
     {

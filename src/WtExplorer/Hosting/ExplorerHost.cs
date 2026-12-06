@@ -609,6 +609,7 @@ internal sealed class ExplorerHost : HwndHost
         var wasSending = _isSending;
         var defersNotices = false;
         _isSending = true;
+        ShellWork.Enter();
         try
         {
             // 뷰가 아직 없으면 셸이 그 탐색의 알림을 호출 안에서 보낸다. 그런 호출 안에서 겹쳐 시킨 탐색(첫 탐색이 끝난 뒤 그 알림 처리 중에 시킴)도
@@ -672,9 +673,16 @@ internal sealed class ExplorerHost : HwndHost
         {
             _isSending = wasSending;
             target.Free();
-            if (defersNotices)
+            try
             {
-                HandleDeferred();
+                if (defersNotices)
+                {
+                    HandleDeferred();
+                }
+            }
+            finally
+            {
+                ShellWork.Exit();
             }
         }
     }
@@ -764,13 +772,21 @@ internal sealed class ExplorerHost : HwndHost
         }
 
         IsNotifying = true;
+        ShellWork.Enter();
         try
         {
             action();
         }
         finally
         {
-            HandleDeferred();
+            try
+            {
+                HandleDeferred();
+            }
+            finally
+            {
+                ShellWork.Exit();
+            }
         }
     }
 
@@ -895,6 +911,13 @@ internal sealed class ExplorerHost : HwndHost
                 // 상자를 닫았으면 다음 차례에 다시 시킨다.
                 if (CloseFollowBoxes())
                 {
+                    continue;
+                }
+
+                // 다른 뷰·창의 셸 호출·알림 처리·따라가기 판정 안이면 옛 곳을 시키지 않는다(셸이 상자를 또 띄움). 기다린 동안은 그만 시킬 때에 세지 않는다.
+                if (ShellWork.IsBusy)
+                {
+                    _retryUntil = Environment.TickCount64 + RetryLimit;
                     continue;
                 }
 

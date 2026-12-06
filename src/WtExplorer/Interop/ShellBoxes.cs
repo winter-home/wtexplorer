@@ -36,7 +36,7 @@ internal static partial class Native
 // 문구는 언어·셸 버전마다 달라 보지 않고 창의 모양으로만 가린다.
 internal static class ShellBoxes
 {
-    private const int IDCANCEL = 2;
+    private const int IDOK = 1;
     private const int BS_TYPEMASK = 0xF;
     private const int BS_DEFPUSHBUTTON = 1;
     private const string CommandButton = "CommandButton_";
@@ -63,7 +63,8 @@ internal static class ShellBoxes
 
     // 보이는 상자에 보이는 단추가 하나뿐이고(Button 클래스의 체크 상자·분할 단추 등은 고를 것이라 누름 단추만) 진행 표시가 없다(진행 중인 창은 셸의 작업 창이라 닫으면 작업이 멈춤).
     // 창 클래스·ID·스타일만 보아 상자의 스레드를 기다리지 않는다.
-    // 일반 대화 상자는 그 단추가 취소 단추가 아니어야 한다(ID를 읽지 못하면 아님). 작업 대화 상자는 단추 창 ID가 단추 종류를 나타내지 않아 needsAutomation이 참이다.
+    // 그 단추는 확인 단추여야 한다. 같은 창의 다른 셸 작업이 띄운 다시 시도 단추 하나짜리 상자(Esc로 취소할 수 있음)는 누르면 그 작업을 다시 한다.
+    // 일반 대화 상자는 단추 창 ID로 본다(읽지 못하면 아님). 작업 대화 상자는 단추 창 ID가 단추 종류를 나타내지 않아 needsAutomation이 참이다.
     // button은 그 단추 창이다. 작업 대화 상자는 페이지를 바꾸면 단추를 새로 만들어, 가린 뒤 단추 창이 같은지로 바뀌지 않았음을 본다.
     public static bool HasCloseButton(IntPtr box, out IntPtr button, out bool needsAutomation)
     {
@@ -88,10 +89,10 @@ internal static class ShellBoxes
         needsAutomation = isTaskDialog;
         button = buttons.Count == 1 ? buttons[0] : IntPtr.Zero;
         return Native.IsWindowVisible(box) && !hasProgress && buttons.Count == 1 && (Native.GetWindowLong(button, Native.GWL_STYLE) & BS_TYPEMASK) <= BS_DEFPUSHBUTTON
-            && (isTaskDialog || Native.GetDlgCtrlID(buttons[0]) is var id && id != 0 && id != IDCANCEL);
+            && (isTaskDialog || Native.GetDlgCtrlID(buttons[0]) == IDOK);
     }
 
-    // 닫아도 고를 것을 잃지 않는 상자면 그 단추 창이고 아니면 0이다(취소 단추뿐인 창은 셸의 작업 창). UI 자동화의 응답은 상자의 스레드가 하므로 UI 스레드에서 부르지 않는다.
+    // 확인 단추 하나뿐인 상자면 그 단추 창이고 아니면 0이다. UI 자동화의 응답은 상자의 스레드가 하므로 UI 스레드에서 부르지 않는다.
     public static IntPtr ClosableButton(IntPtr box) =>
         HasCloseButton(box, out var button, out var needsAutomation) && (!needsAutomation || HasCommandButton(box)) ? button : IntPtr.Zero;
 
@@ -103,7 +104,7 @@ internal static class ShellBoxes
             var pushButtons = AutomationElement.FromHandle(box)?.FindAll(TreeScope.Descendants,
                 new PropertyCondition(AutomationElement.ClassNameProperty, "CCPushButton"));
             return pushButtons is { Count: 1 } && pushButtons[0].Current.AutomationId is { } id && id.StartsWith(CommandButton, StringComparison.Ordinal)
-                && int.TryParse(id.AsSpan(CommandButton.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var button) && button != IDCANCEL;
+                && int.TryParse(id.AsSpan(CommandButton.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var button) && button == IDOK;
         }
         catch (Exception)
         {
