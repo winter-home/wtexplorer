@@ -4,8 +4,7 @@ using System.Windows.Input;
 
 namespace WtExplorer.WindowFrame;
 
-// 틀에 늘 놓인 입력 칸(주소, 검색어) 하나의 입력 상태다.
-// 그룹 이름 칸은 고칠 때만 보여 상태를 창이 따로 든다. 칸이 따르는 규칙(IsOwnMenu, ForgetUndo)은 여기 것을 쓴다.
+// 그룹 이름 칸은 고칠 때만 보여 상태를 창이 따로 들고, 칸이 따르는 규칙(IsOwnMenu, ForgetUndo)만 함께 쓴다.
 internal sealed class FrameInput
 {
     private readonly Window _window;
@@ -42,10 +41,10 @@ internal sealed class FrameInput
 
     public bool IsEditing { get; private set; }
 
-    // 입력을 시작하거나 글자가 바뀔 때마다 바뀐다. 찾기를 기다리던 제출이 지금 칸의 입력과 같은지 가린다. 끝난 뒤 다시 시작했거나 Enter 없이 고쳤으면 IsEditing만으로는 알 수 없다.
+    // 찾기를 기다리던 제출이 지금 칸의 입력과 같은지 가린다. 끝난 뒤 다시 시작했거나 Enter 없이 고쳤으면 IsEditing만으로는 알 수 없다.
     public int Edit { get; private set; }
 
-    // 칸 자신의 편집 메뉴(붙여넣기 등)가 포커스를 가져간 것인지다. 그것은 입력을 끝낸 것이 아니다.
+    // 칸 자신의 편집 메뉴(붙여넣기 등)가 포커스를 가져간 것은 입력을 끝낸 것이 아니다.
     public static bool IsOwnMenu(object box, KeyboardFocusChangedEventArgs e) => e.NewFocus is ContextMenu menu && menu.PlacementTarget == box;
 
     // 칸은 입력할 때마다 다시 쓰인다. 실행 취소 기록을 비우지 않으면 Ctrl+Z가 앞서 칸에 있던 글자(앞선 입력, 다른 탭의 검색어)를 되살린다.
@@ -75,7 +74,7 @@ internal sealed class FrameInput
         }
     }
 
-    // 입력하다 다른 앱에 다녀온 것이면 입력으로 돌아간다. 입력 중인 칸이 있으면 창은 포커스를 뷰로 옮기지 않는다.
+    // 입력 중인 칸이 있으면 창은 포커스를 뷰로 옮기지 않는다.
     public bool Resume()
     {
         if (IsEditing)

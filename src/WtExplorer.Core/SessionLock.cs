@@ -14,7 +14,6 @@ public sealed class SessionLock : IDisposable
 
     // 다른 프로세스가 쥐고 있으면 null이다. 접근이 거부되면 UnauthorizedAccessException을 던진다.
     // 앞의 프로세스가 놓아 지워지는 중인 파일도 잠시 거부되므로, 부르는 쪽은 거부가 이어질 때만 권한이 없는 것으로 본다.
-    // 폴더를 만들 수 없는 등 다른 까닭이면 그 예외를 그대로 던진다.
     public static SessionLock? Acquire(string directory)
     {
         Directory.CreateDirectory(directory);
@@ -35,7 +34,6 @@ public sealed class SessionLock : IDisposable
         }
         catch (FileNotFoundException)
         {
-            // 쥐고 있던 프로세스가 그 사이 놓았다. 다시 시도하면 맡는다.
             return null;
         }
         catch (IOException e) when (e.HResult == ERROR_SHARING_VIOLATION)

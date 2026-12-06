@@ -8,10 +8,10 @@ namespace WtExplorer.WindowFrame;
 
 public partial class MainWindow
 {
-    // 입력을 시작할 때 칸에 보인 글자다. 그대로인지는 이것과 견준다. 입력하는 동안 앞서 시킨 탐색이 끝나 탭의 위치가 바뀔 수 있다.
+    // 입력하는 동안 앞서 시킨 탐색이 끝나 탭의 위치가 바뀔 수 있어 글자가 그대로인지는 이것과 견준다.
     private string _pathShown = "";
 
-    // 그때 검색 결과를 보고 있었으면 그 글자가 가리키는 검색한 폴더다. 칸의 글자는 뷰가 보이는 곳이 아니라 이곳이다.
+    // 검색 결과를 보고 있었으면 칸의 글자는 뷰가 보이는 곳이 아니라 검색한 폴더를 가리킨다.
     private ShellLocation? _pathShownFolder;
 
     private void ShowAddress()
@@ -20,7 +20,7 @@ public partial class MainWindow
         _menuTurn++;
         var host = ActiveHost;
 
-        // 탐색을 마치지 못한 탭은 지나온 단계를 알 수 없다. 탭의 경로를 글자로만 보인다.
+        // 탐색을 마치지 못한 탭은 지나온 단계를 알 수 없다.
         // 접힌 단계를 여는 항목은 매번 새로 만든다. 같은 객체를 다시 넣으면 UI 자동화가 앞선 목록에서 만든 항목 정보를 그대로 써서 버튼을 내놓지 않는다.
         CrumbList.ItemsSource = host is { Steps.Count: > 0 } ? (object[])[new CrumbOverflow(), .. host.Steps] : null;
         PlainPath.Text = CrumbList.ItemsSource is null ? _workspace.ActiveGroup.ActiveTab.Path : "";
@@ -43,11 +43,10 @@ public partial class MainWindow
         OpenLocationMenu(sender, [.. HiddenCrumbs.Reverse()]);
     }
 
-    // 단계의 메뉴를 열려고 누르거나, 단계를 다시 그리거나, 키나 마우스 단추를 누르거나, 창이 비활성이 될 때마다 바뀐다. 하위 폴더를 기다리는 사이 바뀌면 앞의 화살표는 메뉴를 열지 않는다.
+    // 하위 폴더를 기다리는 사이 바뀌면 앞의 화살표는 메뉴를 열지 않는다.
     private int _menuTurn;
 
-    // 접힌 단계를 여는 항목 뒤의 화살표는 접힌 마지막 단계의 것이다.
-    // 접힌 단계가 없으면 이 화살표는 가려져 있지만 UI 자동화로는 눌린다. 그때 첫 단계의 앞은 뿌리다.
+    // 접힌 단계가 없으면 「…」 뒤의 화살표는 가려져 있지만 UI 자동화로는 눌린다.
     private byte[] ArrowParent(FrameworkElement button) => button.DataContext switch
     {
         ShellLocation crumb => crumb.IdList,
@@ -55,8 +54,7 @@ public partial class MainWindow
         _ => ShellPath.Root,
     };
 
-    // 하위 폴더는 셸 스레드에서 읽는다. 대개 곧 끝나므로 잠깐 기다렸다가 메뉴를 열어, 「불러오는 중」이 잠깐 보였다 바뀌지 않게 한다.
-    // 그보다 오래 걸리면(검색 결과, 응답이 느린 위치) 메뉴를 먼저 열고 읽은 뒤 채운다. 메뉴를 닫으면 기다리기를 그만둔다.
+    // 하위 폴더는 대개 곧 읽히므로 잠깐 기다렸다가 메뉴를 열어 「불러오는 중」이 잠깐 보였다 바뀌지 않게 한다.
     private async void OnCrumbArrowClick(object sender, RoutedEventArgs e)
     {
         var button = (FrameworkElement)sender;
@@ -118,7 +116,6 @@ public partial class MainWindow
         }
     }
 
-    // locations가 null이면 아직 읽는 중이다.
     private ContextMenu OpenLocationMenu(object button, IReadOnlyList<ShellLocation>? locations)
     {
         var menu = (ContextMenu)FindResource("LocationMenu");
@@ -172,9 +169,8 @@ public partial class MainWindow
         var text = PathBox.Text;
         var failure = $"이 위치를 열 수 없습니다.\n\n{text.Trim()}";
 
-        // 고치지 않은 글자는 입력을 시작할 때의 탭의 위치다. 표시 이름을 이은 글자는 다시 찾지 못할 수 있어(뿌리의 목록에 없는 위치) 찾지 않는다.
-        // 그때 검색 결과를 보고 있었으면 뷰가 보이는 곳과 달라 그 폴더로 간다. 지금의 검색 상태로 정하지 않는다. 입력하는 동안 달라졌을 수 있다.
-        // 빈 글자도 이동하지 않는다. 셸은 빈 글자를 내 PC로 푼다. 파일 경로는 열 수 없는 위치로 알린다.
+        // 표시 이름을 이은 글자는 다시 찾지 못할 수 있어(뿌리의 목록에 없는 위치) 고치지 않았으면 찾지 않는다.
+        // 검색 결과를 보고 있었으면 시작할 때 정한 폴더로 간다. 지금의 검색 상태는 입력하는 동안 달라졌을 수 있다. 셸은 빈 글자를 내 PC로 풀어 빈 글자도 이동하지 않는다.
         var shownFolder = text == _pathShown ? _pathShownFolder : null;
         var stays = e.Key == Key.Escape || string.IsNullOrWhiteSpace(text) || (text == _pathShown && shownFolder is null);
         if (stays || shownFolder is not null)

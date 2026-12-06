@@ -6,7 +6,6 @@ public partial class MainWindow
 {
     private string ShownQuery => ActiveHost?.SearchQuery ?? "";
 
-    // 검색 칸은 보이는 뷰의 검색어를 보인다. 검색 결과가 아니면 비운다.
     private void ShowSearch()
     {
         SearchBox.Text = ShownQuery;

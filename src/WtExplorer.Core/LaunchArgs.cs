@@ -1,6 +1,5 @@
 namespace WtExplorer.Core;
 
-// 실행 인자를 푼 것이다. Dark가 null이면 시스템의 모드를 따른다.
 // SessionDirectory가 null이면 세션 폴더 인자를 줬는데 값을 알 수 없는 것이다. 그 실행은 저장하지 않는다.
 // 기본 폴더로 넘어가면 실제 세션을 건드리지 않으려고 준 인자가 실제 세션을 열게 된다.
 public sealed record LaunchArgs(bool? Dark, string? SessionDirectory, IReadOnlyList<string> Paths)

@@ -51,7 +51,6 @@ public static class SessionFormat
             new FileV4(CurrentVersion, new WorkspaceRecord<TabV3>([.. groups], workspace.ActiveGroupIndex), window, Usable(session.TreeWidth)), Options);
     }
 
-    // 읽지 못하는 내용이면 null을 돌려준다.
     // 돌려주는 작업 공간 상태는 아직 보정되지 않은 값이므로 모델에 들일 때는 반드시 Workspace 생성자를 거친다.
     public static SessionState? Parse(ReadOnlySpan<byte> content)
     {

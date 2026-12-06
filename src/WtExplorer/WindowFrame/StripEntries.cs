@@ -6,9 +6,8 @@ using WtExplorer.Interop;
 
 namespace WtExplorer.WindowFrame;
 
-// 줄의 항목이 바인딩하는 표시용 객체다. 모델은 변경 알림을 내지 않는다. 항목을 모델에 바로 바인딩하면 값이 바뀌어도 화면이 그대로이고,
-// WPF가 값 변경 감시를 걸어 닫힌 탭·그룹을 붙잡는다. 그래서 창이 모델 변경 알림마다 여기에 값을 옮겨 적는다.
-// 달라진 속성만 알리므로 항목을 다시 만들지 않고 고칠 수 있고, 포인터 강조 같은 항목의 화면 상태가 유지된다.
+// 모델은 변경 알림을 내지 않는다. 항목을 모델에 바로 바인딩하면 값이 바뀌어도 화면이 그대로이고, WPF가 값 변경 감시를 걸어 닫힌 탭·그룹을 붙잡는다.
+// 달라진 속성만 알려야 항목을 다시 만들지 않아 포인터 강조 같은 항목의 화면 상태가 유지된다.
 internal abstract class StripEntry : INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -35,7 +34,7 @@ internal sealed class GroupEntry(TabGroup group) : StripEntry
 
     public bool IsRenaming { get; set => Set(ref field, value); }
 
-    // 고치는 중인 이름이다. 편집을 끝낼 때만 모델에 적용한다.
+    // 편집을 끝낼 때만 모델에 적용하므로 Name과 따로 둔다.
     public string EditName { get; set => Set(ref field, value); } = "";
 
     public bool IsDropTarget { get; set => Set(ref field, value); }

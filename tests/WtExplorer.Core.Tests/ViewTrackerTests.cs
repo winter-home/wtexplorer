@@ -10,7 +10,6 @@ public class ViewTrackerTests
     [Fact]
     public void 넣은_직후와_달라진_것만_탭의_값이_된다()
     {
-        // 뷰가 탭의 정렬을 받지 않고 제 정렬을 쓴다.
         var tracker = new ViewTracker(ViewKind.Tiles, BySize);
         tracker.Start(ViewKind.Tiles, ByName);
         Assert.False(tracker.Observe(ViewKind.Tiles, ByName));
@@ -20,7 +19,6 @@ public class ViewTrackerTests
         Assert.True(tracker.Observe(ViewKind.List, ByName with { IsDescending = true }));
         Assert.Equal((ViewKind.List, ByName with { IsDescending = true }), (tracker.View, tracker.Sort));
 
-        // 보던 뷰에 다시 이으면 뷰가 가진 것에서 다시 시작한다.
         tracker.Start(ViewKind.Content, BySize);
         Assert.False(tracker.Observe(ViewKind.Content, BySize));
         Assert.Equal(ViewKind.List, tracker.View);

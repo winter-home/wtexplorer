@@ -5,10 +5,9 @@ using WtExplorer.Interop;
 
 namespace WtExplorer.Hosting;
 
-// 셸 메뉴의 항목 하나다. Text의 「&」는 셸의 표기 그대로다.
+// Text의 「&」는 셸의 표기 그대로다.
 internal sealed record ShellMenuItem(uint Id, string Text, ImageSource? Icon, bool IsEnabled, bool IsChecked);
 
-// 뷰가 내주는 선택이나 바탕(빈 곳)의 셸 메뉴다. 화면에 띄우지 않고 항목을 읽거나 실행하는 데만 쓴다.
 internal sealed class ShellMenu : IDisposable
 {
     public const string NewFolder = "NewFolder";
@@ -33,7 +32,6 @@ internal sealed class ShellMenu : IDisposable
         _owner = owner;
     }
 
-    // of는 선택의 메뉴(SVGIO_SELECTION)인지 바탕의 메뉴(SVGIO_BACKGROUND)인지, how는 메뉴를 채우는 방법(CMF_*)이다.
     public static ShellMenu? Open(IShellView view, uint of, uint how, IntPtr owner)
     {
         var iid = typeof(IContextMenu).GUID;
@@ -47,7 +45,6 @@ internal sealed class ShellMenu : IDisposable
         (menu as IObjectWithSite)?.SetSite(view);
 
         // 메뉴에 항목을 채워야 이름으로 동작을 시킬 수 있다.
-        // 돌려주기 전에는 이 메서드가 핸들을 쥔다. 셸 확장이 채우다 던져도 놓는다(예외 뒤에도 앱은 계속 돈다).
         var handle = Native.CreatePopupMenu();
         var opened = new ShellMenu(view, menu, handle, owner);
         try
@@ -88,7 +85,6 @@ internal sealed class ShellMenu : IDisposable
 
     public bool OpensByDefault() => OpenItemAt(_menu, _handle) >= 0;
 
-    // 기본 항목(굵게 보이는 항목)이 여는 항목(open)이면 그 글자다. 「&」는 셸의 표기 그대로다.
     // 셸은 여러 항목을 고르면(16개부터) 여는 항목을 빼고 다른 항목을 기본으로 한다.
     public string? OpenText()
     {
@@ -97,15 +93,14 @@ internal sealed class ShellMenu : IDisposable
         return at >= 0 && Native.GetMenuString(_handle, (uint)at, text, text.Capacity, Native.MF_BYPOSITION) > 0 ? text.ToString() : null;
     }
 
-    // 기본 항목이 여는 항목이면 그 자리, 아니면 -1이다. 셸은 동작 이름을 대소문자 없이 견준다.
+    // 셸은 동작 이름을 대소문자 없이 견준다.
     private static int OpenItemAt(IContextMenu menu, IntPtr handle) =>
         Native.GetMenuDefaultItem(handle, 1, 0) is var at and >= 0
         && string.Equals(VerbOf(menu, Native.GetMenuItemID(handle, at) - FirstId), "open", StringComparison.OrdinalIgnoreCase) ? at : -1;
 
-    // 바탕 메뉴에서 「새로 만들기」 하위 메뉴의 항목이다.
     public IReadOnlyList<ShellMenuItem?> NewItems() => ItemsBeside(NewFolder);
 
-    // 바탕 메뉴에서 「정렬 기준」 하위 메뉴의 항목이다. 기준 열에는 동작 이름이 없어 번호로만 시킬 수 있다.
+    // 정렬 기준 열에는 동작 이름이 없어 번호로만 시킬 수 있다.
     public IReadOnlyList<ShellMenuItem?> SortItems() => ItemsBeside(SortAscending);
 
     public void Dispose()
@@ -120,7 +115,6 @@ internal sealed class ShellMenu : IDisposable
         Marshal.ReleaseComObject(_menu);
     }
 
-    // 그 동작을 가진 하위 메뉴의 항목이다. 구분선은 null이다. 찾지 못하면 비어 있다.
     private IReadOnlyList<ShellMenuItem?> ItemsBeside(string verb)
     {
         for (uint at = 0; at < Native.GetMenuItemCount(_handle); at++)
@@ -194,7 +188,6 @@ internal sealed class ShellMenu : IDisposable
         return Native.GetMenuItemInfo(menu, at, true, ref info) ? info : null;
     }
 
-    // 위치 하나의 기본 항목이 여는 항목(open)인지다.
     public static bool Opens(byte[] idList)
     {
         var iid = typeof(IShellItem2).GUID;
@@ -237,7 +230,6 @@ internal sealed class ShellMenu : IDisposable
 
     private static readonly Guid UiObject = new("3981e225-f559-11d3-8e3a-00c04f6837d5");
 
-    // 메뉴의 첫 번호에서 센 항목의 동작 이름이다. 없으면 null이다.
     public static string? VerbOf(IContextMenu menu, uint offset)
     {
         var name = new byte[2 * 64];

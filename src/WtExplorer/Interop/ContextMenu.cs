@@ -19,7 +19,7 @@ internal struct CMINVOKECOMMANDINFO
     public IntPtr Icon;
 }
 
-// 늘린 실행 정보다. 유니코드로 시키면(CMIC_MASK_UNICODE) 동작 이름이나 번호는 VerbW에 온다.
+// 유니코드로 시키면(CMIC_MASK_UNICODE) 동작 이름이나 번호는 VerbW에 온다.
 [StructLayout(LayoutKind.Sequential)]
 internal struct CMINVOKECOMMANDINFOEX
 {
@@ -73,8 +73,8 @@ internal interface IContextMenu
     [PreserveSig] int GetCommandString(UIntPtr id, uint type, IntPtr reserved, [Out, MarshalAs(UnmanagedType.LPArray)] byte[] name, uint size);
 }
 
-// IContextMenu와 같은 인터페이스다. 남의 메뉴를 감싸 넘기는 쪽(TreeMenu)이 쓴다.
-// 실행 정보와 글자 버퍼는 받은 주소 그대로 넘긴다. 실행 정보는 늘린 모양(CMINVOKECOMMANDINFOEX)으로 올 수 있고, 버퍼의 글자 종류는 type이 정한다.
+// 남의 메뉴를 감싸 넘길 때 쓰는 IContextMenu다. 실행 정보와 글자 버퍼는 받은 주소 그대로 넘긴다.
+// 실행 정보는 늘린 모양(CMINVOKECOMMANDINFOEX)으로 올 수 있고, 버퍼의 글자 종류는 type이 정한다.
 [ComImport, Guid("000214e4-0000-0000-c000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IContextMenuPass
 {
@@ -165,18 +165,15 @@ internal static partial class Native
     [DllImport("user32.dll", EntryPoint = "InsertMenuW", CharSet = CharSet.Unicode)]
     public static extern bool InsertMenu(IntPtr menu, uint position, uint flags, UIntPtr id, string text);
 
-    // 기본 항목(굵게 보이는 항목)의 자리다. 없으면 -1이다.
     [DllImport("user32.dll")]
     public static extern int GetMenuDefaultItem(IntPtr menu, uint byPosition, uint flags);
 
-    // 항목의 상태(MF_*)다. 그 번호의 항목이 없으면 uint.MaxValue다.
     [DllImport("user32.dll")]
     public static extern uint GetMenuState(IntPtr menu, uint item, uint flags);
 
     [DllImport("user32.dll")]
     public static extern uint GetMenuItemID(IntPtr menu, int position);
 
-    // 화면 좌표 아래 항목의 자리다. 없으면 -1이다.
     [DllImport("user32.dll")]
     public static extern int MenuItemFromPoint(IntPtr hwnd, IntPtr menu, POINT at);
 
@@ -192,7 +189,7 @@ internal static partial class Native
     [DllImport("user32.dll")]
     public static extern bool DeleteMenu(IntPtr menu, uint item, uint flags);
 
-    // 지금 처리하는 메시지가 온 때의 키 상태다. 눌려 있으면 음수다.
+    // GetAsyncKeyState와 달리 지금 처리하는 메시지가 온 때의 키 상태다.
     [DllImport("user32.dll")]
     public static extern short GetKeyState(int key);
 

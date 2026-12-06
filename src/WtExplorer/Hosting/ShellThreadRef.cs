@@ -17,7 +17,7 @@ internal sealed class ShellThreadRef
         _idle = Marshal.ReadInt32(count);
     }
 
-    // 셸 뷰를 만들 스레드에서 부른다. 만들지 못하면 null이며 그 실행은 파일 작업 동안 멈춘다.
+    // 셸 뷰를 만들 스레드에서 부른다.
     // 참조 수를 담는 메모리와 참조는 놓지 않는다. 셸이 스레드에 둔 참조를 언제까지 쓸지 알 수 없다.
     public static ShellThreadRef? Start()
     {
@@ -31,7 +31,7 @@ internal sealed class ShellThreadRef
         return new ShellThreadRef(count);
     }
 
-    // 작업 스레드가 이 스레드에 맡기는 일(COM 호출, 창 메시지)을 처리하며 기다린다. 막고 기다리면 작업 스레드가 그 일을 기다리느라 참조를 놓지 못한다.
+    // 막고 기다리면 작업 스레드가 이 스레드에 맡긴 일(COM 호출, 창 메시지)을 기다리느라 참조를 놓지 못한다.
     public void WaitForRelease()
     {
         if (Marshal.ReadInt32(_count) <= _idle)

@@ -3,17 +3,16 @@ using WtExplorer.Interop;
 
 namespace WtExplorer.Hosting;
 
-// 탐색 창 항목의 셸 메뉴를 감싸 「새 탭에서 열기」를 더한다. 그 밖의 일은 모두 감싼 메뉴에 넘겨, 트리가 띄우던 항목과 동작은 그대로다.
 // 트리는 메뉴를 채운 뒤 여는 항목(open)과 「새 창에서 열기」를 지운다. 여는 항목 바로 다음에 넣으면 그것이 지워진 자리, 곧 「확장」 다음에 남는다.
 // 감싼 메뉴는 트리가 이 메뉴를 놓은 뒤 수거될 때 놓인다. 트리가 언제 놓는지 알 길이 없다.
 internal sealed class TreeMenu(IContextMenuPass inner, Action opened) : IContextMenuPass, IContextMenu2, IContextMenu3, IObjectWithSite, ICustomQueryInterface
 {
     private const int E_NOTIMPL = unchecked((int)0x80004001);
 
-    // 넣은 항목의 번호다(감싼 메뉴의 첫 번호에서 센다). 넣지 않았으면 없다.
+    // 감싼 메뉴의 첫 번호에서 센 번호다.
     private uint? _added;
 
-    // 감싼 메뉴가 채운 뒤에 항목을 넣다 실패하면 남기고 감싼 메뉴의 결과를 돌려준다. 「새 탭에서 열기」만 빠지고 메뉴는 뜬다.
+    // 항목을 넣다 실패해도 감싼 메뉴의 결과를 돌려준다. 「새 탭에서 열기」만 빠지고 메뉴는 뜬다.
     public int QueryContextMenu(IntPtr menu, uint index, uint firstId, uint lastId, uint flags)
     {
         var result = inner.QueryContextMenu(menu, index, firstId, lastId, flags);
@@ -32,7 +31,6 @@ internal sealed class TreeMenu(IContextMenuPass inner, Action opened) : IContext
     private int Add(IntPtr menu, uint index, uint firstId, uint lastId, uint flags, int result)
     {
         // 결과의 아랫자리는 감싼 메뉴가 쓴 번호의 수다. 넣는 항목은 그다음 번호를 쓰고, 늘린 수도 아랫자리에 들어가야 한다.
-        // 기본 항목만 채우라는 것이면 더하지 않는다.
         var count = (uint)(result & 0xffff);
         if (result < 0 || (flags & Native.CMF_DEFAULTONLY) != 0 || count >= 0xffff || (ulong)firstId + count > lastId)
         {

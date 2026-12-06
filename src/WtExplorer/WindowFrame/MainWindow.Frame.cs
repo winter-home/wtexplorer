@@ -7,8 +7,7 @@ using WtExplorer.Interop;
 
 namespace WtExplorer.WindowFrame;
 
-// 제목 표시줄을 클라이언트 영역으로 되돌려 그 자리에 그룹·탭 줄을 그린다.
-// 창 스타일과 좌우·아래 테두리는 기본 창 그대로 두어 이동·스냅·크기 조절을 윈도우가 처리하게 한다.
+// 제목 표시줄만 클라이언트 영역으로 되돌리고 창 스타일과 좌우·아래 테두리는 기본 창 그대로 두어 이동·스냅·크기 조절을 윈도우가 처리하게 한다.
 public partial class MainWindow
 {
     // Mica 범위와 끌어서 옮기는 범위가 어긋나지 않게 띠의 아래 경계는 여기서만 계산한다.
@@ -81,8 +80,7 @@ public partial class MainWindow
         var margins = new Native.MARGINS { Top = (int)Math.Ceiling(ChromeBottom * dpi.DpiScaleY) };
         Native.DwmExtendFrameIntoClientArea(hwnd, ref margins);
 
-        // DWM이 그리는 캡션 버튼과 그룹 줄이 겹치지 않게 그 너비만큼 비워 둔다.
-        // 창이 보이지 않는 동안에는 DWM이 빈 범위를 줄 수 있어 그때는 앞서 맞춘 너비를 그대로 둔다.
+        // 창이 보이지 않는 동안에는 DWM이 빈 범위를 줄 수 있어 그때는 앞서 맞춘 너비를 둔다.
         if (Native.DwmGetWindowAttribute(hwnd, Native.DWMWA_CAPTION_BUTTON_BOUNDS, out var buttons, Marshal.SizeOf<RECT>()) == 0
             && buttons.Right > buttons.Left)
         {
@@ -92,7 +90,7 @@ public partial class MainWindow
 
     private IntPtr FrameProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        // 캡션 버튼은 DWM이 그리고 처리한다. 버튼 위의 판정·강조·스냅 레이아웃이 기본 창과 같아진다.
+        // 캡션 버튼은 DWM에 맡겨야 버튼 위의 판정·강조·스냅 레이아웃이 기본 창과 같다.
         if (Native.DwmDefWindowProc(hwnd, msg, wParam, lParam, out var dwmResult))
         {
             handled = true;
@@ -130,7 +128,7 @@ public partial class MainWindow
     }
 
     // 최대화한 창의 클라이언트 영역이 모니터를 다 덮으면 셸이 전체 화면 창으로 보고 자동 숨김 작업 표시줄을 다시 띄우지 않는다.
-    // 그래서 작업 표시줄이 숨어 있는 변을 한 픽셀 비운다. 위쪽 변은 내리면 캡션 버튼 판정이 사라지므로 위쪽에 숨어 있을 때는 아래쪽을 비운다.
+    // 위쪽 변은 내리면 캡션 버튼 판정이 사라지므로 위쪽에 숨어 있을 때는 아래쪽을 비운다.
     private static void LeaveAutoHideEdges(ref RECT client)
     {
         var monitor = new Native.MONITORINFO { Size = Marshal.SizeOf<Native.MONITORINFO>() };
@@ -187,8 +185,7 @@ public partial class MainWindow
             return Native.HTCLIENT;
         }
 
-        // 띠에서 눌러 쓰는 요소는 내용 쪽이 WindowChrome.IsHitTestVisibleInChrome으로 표시한다(상속되는 속성이다).
-        // 틀이 컨트롤 종류를 알 필요가 없게 하기 위해서다. 표시가 없는 곳은 제목 표시줄처럼 끌어서 창을 옮긴다.
+        // 눌러 쓰는 요소는 내용 쪽이 WindowChrome.IsHitTestVisibleInChrome(상속되는 속성)으로 표시해 틀이 컨트롤 종류를 알 필요가 없게 한다.
         return InputHitTest(point) is { } element && WindowChrome.GetIsHitTestVisibleInChrome(element)
             ? Native.HTCLIENT
             : Native.HTCAPTION;

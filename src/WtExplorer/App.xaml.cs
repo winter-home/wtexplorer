@@ -58,15 +58,13 @@ public partial class App : Application
 
         ErrorLog.Start(outcome == SingleInstance.Outcome.Owned ? sessionDirectory : null);
 
-        // 창을 만들기 전에 받기 시작한다. 받은 것은 이 시작 처리가 끝나 창이 있을 때 처리된다.
-        // 시작이 오래 걸려도 보낸 쪽이 시간을 넘기지 않게 곧바로 받는다. 받은 뒤 시작이 실패하면 그 경로는 열리지 않는다.
+        // 창을 만들기 전에 받기 시작한다. 시작이 오래 걸려도 보낸 쪽이 시간을 넘기지 않게 곧바로 받는다. 받은 뒤 시작이 실패하면 그 경로는 열리지 않는다.
         _instance?.Listen(paths => Dispatcher.BeginInvoke(() => _window?.Receive(paths)));
 
         // 키 포커스는 대개 내장 뷰(다른 창)에 있다. 기본값에서는 그때 연 메뉴가 키를 받지 못한다.
         // 창을 만들기 전에 정해야 한다. 메뉴의 창도 이 값을 따른다.
         HwndSource.DefaultAcquireHwndFocusInMenuMode = false;
 
-        // 실행 인자로 모드를 정했으면 시스템을 따라가지 않는다.
         if (args.Dark is not { } dark)
         {
             // 값을 읽기 전에 구독해야 시작하는 사이에 바뀐 모드를 놓치지 않는다.
@@ -110,7 +108,6 @@ public partial class App : Application
         _window.Show();
         _isShown = true;
 
-        // 경로는 복원한 세션 위에 새 탭으로 연다.
         _window.OpenPaths(args.Paths);
     }
 
@@ -222,8 +219,7 @@ public partial class App : Application
         base.OnSessionEnding(e);
     }
 
-    // 저장소를 열지 못하면 null을 돌려준다. 그 실행은 기본 작업 공간으로 시작하고 저장하지 않는다.
-    // 읽어 보지 못한 세션을 기본 상태로 덮지 않기 위해서다(docs/wiki/session.md).
+    // 열지 못하면 저장하지 않는다. 읽어 보지 못한 세션을 기본 상태로 덮지 않기 위해서다(docs/wiki/session.md).
     private static SessionStore? OpenSessionStore(string? directory, out SessionState? restored)
     {
         restored = null;
@@ -237,7 +233,6 @@ public partial class App : Application
         }
     }
 
-    // 찾지 못하면 null이다. 그 실행은 저장하지 않는다.
     private static string? DefaultSessionDirectory()
     {
         try

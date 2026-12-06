@@ -24,7 +24,6 @@ public class TravelHistoryTests
         Assert.True(history.CanGoForward);
         Assert.Equal("B", history.Current);
 
-        // 같은 곳에 다시 닿은 것(같은 주소를 다시 입력)은 이력을 바꾸지 않는다.
         Assert.Equal(TravelArrival.Revisited, history.Arrive("B", Traveler.None));
         Assert.True(history.CanGoForward);
 
@@ -32,14 +31,12 @@ public class TravelHistoryTests
         Assert.False(history.CanGoForward);
         Travel(history, -1, "B");
 
-        // 앞으로 가려다 다른 곳에 닿으면 새 이동이다. 가는 중에는 다른 이동을 받지 않는다.
         Assert.True(history.TryTarget(1, out var ahead));
         Assert.Equal("D", ahead);
         Assert.False(history.TryTarget(-1, out _));
         history.Arrive("E", Traveler.Arrived);
         Assert.False(history.CanGoForward);
 
-        // 실패한 이동은 버린다. 그 뒤에 가려던 곳에 닿아도 새 이동이라 앞으로 갈 곳이 남지 않는다.
         Assert.True(history.TryTarget(-1, out _));
         history.Abandon();
         history.Arrive("B", Traveler.None);
@@ -49,16 +46,13 @@ public class TravelHistoryTests
         Travel(history, -1, "A");
         Assert.False(history.TryTarget(-1, out _));
 
-        // 지나온 폴더의 이름이 바뀌면 고쳐 적은 위치로 간다.
         history.Rewrite(location => location == "B" ? "B2" : location);
         Travel(history, 1, "B2");
 
-        // 고친 뒤 이웃한 칸이 같은 위치가 되면 합친다.
         history.Rewrite(location => location == "E" ? "B2" : location);
         Assert.False(history.CanGoForward);
         Travel(history, -1, "A");
 
-        // 뒤로 가는 중에 다른 탐색이 먼저 닿으면 적되 뒤로 가는 이동은 남는다. 가려던 곳에 먼저 닿아도 같다. 그 이동을 시킨 탐색이 끝났으면 남기지 않는다.
         Travel(history, 1, "B2");
         Assert.True(history.TryTarget(-1, out _));
         Assert.Equal(TravelArrival.Appended, history.Arrive("F", Traveler.Going));
@@ -71,7 +65,7 @@ public class TravelHistoryTests
         Assert.True(history.TryTarget(-1, out _));
         history.Abandon();
 
-        // 앞으로 가는 중에 다른 곳에 먼저 닿아 가려던 칸이 지워져도 그 이동을 시킨 탐색이 끝날 때까지 다음 이동을 주지 않는다.
+        // H가 새 이동으로 가려던 칸을 지워도 그 이동을 시킨 탐색은 아직 가는 중이다.
         Assert.True(history.TryTarget(-1, out var back));
         Assert.Equal(TravelArrival.Revisited, history.Arrive(back, Traveler.Arrived));
         Assert.True(history.TryTarget(1, out var next));
@@ -83,13 +77,12 @@ public class TravelHistoryTests
         Assert.True(history.CanGoForward);
         Assert.True(history.TryTarget(-1, out _));
 
-        // 견주지 않고 적은 새 이동도 가려던 이동을 버리고 앞으로 갈 곳을 지운다.
         history.Push("I");
         Assert.Equal("I", history.Current);
         Assert.False(history.CanGoForward);
         Assert.True(history.TryTarget(-1, out var beforeI));
 
-        // 고칠 값을 정하는 동안(메시지를 돌림) 가려던 곳에 닿아 옮긴 자리는 고쳐 적기가 덮지 않는다.
+        // map 안의 닿음은 고칠 값을 정하는 셸 호출이 메시지를 돌리는 사이의 닿음을 흉내 낸다.
         history.Rewrite(location =>
         {
             if (location == "I")
@@ -102,13 +95,12 @@ public class TravelHistoryTests
         Assert.Equal(beforeI, history.Current);
         Travel(history, 1, "I2");
 
-        // 견주는 동안(메시지를 돌림) 뒤의 닿음이 먼저 적혔으면 앞 닿음은 지난 곳이라 적지 않는다.
+        // duringCompare는 셸 비교가 메시지를 돌리는 사이의 닿음을 흉내 낸다.
         duringCompare = () => Assert.Equal(TravelArrival.Appended, history.Arrive("K", Traveler.None));
         Assert.Equal(TravelArrival.Superseded, history.Arrive("J", Traveler.None));
         Assert.Equal("K", history.Current);
         Travel(history, -1, "I2");
 
-        // 그 사이 새로 준 뒤로 가기는 늦게 끝난 앞 닿음이 버리지 않는다.
         Assert.True(history.TryTarget(1, out var forward));
         duringCompare = () =>
         {
@@ -120,7 +112,7 @@ public class TravelHistoryTests
         Assert.Equal(TravelArrival.Revisited, history.Arrive("I2", Traveler.Arrived));
         Assert.True(history.CanGoForward);
 
-        // 견주는 사이 고쳐 적기가 가려던 칸을 앞 칸과 합치고 그 이동이 버려지면, 비교 전의 자리 번호(이제 범위 밖)로 옮기지 않는다.
+        // 가려던 칸을 앞 칸과 합치면 비교 전의 자리 번호가 범위 밖이 된다.
         Assert.True(history.TryTarget(1, out var merged));
         duringCompare = () =>
         {
@@ -131,8 +123,7 @@ public class TravelHistoryTests
         Assert.Equal("I2", history.Current);
         Assert.False(history.CanGoForward);
 
-        // 고칠 값을 정하는 동안 바뀐 칸도 고쳐 적는다. 겹친 고쳐 적기의 결과와 옛 이름 아래 늦은 닿음은 새 이름으로 옮기고,
-        // 새 이름에 닿은 칸은 고친 앞 칸과 합친다.
+        // 고칠 값을 정하는 사이 겹친 고쳐 적기(N/c)와 옛 이름·새 이름 아래 닿음이 칸을 바꾼다.
         history.Arrive("N", Traveler.None);
         history.Arrive("N/b", Traveler.None);
         var during = true;

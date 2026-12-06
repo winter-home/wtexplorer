@@ -4,7 +4,7 @@ namespace WtExplorer.Core;
 
 public static class ListSync
 {
-    // 목록을 통째로 바꾸지 않고 모델의 순서에 맞게 빼고 넣고 옮긴다. 모델이 그대로 있는 항목은 같은 객체로 남는다. 모델 목록에는 같은 객체가 한 번씩만 있어야 한다.
+    // 모델 목록에는 같은 객체가 한 번씩만 있어야 한다.
     public static void Apply<TModel, TEntry>(
         ObservableCollection<TEntry> entries, IReadOnlyList<TModel> models, Func<TEntry, TModel> modelOf, Func<TModel, TEntry> create)
         where TModel : class

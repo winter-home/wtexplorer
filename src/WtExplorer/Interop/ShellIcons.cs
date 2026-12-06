@@ -26,7 +26,7 @@ internal static class ShellIcons
         return Native.SHGetStockIconInfo(Native.SIID_FOLDER, Native.SHGSI_ICON | Native.SHGSI_SMALLICON, ref info) == 0 ? Take(info.Icon) : null;
     }
 
-    // 셸 메뉴 항목의 비트맵이다. 메뉴의 것이라 없애지 않는다. 비트맵이 아닌 표시 값이면 null이다.
+    // 메뉴의 비트맵이라 없애지 않는다.
     public static ImageSource? OfMenuBitmap(IntPtr bitmap)
     {
         // 작은 값과 -1은 비트맵이 아니라 시스템이 그리는 표시를 가리키는 번호다.

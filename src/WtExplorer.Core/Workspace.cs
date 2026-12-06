@@ -34,8 +34,7 @@ public sealed class Workspace
         ActiveGroup = _groups[Math.Clamp(state?.ActiveGroupIndex ?? 0, 0, _groups.Count - 1)];
     }
 
-    // 상태를 바꾼 연산이 끝난 뒤에 한 번 발생한다. 모델이 내는 알림은 이것뿐이다.
-    // 연산 도중에 알리면 구독자가 불변 규칙이 깨진 상태를 보거나, 구독자의 실패·재변경이 연산을 중간에서 끊는다.
+    // 연산이 끝난 뒤에 한 번만 알린다. 연산 도중에 알리면 구독자가 불변 규칙이 깨진 상태를 보거나, 구독자의 실패·재변경이 연산을 중간에서 끊는다.
     public event EventHandler? Changed;
 
     public IReadOnlyList<TabGroup> Groups { get; }
@@ -78,7 +77,7 @@ public sealed class Workspace
 
     public FolderTab AddTab(TabGroup group, string path, string title) => AddTabs(group, [(path, title)])[0];
 
-    // 여러 탭을 한 번의 변경으로 더하고 마지막 것을 보이는 탭으로 한다. 하나씩 더하면 더할 때마다 그 탭이 보이는 탭이 되어 화면이 그 탭의 뷰를 만든다.
+    // 한 번의 변경으로 더한다. 하나씩 더하면 더할 때마다 그 탭이 보이는 탭이 되어 화면이 그 탭의 뷰를 만든다.
     // 더한 탭들을 준다. 변경 알림을 받은 쪽이 보이는 탭을 바꿀 수 있어, 알린 뒤의 보이는 탭이 더한 탭이라는 보장은 없다.
     public IReadOnlyList<FolderTab> AddTabs(TabGroup group, IReadOnlyList<(string Path, string Title)> tabs)
     {

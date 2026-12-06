@@ -8,13 +8,12 @@ namespace WtExplorer.WindowFrame;
 
 public partial class MainWindow
 {
-    // 창에서 읽을 수 없을 때 돌려줄 자리다. 창을 만들기 전에는 복원할 자리, 그 뒤에는 마지막으로 읽은 자리다.
     private WindowPlacement? _placement;
 
-    // 읽은 자리를 남겨 둔다. 종료할 때의 저장은 창이 닫힌 뒤에 실행되어 그때는 창에서 읽을 수 없다.
+    // 종료할 때의 저장은 창이 닫힌 뒤에 실행되어 그때는 창에서 읽을 수 없으므로 읽은 자리를 남겨 둔다.
     public WindowPlacement? CapturePlacement() => _placement = ReadPlacement() ?? _placement;
 
-    // 열에 정해 둔 너비(기본값이거나 사용자가 끈 값)다. 창이 좁아 줄여 보이는 동안에도 이 값을 돌려준다.
+    // 창이 좁아 줄여 보이는 동안에도 정해 둔 너비를 돌려준다.
     public int ReadTreeWidth() => (int)Math.Round(TreeColumn.Width.Value);
 
     private WindowPlacement? ReadPlacement()
@@ -31,7 +30,7 @@ public partial class MainWindow
         var isMaximized = native.ShowCmd == Native.SW_SHOWMAXIMIZED
             || (isMinimized && (native.Flags & Native.WPF_RESTORETOMAXIMIZED) != 0);
 
-        // 보통 상태의 창은 보이는 자리를 읽는다. 화면 가장자리에 붙인 창은 되돌아갈 자리가 붙이기 전의 자리로 남아 있다.
+        // 화면 가장자리에 붙인 창은 되돌아갈 자리가 붙이기 전의 자리로 남아 있어 보통 상태의 창은 보이는 자리를 읽는다.
         var bounds = native.NormalPosition;
         if (isMinimized || native.ShowCmd == Native.SW_SHOWMAXIMIZED)
         {

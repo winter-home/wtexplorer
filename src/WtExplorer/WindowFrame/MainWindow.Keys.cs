@@ -15,7 +15,7 @@ public partial class MainWindow
     private HwndHost? _pressedHost;
     private (UIElement Target, ExplorerHost Host)? _reclaim;
 
-    // 내장 뷰에 포커스가 있을 때도 키는 뷰보다 먼저 여기를 지난다. 뷰가 같은 키를 쓰더라도 창의 단축키가 앞선다.
+    // 내장 뷰에 포커스가 있을 때도 키는 뷰보다 먼저 여기를 지나, 뷰가 같은 키를 쓰더라도 창의 단축키가 앞선다.
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
@@ -28,8 +28,8 @@ public partial class MainWindow
         }
     }
 
-    // 뷰에서 이름을 고치던 중에 틀의 요소가 포커스를 받으면, 이름 칸을 닫은 뷰가 미뤄 두었다가 포커스를 자기 목록으로 되가져간다.
-    // 이름을 고치던 중인지는 이 단계에서만 알 수 있다. WPF가 창의 포커스를 옮기기 전이라 뷰의 이름 칸이 아직 포커스를 가진다.
+    // 뷰에서 이름을 고치던 중 틀의 요소가 포커스를 받으면 이름 칸을 닫은 뷰가 미뤄 두었다가 포커스를 자기 목록으로 되가져간다.
+    // 고치던 중인지는 WPF가 창의 포커스를 옮기기 전인 이 단계에서만 알 수 있다.
     protected override void OnPreviewGotKeyboardFocus(KeyboardFocusChangedEventArgs e)
     {
         base.OnPreviewGotKeyboardFocus(e);
@@ -195,9 +195,8 @@ public partial class MainWindow
     private static bool IsStripItem(IInputElement? element) =>
         element is ListBoxItem item && ItemsControl.ItemsControlFromItemContainer(item) is StripList;
 
-    // 방금 만든 탭의 뷰 창은 다음 배치에서 생기므로 그 뒤에 옮기도록 미룬다.
-    // 입력보다는 먼저 처리되는 순서여야 한다. 더 늦추면 그 사이 사용자가 누른 자리의 포커스를 빼앗는다.
-    // 그 사이 창이 비활성이 됐으면(확인 창이 뜬 경우 등) 옮기지 않는다. 돌아올 때 아래의 보정이 옮긴다.
+    // 방금 만든 탭의 뷰 창은 다음 배치에서 생긴다. 입력보다는 먼저 처리돼야 그 사이 사용자가 누른 자리의 포커스를 빼앗지 않는다.
+    // 그 사이 창이 비활성이 됐으면(확인 창 등) 옮기지 않는다. 돌아올 때 FocusProc이 옮긴다.
     private void FocusViewLater() => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
     {
         if (IsActive)
@@ -206,11 +205,9 @@ public partial class MainWindow
         }
     });
 
-    // 최상위 창은 탭을 바꾸는 도중(새 뷰의 첫 탐색 중)과 확인 창을 닫거나 다른 앱에서 돌아올 때 포커스를 받는다.
-    // 그때 WPF는 전에 포커스를 넘겨받았던 자식 창으로 되돌리는데, 그 창이 지금은 가려진 탭의 뷰 창일 수 있다. 되돌린 뒤에 보이는 뷰로 다시 옮긴다.
-    // WPF가 기억하는 자식 창은 최상위 창에서 포커스를 넘겨받은 것뿐이다. 뷰와 탐색 창 사이를 곧바로 옮긴 포커스는 모르므로, 창을 떠날 때 탐색 창에 있었는지는 따로 적는다.
-    // 뷰나 탐색 창을 눌러 돌아와 그 창이 포커스를 가져갔으면 옮기지 않는다. 그 누름은 아래에서 미룬 처리보다 먼저 처리된다.
-    // 눌러 돌아온 것인지는 활성화 알림으로 알 수 없다. 탐색 창을 누르면 「눌러서 활성화」가 아니라 보통의 활성화로 온다.
+    // 최상위 창이 포커스를 받으면 WPF는 전에 포커스를 넘겨받았던 자식 창으로 되돌리는데, 그 창이 지금은 가려진 탭의 뷰 창일 수 있다.
+    // WPF는 뷰와 탐색 창 사이를 곧바로 옮긴 포커스를 모르므로 창을 떠날 때 탐색 창에 있었는지는 따로 적는다.
+    // 눌러 돌아온 것은 활성화 알림으로 알 수 없어(탐색 창을 누르면 보통의 활성화로 온다) 누름을 따로 본다.
     // 미룬 처리는 하나만 기다린다. 둘이 기다리면 뒤의 것이 앞의 것이 지운 기록을 읽어, 탐색 창으로 돌려준 포커스를 뷰로 옮긴다.
     private IntPtr FocusProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
@@ -219,7 +216,7 @@ public partial class MainWindow
             _wasTreeFocused = ((IKeyboardInputSink)Tree).HasFocusWithin();
             _pressedHost = null;
 
-            // 하위 폴더를 기다리던 화살표는 메뉴를 열지 않는다. 입력 없이 돌아와도 돌아온 뒤의 키를 늦게 열린 메뉴가 가로챈다.
+            // 하위 폴더를 기다리던 화살표는 메뉴를 열지 않는다. 입력 없이 돌아와도 늦게 열린 메뉴가 돌아온 뒤의 키를 가로챈다.
             _menuTurn++;
         }
         else if (msg == Native.WM_SETFOCUS && !_isFocusFixPending)
@@ -238,9 +235,8 @@ public partial class MainWindow
                 _wasTreeFocused = false;
                 _pressedHost = null;
 
-                // 입력하던 칸은 창 안에서 다른 곳을 누른 때처럼 입력을 끝낸다. 두면 다음에 돌아올 때 칸이 포커스를 가져간다.
-                // 누른 곳이 포커스를 가져가지 않았으면(뷰의 열 머리 등) 누른 칸으로 옮긴다. 창을 떠날 때의 자리로 돌아가지 않는다.
-                // 그사이 탭이 바뀌어 누른 뷰가 가려졌으면 누름이 없던 것으로 본다.
+                // 입력하던 칸은 끝낸다. 두면 다음에 돌아올 때 칸이 포커스를 가져간다.
+                // 누른 곳이 포커스를 가져가지 않았으면(뷰의 열 머리 등) 창을 떠날 때의 자리가 아니라 누른 칸으로 옮긴다.
                 if (pressed is not null && (pressed == Tree || pressed == ActiveHost))
                 {
                     EndInputs();
@@ -257,7 +253,7 @@ public partial class MainWindow
                     return;
                 }
 
-                // 경로나 검색어를 입력하다 다른 앱에 다녀온 것이면 입력으로 돌아간다. WPF가 되돌린 곳이 뷰 창이면 칸은 입력 상태인 채 포커스가 없다.
+                // WPF가 되돌린 곳이 뷰 창이면 입력하던 칸은 입력 상태인 채 포커스가 없다.
                 if (_pathInput.Resume() || _searchInput.Resume() || Keyboard.FocusedElement is not null)
                 {
                     return;
@@ -267,7 +263,7 @@ public partial class MainWindow
                 {
                     Tree.FocusTree();
                 }
-                // 열지 못한 탭의 뷰 창은 가려져 있다. WPF가 그 창에 포커스를 되돌렸으면 안내로 옮긴다.
+                // 열지 못한 탭의 뷰 창은 가려져 있다.
                 else if (ActiveHost is { } host && (host.Problem is not null || !((IKeyboardInputSink)host).HasFocusWithin()))
                 {
                     host.FocusView();
@@ -279,7 +275,7 @@ public partial class MainWindow
     }
 
     // 포커스를 되돌리기 전에 들어온 누름과 키는 사용자가 포커스를 옮긴 것이다.
-    // 키는 꺼낸 뒤의 처리(ThreadPreprocessMessage)에서 이미 창의 단축키로 쓰이므로, 그 앞에서 본다. 되돌리기를 건 그 키를 되돌리기를 거둘 키로 보지 않는다.
+    // 키는 ThreadPreprocessMessage에서 이미 창의 단축키로 쓰이므로 그 앞에서 봐야 되돌리기를 건 키를 되돌리기를 거둘 키로 보지 않는다.
     private void WatchInput(ref MSG msg, ref bool handled)
     {
         if (msg.message is Native.WM_KEYDOWN or Native.WM_SYSKEYDOWN
@@ -289,8 +285,7 @@ public partial class MainWindow
             _reclaim = null;
             WatchDragSource(msg);
 
-            // 하위 폴더를 기다리던 화살표는 메뉴를 열지 않는다. 늦게 열린 메뉴가 그 뒤의 키(Esc, 단축키)나 다른 곳을 누른 뒤의 입력을 가로챈다.
-            // 누르고 있는 키의 되풀이는 새 입력이 아니다.
+            // 하위 폴더를 기다리던 화살표는 메뉴를 열지 않는다. 늦게 열린 메뉴가 그 뒤의 키나 다른 곳을 누른 뒤의 입력을 가로챈다. 키 되풀이는 새 입력이 아니다.
             if (!(msg.message is Native.WM_KEYDOWN or Native.WM_SYSKEYDOWN && ((long)msg.lParam & Native.KF_PREVIOUSLY_DOWN) != 0))
             {
                 _menuTurn++;
@@ -298,9 +293,8 @@ public partial class MainWindow
         }
     }
 
-    // 보이는 뷰 안의 왼쪽·오른쪽 누르기면 그 탭이 끌기를 시작할 수 있고, 창의 다른 곳(탭 머리글·테두리 등)이나 다른 버튼의 누르기, 키 입력이면 놓는다.
-    // 끄는 동안의 키는 끌기 루프가 받아 여기 오지 않는다. 수정 키는 놓지 않는다(누른 채 Ctrl·Shift·Alt를 누르고 끌기를 시작할 수 있다). 메뉴 등 창 밖의 누르기는 보지 않는다(놓은 뒤의 메뉴를 누르는 동안에도 끌기는 이어진다).
-    // 키와 누르기만 받는다(WatchInput).
+    // 끄는 동안의 키는 끌기 루프가 받아 여기 오지 않는다. 수정 키는 놓지 않는다(누른 채 Ctrl·Shift·Alt를 누르고 끌기를 시작할 수 있다).
+    // 창 밖의 누르기는 보지 않는다. 놓은 뒤의 메뉴를 누르는 동안에도 끌기는 이어진다.
     private void WatchDragSource(MSG msg)
     {
         if (msg.message is Native.WM_KEYDOWN or Native.WM_SYSKEYDOWN)
@@ -319,7 +313,7 @@ public partial class MainWindow
     }
 
     // 뷰나 탐색 창의 누름은 최상위 창을 거치지 않으므로 스레드가 메시지를 꺼낼 때 본다.
-    // 돌아오는 누름은 창이 아직 뒤에 있을 때(탐색 창은 누름을 처리하면서 창을 앞으로 가져온다)나 보정을 기다리는 동안(뷰는 창이 먼저 앞으로 오고 누름이 뒤따른다) 꺼내진다.
+    // 돌아오는 누름은 창이 아직 뒤에 있을 때(탐색 창)나 보정을 기다리는 동안(뷰는 창이 먼저 앞으로 오고 누름이 뒤따른다) 꺼내진다.
     private void WatchPress(ref MSG msg, ref bool handled)
     {
         if (msg.message is Native.WM_LBUTTONDOWN or Native.WM_RBUTTONDOWN && (_isFocusFixPending || !IsActive))

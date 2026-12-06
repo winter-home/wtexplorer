@@ -51,14 +51,13 @@ internal interface IExplorerBrowserEvents
     [PreserveSig] int OnNavigationFailed(IntPtr pidlFolder);
 }
 
-// 브라우저와 뷰가 호스트에 묻는 길이다. 브라우저에 사이트로 준 객체가 구현한다.
 [ComImport, Guid("6d5140c1-7436-11ce-8034-00aa006009fa"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IShellServiceProvider
 {
     [PreserveSig] int QueryService(ref Guid service, ref Guid iid, out IntPtr result);
 }
 
-// 뷰가 호스트에 알리고 묻는 것이다. 뷰는 이 인터페이스의 IID를 서비스 이름으로 물어 찾는다.
+// 뷰는 이 인터페이스의 IID를 서비스 이름으로 물어 찾는다.
 [ComImport, Guid("000214f1-0000-0000-c000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface ICommDlgBrowser
 {
@@ -128,7 +127,7 @@ internal interface IInputObject
     [PreserveSig] int TranslateAcceleratorIO(ref MSG pMsg);
 }
 
-// 검색 조건이다. 만든 쪽에서 받아 쓰는 쪽에 넘기기만 한다.
+// 넘기기만 하고 메서드를 부르지 않아 vtable 자리를 두지 않는다.
 [ComImport, Guid("0fc988d4-c935-4b97-a973-46282ea175c8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface ICondition
 {
@@ -150,7 +149,7 @@ internal interface IQueryParser
     [PreserveSig] int SetMultiOption(int option, [MarshalAs(UnmanagedType.LPWStr)] string key, [In] ref TextVariant value);
 }
 
-// 글자 하나를 담은 PROPVARIANT다.
+// VT_LPWSTR를 담은 PROPVARIANT와 같은 배치여야 한다.
 [StructLayout(LayoutKind.Sequential)]
 internal struct TextVariant(string text)
 {
@@ -236,7 +235,6 @@ internal static partial class Native
 
     public static readonly Guid IID_IDispatch = new("00020400-0000-0000-c000-000000000046");
 
-    // System.Size
     public static readonly PROPERTYKEY PKEY_Size = new() { FormatId = new Guid("b725f130-47ef-101a-a5f1-02608c9eebac"), PropertyId = 12 };
 
     [DllImport("shlwapi.dll")]
@@ -248,7 +246,7 @@ internal static partial class Native
     [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr StrFormatByteSizeW(long bytes, [Out] char[] text, uint capacity);
 
-    // 탐색기가 크기를 적는 것과 같은 글자다(「114바이트」, 「1.20KB」).
+    // 탐색기가 크기를 적는 것과 같은 글자(「114바이트」, 「1.20KB」)를 내려고 셸에 맡긴다.
     public static string FormatBytes(long bytes)
     {
         var text = new char[32];
@@ -304,7 +302,7 @@ internal static partial class Native
     [DllImport("user32.dll")]
     public static extern bool SetKeyboardState(byte[] state);
 
-    // 지금 실제로 눌려 있으면 음수다. 스레드가 아직 처리하지 않은 입력도 반영한다.
+    // GetKeyState와 달리 스레드가 아직 처리하지 않은 입력도 반영한다.
     [DllImport("user32.dll")]
     public static extern short GetAsyncKeyState(int key);
 
@@ -361,7 +359,6 @@ internal static partial class Native
     private const uint SSF_SHOWALLOBJECTS = 0x1;
     private const uint SSF_SHOWSUPERHIDDEN = 0x40000;
 
-    // 탐색기의 보기 설정(「숨긴 항목」, 「보호된 운영 체제 파일 숨기기」)대로 숨긴 항목을 열거에 넣는 플래그다.
     public static uint HiddenItemFlags
     {
         get
@@ -376,8 +373,8 @@ internal static partial class Native
         }
     }
 
-    // 셸 상태에 없는 탐색기의 보기 설정(탐색 창 설정, 간격 좁게 보기)이다. 폴더 옵션과 탐색기의 메뉴가 이 값을 쓴다.
-    // 값이 없거나 읽지 못하면 꺼진 것이다. 설정 하나를 읽지 못해 탐색 창을 만들지 못하면 안 된다.
+    // 셸 상태에 없는 설정(탐색 창 설정, 간격 좁게 보기)은 폴더 옵션과 탐색기의 메뉴가 이 값을 쓴다.
+    // 읽지 못하면 꺼진 것으로 본다. 설정 하나를 읽지 못해 탐색 창을 만들지 못하면 안 된다.
     public static bool ExplorerSetting(string name)
     {
         try
@@ -406,7 +403,7 @@ internal static partial class Native
     [return: MarshalAs(UnmanagedType.I1)]
     private static extern bool AllowDarkModeForWindow(IntPtr hwnd, [MarshalAs(UnmanagedType.I1)] bool allow);
 
-    // 창과 그 아래의 창들이 프로세스의 모드를 따르게 한다. 내장한 셸 컨트롤은 테마가 바뀌었다는 알림을 받을 때 이 표시를 읽어 다시 그린다.
+    // 내장한 셸 컨트롤은 테마가 바뀌었다는 알림을 받을 때 이 표시를 읽어 다시 그린다.
     public static void SetDarkMode(IntPtr hwnd, bool dark)
     {
         // 창이 없으면 아래의 열거가 화면의 모든 최상위 창을 돈다.

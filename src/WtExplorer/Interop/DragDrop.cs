@@ -39,7 +39,7 @@ internal static partial class Native
     [DllImport("user32.dll")]
     public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
 
-    // 그 폴더를 연 창(뷰의 바탕)에 놓을 때 셸이 쓰는 대상이다. 옮기기·복사의 선택과 확인·진행 창은 이것이 정하고, owner는 그 창들의 부모다. 놓을 수 없는 폴더이면 null이다.
+    // 뷰의 바탕에 놓을 때 셸이 쓰는 대상이라 옮기기·복사의 선택과 확인·진행 창을 이것이 정한다. owner는 그 창들의 부모다.
     public static IDropTarget? DropTargetOf(byte[] pidl, IntPtr owner)
     {
         if (ShellPath.FolderOf(pidl) is not { } folder)

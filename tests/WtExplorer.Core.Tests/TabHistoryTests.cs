@@ -32,15 +32,12 @@ public class TabHistoryTests
         Assert.Same(search, history.Arrive([1, 9], _ => false, Traveler.None, isKnown: false, known: null));
         Assert.Same(folder, history.Place);
 
-        // 같은 이름의 검색으로 바꾸면 그 검색을 적은 칸도 바뀐다.
         var again = new FolderSearch("q", folder, [1, 9]);
         history.AddSearch(again, search);
         Assert.Same(again, history.Arrive([1, 9], _ => false, Traveler.None, isKnown: false, known: null));
 
-        // 이력에 있는 검색은 남고, 이력에 없고 닿을 수 없는 검색은 지운다.
         history.Arrive(other, _ => false, Traveler.None, isKnown: false, known: null);
 
-        // 시킨 곳으로 검색을 알면 그곳의 검색을 찾는 비교 없이 칸에 적는다.
         trigger = again.Results;
         duringCompare = () => Assert.Fail("검색을 찾는 비교를 했다.");
         Assert.True(history.TryKnow([1, 9], out var known));
@@ -52,13 +49,11 @@ public class TabHistoryTests
         history.Arrive([3], _ => false, Traveler.None, isKnown: false, known: null);
         Assert.Equal([again], history.Searches);
 
-        // 그곳의 검색을 찾는 비교 중 뒤의 닿음이 먼저 적히면 앞 닿음은 지난 곳이라 검색을 돌려주거나 칸에 적지 않는다.
         trigger = again.Results;
         duringCompare = () => Assert.Null(history.Arrive([4], _ => false, Traveler.None, isKnown: false, known: null));
         Assert.Null(history.Arrive([1, 9], _ => false, Traveler.None, isKnown: false, known: null));
         Assert.Equal([4], history.Place);
 
-        // 닿은 곳의 검색을 찾는 비교 중 검색한 폴더의 이름이 바뀌면 그 검색을 버리고, 그 검색을 적었거나 찾던 칸은 검색한 폴더의 새 위치로 고쳐 적어 이웃한 같은 위치와 합친다.
         trigger = again.Results;
         duringCompare = () => history.Rewrite([again], [again], location => location.AsSpan().SequenceEqual(folder) ? renamed : null, _ => null);
         Assert.Null(history.Arrive([1, 9], _ => false, Traveler.None, isKnown: false, known: null));
@@ -73,7 +68,7 @@ public class TabHistoryTests
 
         Assert.False(history.CanGoBack);
 
-        // 고쳐 적는 동안 버린 검색의 결과에 닿은 칸도 검색한 폴더의 새 위치로 고쳐 적는다(그 칸은 버린 검색을 알아보지 못해 검색 아님으로 적힘).
+        // 고쳐 적는 동안 닿은 [5, 9]는 버린 검색을 알아보지 못해 검색 아님으로 적혀, 위치 비교로만 버린 검색의 결과임을 알 수 있다.
         var moving = new FolderSearch("r", renamed, [5, 9]);
         history.AddSearch(moving, null);
         byte[] renamedAgain = [6];
@@ -95,7 +90,7 @@ public class TabHistoryTests
         Assert.Equal(renamedAgain, history.Place);
         Assert.False(history.CanGoBack);
 
-        // 고쳐 적는 동안 다른 폴더에서 같은 이름으로 만든 검색의 결과에 닿은 칸은 버린 검색으로 보지 않는다(셸은 결과 폴더를 이름으로 견줌).
+        // 셸은 결과 폴더를 이름으로 견줘, 다른 폴더에서 같은 이름으로 만든 검색을 버린 검색으로 잘못 볼 수 있다.
         var leaving = new FolderSearch("s", renamedAgain, [6, 9]);
         history.AddSearch(leaving, null);
         var fresh = new FolderSearch("s", other, [6, 9]);

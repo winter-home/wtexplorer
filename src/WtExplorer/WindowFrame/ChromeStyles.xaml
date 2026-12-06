@@ -4,10 +4,8 @@
                     xmlns:interop="clr-namespace:WtExplorer.Interop"
                     xmlns:local="clr-namespace:WtExplorer.WindowFrame">
     <!--
-        그룹 줄과 탭 줄은 제목 표시줄 자리에 놓인다. 눌러 쓰는 요소의 스타일은 WindowChrome.IsHitTestVisibleInChrome을 켠다.
+        제목 표시줄 자리에서 눌러 쓰는 요소의 스타일은 WindowChrome.IsHitTestVisibleInChrome을 켠다.
         창 틀은 이 표시가 없는 곳을 제목 표시줄로 판정하므로, 표시가 빠진 요소는 누르면 창이 끌린다.
-
-        항목은 모델 객체가 아니라 표시용 객체에 바인딩한다. 이유는 StripEntries.cs에 있다.
     -->
     <Style x:Key="Chrome.FlatButton" TargetType="ButtonBase">
         <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
@@ -62,10 +60,7 @@
         </Style.Triggers>
     </Style>
 
-    <!--
-        명령 모음에서 글자를 보이며 메뉴를 띄우는 버튼이다. 앞의 글리프는 Tag로, 글자는 Content로 준다.
-        메뉴를 띄우므로 글리프의 글꼴은 내용에 준다(Chrome.CrumbArrow의 설명).
-    -->
+    <!-- 앞의 글리프는 Tag로, 글자는 Content로 준다. 메뉴가 글꼴을 물려받지 않게 글리프의 글꼴은 버튼이 아니라 내용에 준다. -->
     <Style x:Key="Chrome.CommandButton" TargetType="Button" BasedOn="{StaticResource Chrome.FlatButton}">
         <Setter Property="Height" Value="{StaticResource Chrome.ButtonSize}" />
         <Setter Property="Padding" Value="{StaticResource Chrome.ItemPadding}" />
@@ -91,7 +86,6 @@
         <Setter Property="Background" Value="{DynamicResource Border.Subtle}" />
     </Style>
 
-    <!-- 그룹·탭 사이의 구분선이다. 보일지는 줄(StripList)이 이웃이 강조됐는지 보고 정한다. -->
     <Style x:Key="Chrome.ItemSeparator" TargetType="Border">
         <Setter Property="Width" Value="1" />
         <Setter Property="Height" Value="16" />
@@ -103,7 +97,6 @@
         <Setter Property="Visibility" Value="Hidden" />
     </Style>
 
-    <!-- 주소 줄의 경로 단계다. 탐색 버튼처럼 포커스를 받지 않는다. -->
     <Style x:Key="Chrome.CrumbButton" TargetType="Button" BasedOn="{StaticResource Chrome.FlatButton}">
         <Setter Property="Height" Value="{StaticResource Chrome.CrumbHeight}" />
         <Setter Property="Padding" Value="6,0" />
@@ -111,10 +104,7 @@
         <Setter Property="Focusable" Value="False" />
     </Style>
 
-    <!--
-        단계 사이의 구분 화살표다. 누르면 앞 단계의 하위 폴더 목록이 뜬다.
-        메뉴를 띄우는 버튼은 글리프의 글꼴을 버튼이 아니라 내용에 준다. 버튼에 주면 메뉴가 그 글꼴을 물려받는다.
-    -->
+    <!-- 메뉴를 띄우는 버튼은 글리프의 글꼴을 버튼이 아니라 내용에 준다. 버튼에 주면 메뉴가 그 글꼴을 물려받는다. -->
     <Style x:Key="Chrome.CrumbArrow" TargetType="Button" BasedOn="{StaticResource Chrome.FlatButton}">
         <Setter Property="Height" Value="{StaticResource Chrome.CrumbHeight}" />
         <Setter Property="Padding" Value="4,0" />
@@ -128,12 +118,12 @@
         </Setter>
     </Style>
 
-    <!-- 위치 목록 메뉴의 항목이다. 아이콘은 한 번만 읽는다. 읽을 때마다 셸에 묻는다. -->
+    <!-- 아이콘은 읽을 때마다 셸에 물으므로 한 번만 읽는다. -->
     <DataTemplate x:Key="Chrome.LocationItem" DataType="{x:Type interop:ShellLocation}">
         <DockPanel>
             <Image DockPanel.Dock="Left" Width="{StaticResource Chrome.IconSize}" Height="{StaticResource Chrome.IconSize}"
                    Margin="{StaticResource Chrome.LeadingSpacing}" Source="{Binding Icon, Mode=OneTime}" />
-            <!-- 앞부분이 같고 끝만 다른 긴 이름은 줄이면 구분되지 않는다. 온전한 이름을 풍선 도움말로 보인다. 도움말도 너비가 묶여 있어 줄을 바꾼다. -->
+            <!-- 앞부분이 같고 끝만 다른 긴 이름은 줄이면 구분되지 않아 온전한 이름을 풍선 도움말로 보인다. -->
             <TextBlock Text="{Binding Name, Mode=OneTime}" MaxWidth="360" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
                 <TextBlock.ToolTip>
                     <TextBlock Text="{Binding Name, Mode=OneTime}" TextWrapping="Wrap" />
@@ -142,8 +132,7 @@
         </DockPanel>
     </DataTemplate>
 
-    <!-- 포커스를 받지 않아 그룹 이름을 고치는 중에 눌러도 편집이 이어진다. -->
-    <!-- 그룹·탭 줄 안의 버튼이다. 항목이 줄 아래쪽에 붙으므로 버튼도 아래에서 맞춰 항목의 가운데에 둔다(항목 32, 버튼 28). -->
+    <!-- 항목이 줄 아래쪽에 붙으므로 버튼도 아래에서 맞춰 항목의 가운데에 둔다(항목 32, 버튼 28). -->
     <Style x:Key="Chrome.RowButton" TargetType="ButtonBase" BasedOn="{StaticResource Chrome.IconButton}">
         <Setter Property="VerticalAlignment" Value="Bottom" />
         <Setter Property="Margin" Value="0,0,0,2" />
@@ -180,8 +169,8 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <!--
-                            버튼은 눌러 쓰는 자리라는 표시를 가진 바탕으로 감싼다. 끝에 닿아 꺼진 버튼 위의 포인터는 켜져 있는 조상으로 판정되므로,
-                            바탕이 없으면 그 자리가 제목 표시줄이 되어 이어 누른 클릭이 창을 최대화한다.
+                            끝에 닿아 꺼진 버튼 위의 포인터는 켜져 있는 조상으로 판정되므로, 눌러 쓰는 표시를 가진 바탕이 없으면
+                            그 자리가 제목 표시줄이 되어 이어 누른 클릭이 창을 최대화한다.
                         -->
                         <Border Background="Transparent" WindowChrome.IsHitTestVisibleInChrome="True">
                             <RepeatButton x:Name="PART_Back" Style="{StaticResource Chrome.ScrollButton}" Content="&#xE76B;"
@@ -189,16 +178,13 @@
                         </Border>
                         <!--
                             항목 단위로 스크롤하면 넘친 폭을 항목 개수로 알려 줘 스크롤 버튼을 보일지 폭으로 판정할 수 없다.
-                            줄의 여백은 스크롤되는 내용 안에 둔다. 선택된 탭의 아래 곡선이 첫 탭 앞과 끝 탭 뒤의 여백으로 뻗는다.
+                            선택된 탭의 아래 곡선이 첫 탭 앞과 끝 탭 뒤의 여백으로 뻗으므로 줄의 여백은 스크롤되는 내용 안에 둔다.
                         -->
                         <ScrollViewer x:Name="PART_Scroll" Grid.Column="1" Focusable="False" CanContentScroll="False"
                                       HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
                             <ItemsPresenter Margin="{TemplateBinding Padding}" />
                         </ScrollViewer>
-                        <!--
-                            컨트롤이 스크롤 영역의 왼쪽 끝에서 잰 거리만큼 옮긴다. 왼쪽 맞춤이 아니면 자리가 어긋난다.
-                            그룹·탭 항목은 줄 아래쪽에 붙으므로 높이도 아래에서 맞춰 항목의 가운데에 둔다.
-                        -->
+                        <!-- 컨트롤이 스크롤 영역의 왼쪽 끝에서 잰 거리만큼 옮기므로 왼쪽 맞춤이어야 한다. 항목이 줄 아래쪽에 붙어 높이도 아래에서 맞춘다. -->
                         <Border x:Name="PART_DropMark" Grid.Column="1" Width="2" Height="24" Margin="0,0,0,4" CornerRadius="1" HorizontalAlignment="Left" VerticalAlignment="Bottom"
                                 Background="{DynamicResource {x:Static SystemColors.AccentColorBrushKey}}" IsHitTestVisible="False" Visibility="Collapsed" />
                         <Border Grid.Column="2" Background="Transparent" WindowChrome.IsHitTestVisibleInChrome="True">
@@ -245,11 +231,10 @@
     </Style>
 
     <!--
-        선택된 그룹·탭의 면이다. 아래 모서리를 바깥으로 말아 아래 줄의 면(그룹은 탭 줄, 탭은 본문)과 이어 붙이고 그림자로 띠에서 드러낸다.
         윗모서리(Chrome.TabCornerRadius)와 아래 곡선의 반지름은 같아야 하는데 경로 데이터가 리소스를 참조하지 못하므로 곡선은 여기에 직접 쓴다.
         곡선은 이웃 항목 자리로 나가므로 쓰는 쪽은 선택된 항목을 맨 위에 그리고 판정에서 뺀다.
         그림자가 아래 곡선까지 따라가도록 면과 곡선을 한 묶음으로 그린다.
-        그림자는 줄의 스크롤 영역이 자른다. 흐림이 항목 위 여백(줄 높이 − 항목 높이)보다 크면 위쪽이 잘려 위 줄과의 사이에 경계가 생긴다.
+        그림자는 줄의 스크롤 영역이 자른다. 흐림이 항목 위 여백(줄 높이 − 항목 높이)보다 크면 위 줄과의 사이에 경계가 생긴다.
     -->
     <ControlTemplate x:Key="Chrome.Lift" TargetType="Control">
         <Grid>
@@ -288,18 +273,18 @@
                             </Grid.ColumnDefinitions>
                             <Ellipse Style="{StaticResource Chrome.GroupDot}" local:GroupFill.Color="{Binding Color}" />
                             <!--
-                                선택되면 굵게 보인다. 두 굵기를 늘 배치해 폭을 둘 중 넓은 쪽으로 고정하고 보이는 쪽만 바꾼다.
-                                굵기만 바꾸면 선택이 바뀔 때 이웃 항목이 밀린다. 숫자처럼 보통 굵기가 더 넓은 글자도 있다.
+                                두 굵기를 늘 배치해 폭을 둘 중 넓은 쪽으로 고정한다. 굵기만 바꾸면 선택이 바뀔 때 이웃 항목이 밀린다.
+                                숫자처럼 보통 굵기가 더 넓은 글자도 있다.
                             -->
                             <Grid x:Name="Label" Grid.Column="1" VerticalAlignment="Center" MaxWidth="{StaticResource Chrome.TabMaxWidth}">
                                 <TextBlock x:Name="LabelBold" Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Visibility="Hidden" />
                                 <TextBlock x:Name="LabelText" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                             </Grid>
                             <!--
-                                이름을 고치는 칸이다. 기본 입력 칸은 줄보다 크므로 항목의 높이와 글자 크기에 맞추고, 글자가 이름 자리에 오게 테두리와 안쪽 여백, 입력 칸이 글자 앞에 두는 틈만큼 왼쪽으로 당긴다.
+                                기본 입력 칸은 줄보다 크므로 항목의 높이와 글자 크기에 맞추고, 글자가 이름 자리에 오게 테두리와 안쪽 여백, 입력 칸이 글자 앞에 두는 틈만큼 왼쪽으로 당긴다.
                                 너비 한도가 없으면 긴 이름을 입력할 때 줄을 다 차지한다.
-                                스타일은 Fluent 테마의 지우기 버튼이 없는 입력 칸 스타일을 쓴다. 기본 스타일의 지우기 버튼은 누르면 포커스를 가져가 편집을 끝내고,
-                                칸이 포커스를 가질 때만 자리를 차지해 줄의 배치를 흔든다. 이 스타일 키는 테마가 정한 것이라, 테마에서 없어지면 알림 없이 기본 스타일로 돌아간다.
+                                Fluent 테마의 지우기 버튼이 없는 스타일을 쓴다. 기본 스타일의 지우기 버튼은 누르면 포커스를 가져가 편집을 끝내고, 칸이 포커스를 가질 때만 자리를 차지해 줄의 배치를 흔든다.
+                                이 스타일 키는 테마가 정한 것이라, 테마에서 없어지면 알림 없이 기본 스타일로 돌아간다.
                             -->
                             <TextBox x:Name="NameBox" Grid.Column="1" Visibility="Collapsed" Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}"
                                      local:RenameBox.IsActive="{Binding IsRenaming}" Style="{DynamicResource DefaultTextBoxBaseStyle}"
@@ -435,7 +420,7 @@
                         <DataTrigger Binding="{Binding IsPinned}" Value="True">
                             <Setter TargetName="Pin" Property="Visibility" Value="Visible" />
                         </DataTrigger>
-                        <!-- 닫을 수 없는 탭에는 눌러도 아무 일이 없는 버튼을 보이지 않는다. 자리는 남겨 탭 너비가 바뀌지 않게 한다. -->
+                        <!-- 자리는 남겨 탭 너비가 바뀌지 않게 한다. -->
                         <DataTrigger Binding="{Binding CanClose}" Value="False">
                             <Setter TargetName="Close" Property="Visibility" Value="Hidden" />
                         </DataTrigger>

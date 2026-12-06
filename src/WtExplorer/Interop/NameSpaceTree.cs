@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace WtExplorer.Interop;
 
-// 탐색기의 탐색 창이 쓰는 트리 컨트롤이다. 쓰지 않는 메서드는 vtable의 자리만 둔다. 부르면 안 된다.
+// 쓰지 않는 메서드는 vtable의 자리만 둔다. 부르면 안 된다.
 [ComImport, Guid("7cc7aed8-290e-49bc-8945-c1401cc9306c"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface INameSpaceTreeControl2
 {
@@ -30,7 +30,7 @@ internal interface INameSpaceTreeControl2
     void SetControlStyle2(uint mask, uint style);
 }
 
-// 트리가 알리는 일이다. 쓰지 않는 인자는 주소로 받는다. 항목마다 오는 알림(더해짐, 지워짐)에서 래퍼를 만들지 않는다.
+// 쓰지 않는 인자는 주소로 받는다. 항목마다 오는 알림(더해짐, 지워짐)에서 래퍼를 만들지 않는다.
 [ComImport, Guid("93d77985-b3d8-4484-8318-672cdda002ce"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface INameSpaceTreeControlEvents
 {
@@ -101,7 +101,6 @@ internal static partial class Native
     [DllImport("shell32.dll")]
     private static extern int SHGetIDListFromObject([MarshalAs(UnmanagedType.IUnknown)] object item, out IntPtr pidl);
 
-    // 셸 항목의 절대 PIDL이다. 구하지 못하면 null이다.
     public static byte[]? IdListOf(object item)
     {
         if (SHGetIDListFromObject(item, out var pidl) != 0)

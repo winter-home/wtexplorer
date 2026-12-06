@@ -9,16 +9,15 @@ using WtExplorer.Interop;
 
 namespace WtExplorer.Hosting;
 
-// 탐색 창이다. 탐색기의 탐색 창이 쓰는 트리 컨트롤을 내장한다. 항목의 구성과 갱신은 그 컨트롤이 한다.
 internal sealed class TreeHost : HwndHost
 {
-    // 선택이 일으킨 넣기가 이만큼(ms) 끊기면 끝난 것으로 본다. 트리는 넣기가 끝났다고 알리지 않는다.
+    // 트리는 넣기가 끝났다고 알리지 않아, 선택이 일으킨 넣기가 이만큼(ms) 끊기면 끝난 것으로 본다.
     private const int RevealQuiet = 2000;
 
-    // 넣기가 끊기지 않아도 선택을 옮기고 이만큼(ms)이 지나면 끝난 것으로 본다. 다른 프로그램이 펼쳐 둔 폴더에 항목을 계속 만들면 넣기가 끊기지 않는다.
+    // 다른 프로그램이 펼쳐 둔 폴더에 항목을 계속 만들면 넣기가 끊기지 않는다.
     private const int RevealLimit = 10000;
 
-    // 탐색기의 탐색 창에서 한 줄의 높이다(「간격 좁게 보기」면 좁은 쪽). 그 높이는 컨트롤이 아니라 탐색기의 창이 정한다.
+    // 탐색기의 탐색 창과 같은 줄 높이다. 그 높이는 컨트롤이 아니라 탐색기의 창이 정한다.
     private const double RowHeight = 32;
     private const double CompactRowHeight = 24;
 
@@ -29,55 +28,49 @@ internal sealed class TreeHost : HwndHost
     private INameSpaceTreeControl2? _tree;
     private uint _cookie;
 
-    // 프로그램이 옮겼거나 받아들인 선택이다. 사용자가 트리를 만진 뒤(_isTouched) 트리의 선택이 이것과 다르면 사용자가 새로 고른 것이다.
-    // 선택 알림의 항목으로 가리지 않는다. 트리는 키보드로 옮긴 선택과 프로그램이 옮긴 선택을 얼마 뒤에 알려, 알림이 올 때의 선택은 그 사이 또 바뀌었을 수 있다.
+    // 사용자가 트리를 만진 뒤 트리의 선택이 이것과 다르면 사용자가 새로 고른 것이다. 선택 알림의 항목으로 가리지 않는다.
+    // 트리는 키보드로 옮긴 선택과 프로그램이 옮긴 선택을 얼마 뒤에 알려, 알림이 올 때의 선택은 그 사이 또 바뀌었을 수 있다.
     private byte[]? _settled;
 
     // 트리는 스스로도 선택을 옮긴다(시작할 때 한 항목을 고른다). 그것은 고른 것으로 알리지 않는다.
     // 선택을 바꾸지 않은 입력이면 거둔다(Unmark). 남기면 그 뒤 트리가 스스로 옮긴 선택이 사용자가 고른 것이 된다.
     private bool _isTouched;
 
-    // 선택을 읽고 고른 항목의 이름·가는 곳을 조회하는 중인 고르기다. 조회는 메시지를 돌려 그 사이 탭을 바꾸거나(Show) 또 고를 수 있다.
-    // 그러면 이것이 바뀌어 조회를 마친 고르기는 적지도 알리지도 않는다. 앱이 그 뒤 받은 입력으로 시킨 탐색의 떠남(Leave)이면 버린다.
-    // 셸이 늦게 알린 떠남과 따라가기는 앞서 시작한 탐색일 수 있어 버리지 않는다.
-    // 조회하는 동안 온 앞 탐색의 알림은 이 선택을 옮기지 않는다(Settle·ShowChoice가 둠).
+    // 고른 항목의 이름·가는 곳을 조회하는 동안 메시지가 돌아 그 사이 탭을 바꾸거나 또 고를 수 있다. 그러면 이것이 바뀌어 조회를 마친 고르기는 적지도 알리지도 않는다.
+    // 셸이 늦게 알린 떠남과 따라가기는 앞서 시작한 탐색일 수 있어 이것을 버리지 않는다.
     private object? _picking;
 
-    // 그 선택이 나타내는 폴더다. 즐겨찾기로 고정한 항목이면 가리키는 폴더이고, 그 폴더를 찾지 못했으면 없다.
+    // 선택이 고정 항목이면 그것이 가리키는 폴더다.
     private byte[]? _place;
 
-    // 프로그램이 옮긴 선택을 보이는 자리에 두는 때의 끝이다(Environment.TickCount64). 트리는 선택할 항목까지의 경로만 먼저 넣어 선택하고 각 단계의 나머지 항목을 뒤늦게 넣는다.
-    // 그 넣기가 트리의 자리 맞추기보다 늦으면 선택이 그 뒤에 들어온 줄 수만큼 아래로 밀려 화면 밖에 남는다.
-    // 넣기가 이어지는 동안 늘리고, 사용자가 트리를 만지거나(누름, 굴림, 키) 프로그램이 시키지 않은 펼침이 오면 끝낸다.
-    // 끝난 뒤에 들어오는 항목(파일 시스템의 변화, 끌어 온 것이 머물러 펼쳐진 폴더)은 사용자가 보던 자리를 옮기지 않는다.
+    // 트리는 선택할 항목까지의 경로만 먼저 넣어 선택하고 각 단계의 나머지 항목을 뒤늦게 넣는다.
+    // 그 넣기가 트리의 자리 맞추기보다 늦으면 선택이 화면 밖으로 밀려, 넣기가 이어지는 동안 선택을 다시 보이는 자리에 둔다.
+    // 사용자가 트리를 만지거나 프로그램이 시키지 않은 펼침이 오면 끝낸다. 그 뒤에 들어오는 항목은 사용자가 보던 자리를 옮기지 않는다.
     private long _revealsUntil;
     private long _revealsNoLaterThan;
     private bool _isRevealQueued;
     private bool _isSelecting;
     private bool _awaitsPlace;
 
-    // 탭을 바꿔 온 뒤 그 탭의 첫 위치를 아직 받지 않았다. 사용자가 트리를 만져 자리 맞추기(_awaitsPlace)를 끝내도 남는다.
+    // _awaitsPlace와 달리 사용자가 트리를 만져도 남는다.
     private bool _awaitsTabPlace;
 
-    // 탭마다 그 탭에서 받아들인 선택과 그것이 나타내는 폴더다. 탐색기는 탭마다 탐색 창을 따로 두어, 탭에 돌아오면 그 탭의 선택(고정 항목 등)이 그대로다.
-    // 이 트리는 탭들이 함께 쓰므로 적어 두었다가 돌아올 때 그 항목을 고른다. 적지 않으면 고정 항목을 골라 간 탭이 내 PC 아래의 같은 폴더로 간다. 탭이 없어지면 함께 놓인다.
-    // 펼침 상태는 탭들이 함께 쓴다. 탭마다 흉내 내려고 펼치면 「현재 폴더로 확장」을 끈 설정을 어기고 다른 탭에서 접은 것을 되돌린다.
+    // 탐색기는 탭마다 탐색 창을 따로 두지만 이 트리는 탭들이 함께 써, 탭에 돌아올 때 그 탭의 선택(고정 항목 등)을 다시 고른다.
+    // 적지 않으면 고정 항목을 골라 간 탭이 내 PC 아래의 같은 폴더로 간다.
+    // 펼침 상태는 탭마다 흉내 내지 않는다. 펼치면 「현재 폴더로 확장」을 끈 설정을 어기고 다른 탭에서 접은 것을 되돌린다.
     private readonly ConditionalWeakTable<FolderTab, Mark> _marks = [];
     private FolderTab? _shownTab;
 
-    // 탭마다 사용자가 트리에서 고른 항목(Item)과 그 이동이 갈 곳(Target)이다. 그 탭이 그곳에 닿으면 그 탭의 것으로 적는다.
-    // 닿기 전에 탭을 오가도 남아, 고정 항목으로 가는 탐색이 끝난 뒤 그 고정 항목을 적는다.
-    // 실패했거나 다른 곳에 닿으면 적지 않고 버려 고르기 전의 것이 남는다. 적어 두면 돌아올 때 고정 항목 대신 내 PC 쪽을 고른다.
+    // 고른 항목은 그 탭이 갈 곳에 닿을 때 적는다. 닿기 전에 탭을 오가도 남겨야 고정 항목으로 가는 탐색이 끝난 뒤 그 고정 항목을 적는다.
+    // 실패했거나 다른 곳에 닿으면 버려 고르기 전의 것이 남는다.
     private readonly ConditionalWeakTable<FolderTab, Choice> _choices = [];
 
-    // 보이는 탭이 트리에 없는 위치(휴지통)에 있다. 트리가 그 뒤 스스로 고른 항목(갤러리)을 그 탭의 것으로 적는다.
+    // 트리에 없는 위치(휴지통)에서 트리가 뒤늦게 스스로 고른 항목(갤러리)을 그 탭의 것으로 적으려고 둔다.
     private byte[]? _unplaced;
 
-    // 사용자가 트리에서 고른 탭(트리가 보이는 탭, 고른 이동을 적은 탭)과 위치(누름, 키보드로 옮긴 선택), 그 위치를 열 때 가는 폴더다. 폴더를 찾지 못했으면 null이다.
-    // 탭을 닫으면 창의 활성 탭이 트리의 보이는 탭보다 먼저 바뀌어, 창이 활성 탭으로 다시 정하면 고른 이동을 적은 탭과 시킨 탭이 갈린다.
+    // 탭을 함께 넘긴다. 탭을 닫으면 창의 활성 탭이 트리의 보이는 탭보다 먼저 바뀌어, 창이 활성 탭으로 다시 정하면 고른 이동을 적은 탭과 시킨 탭이 갈린다.
     public event Action<FolderTab?, ShellLocation, byte[]?>? Chosen;
 
-    // 새 탭으로 열라고 한 위치(가운데 버튼, Ctrl+누름, 메뉴의 「새 탭에서 열기」)와 가는 폴더다. 탭은 그때 트리가 보이는 탭이다.
     public event Action<FolderTab?, ShellLocation, byte[]?>? Opened;
 
     public void SetDark(bool dark)
@@ -89,12 +82,9 @@ internal sealed class TreeHost : HwndHost
         }
     }
 
-    // 키 입력이 트리로 가게 한다. 포커스는 이 창이 받아 트리로 넘긴다.
     public void FocusTree() => Native.SetFocus(_hwnd);
 
-    // 보이는 탭이 바뀌었다. 선택이 그 탭의 폴더를 나타내게 한다. 위치를 아직 모르는 탭이면(place가 null) 지금의 선택을 받아들이기만 한다.
     // 사용자가 옮기고 아직 알려지지 않은 선택은 앞 탭에서 고른 것이라 버린다. 두면 그 알림이 새로 보이는 탭을 옮긴다.
-    // 그 탭이 고른 곳으로 아직 가는 중이면(isGoingTo) 선택을 고른 항목에 둔다(Follow와 같음).
     public void Show(FolderTab tab, byte[]? place, Func<byte[], bool> isGoingTo)
     {
         _shownTab = tab;
@@ -106,7 +96,6 @@ internal sealed class TreeHost : HwndHost
             ShowChoice(choice);
         }
 
-        // 위치를 아직 모르는 탭이면 첫 위치를 받을 때 한다.
         _awaitsPlace = place is null;
         _awaitsTabPlace = place is null;
         if (place is not null)
@@ -115,9 +104,8 @@ internal sealed class TreeHost : HwndHost
         }
     }
 
-    // 탭(보이지 않는 탭, 위치가 없는 탭 포함)의 위치(place)가 바뀌었거나 그 탭의 탐색이 실패했다. isGoingTo는 그 탭의 뷰가 그 폴더로 가는 중인지다.
     // 탭은 부르는 쪽이 넘긴다. 탭을 닫는 동안 보이는 탭이 바뀌기 전에 다른 탭의 알림이 올 수 있어, 보이는 탭으로 미루어 정하면 다른 탭의 고른 이동을 끝낸다.
-    // 그 탭에서 고른 이동을 끝내고, 보이는 탭이고 위치가 있으면 선택을 맞춘다. 사용자가 옮기고 아직 알려지지 않은 선택이 있으면 그것을 둔다. 곧 그 선택으로 탭이 이동한다.
+    // 사용자가 옮기고 아직 알려지지 않은 선택은 둔다. 곧 그 선택으로 탭이 이동한다.
     public void Follow(FolderTab tab, byte[]? place, Func<byte[], bool> isGoingTo)
     {
         var end = End(tab, place, isGoingTo, out var choice);
@@ -132,16 +120,15 @@ internal sealed class TreeHost : HwndHost
             return;
         }
 
-        // 아직 고른 곳으로 가는 중이면 선택을 고른 항목에 둔다(새 탭으로 열지 못한 Ctrl+누름이 옮겼으면 되돌림). 탭을 바꿔 온 뒤의 첫 위치여도 같다.
         if (end == ChoiceEnd.Going)
         {
             ShowChoice(choice!);
             return;
         }
 
-        // 탭을 바꿔 온 뒤의 첫 위치는 탭을 바꿔 온 것으로 다룬다. 앞 탭의 선택이 같은 폴더를 나타내도(같은 고정 항목을 새 탭으로 엶) 그 탭의 선택은 아니다.
-        // 선택이 이 폴더를 나타내지 않을 때(새 탭으로 열지 못한 Ctrl+누름이 옮긴 선택 등)도 적어 둔 항목으로 돌아온다. 폴더를 고르면 그 탭의 고정 항목을 잃는다.
-        // 고른 이동이 닿지 못했으면 고르기 전의 기억으로 돌아오고, 닿았으면 방금 적은 항목을 고른다(닿기 전에 탭에 돌아와 폴더를 골랐을 수 있음).
+        // 탭을 바꿔 온 뒤의 첫 위치는 앞 탭의 선택이 같은 폴더를 나타내도(같은 고정 항목을 새 탭으로 엶) 그 탭의 선택이 아니다.
+        // 선택이 이 폴더를 나타내지 않을 때도 폴더가 아니라 적어 둔 항목으로 돌아온다. 폴더를 고르면 그 탭의 고정 항목을 잃는다.
+        // 고른 이동이 끝났으면 닿기 전에 탭에 돌아와 폴더를 골랐을 수 있어 적어 둔 항목을 다시 고른다.
         var reselects = _awaitsTabPlace || end is ChoiceEnd.Dropped or ChoiceEnd.Reached || !IsSame(_place, place);
         Settle(place, keepsUnnoticed: true, reselects ? Marked(place) : null);
         _awaitsTabPlace = false;
@@ -152,8 +139,7 @@ internal sealed class TreeHost : HwndHost
         }
     }
 
-    // 탭을 바꿔 온 폴더다. 선택이 이미 그 폴더를 나타내 옮기지 않았어도 보이는 자리에 두고, 이어지는 넣기도 다시 기다린다.
-    // 같은 폴더를 보이던 앞 탭에서 사용자가 굴려 두었거나, 그 굴림이 넣기가 끝나기 전이었을 수 있다.
+    // 선택이 이미 그 폴더를 나타내도 다시 보이는 자리에 두고 넣기를 기다린다. 같은 폴더를 보이던 앞 탭에서 사용자가 굴려 두었거나, 그 굴림이 넣기가 끝나기 전이었을 수 있다.
     private void Reshow(byte[] place)
     {
         if (IsSame(_place, place))
@@ -163,11 +149,8 @@ internal sealed class TreeHost : HwndHost
         }
     }
 
-    // 그 탭에서 고른 이동을 판정한다. 탭이 아직 고른 곳으로 가는 중이면 남긴다(밀려난 앞 탐색의 늦은 완료, 그 뒤 시켜 거절된 탐색의 실패).
-    // 가는 중이 아니고 탭이 그곳에 있으면 닿은 것으로 적는다. 늦게 넘겨 온 다른 탐색의 실패가 닿음 알림보다 먼저 와도 탭은 그곳에 있다.
-    // 그 밖이면 고른 이동이 실패했거나 이미 다른 탐색이 대신한 것이다. 곧바로 실패한 고르기(시키지 못함)면 그것이 대신한 앞 고른 이동으로 다시 판정한다.
-    // 가는 중인 것을 먼저 본다. 곧바로 실패한 새 고르기가 지금 위치를 고른 것이어도 앞 고른 이동이 가는 중이면 그것이 남는다.
-    // 검색 결과를 보는 탭은 검색한 폴더에 있는 것으로 본다(트리가 그 폴더로 나타냄).
+    // 가는 중인 것을 먼저 본다. 밀려난 앞 탐색의 늦은 완료나 거절된 탐색의 실패가 와도, 곧바로 실패한 새 고르기가 지금 위치를 고른 것이어도 가는 중인 고른 이동이 남아야 한다.
+    // 늦게 넘겨 온 다른 탐색의 실패가 닿음 알림보다 먼저 올 수 있어, 닿음은 탭이 그곳에 있는지로 본다.
     // 셸 비교는 메시지를 돌려 그 사이 새로 고를 수 있다. 판정하는 동안 그 탭의 고른 이동이 바뀌었으면 새 고르기의 흐름에 맡기고 손대지 않는다.
     private ChoiceEnd End(FolderTab tab, byte[]? place, Func<byte[], bool> isGoingTo, out Choice? choice)
     {
@@ -204,7 +187,7 @@ internal sealed class TreeHost : HwndHost
 
     private static bool IsGoing(Choice choice, Func<byte[], bool> isGoingTo) => choice.Target is not null && isGoingTo(choice.Target);
 
-    // 가는 중인 고른 항목으로 선택을 돌린다. 닿기 전이라 그 탭의 것으로 적지 않는다. 사용자가 옮기고 아직 알려지지 않은 선택은 둔다.
+    // 닿기 전이라 그 탭의 것으로 적지 않는다.
     private void ShowChoice(Choice choice)
     {
         var selected = Selected();
@@ -224,11 +207,9 @@ internal sealed class TreeHost : HwndHost
         Arm();
     }
 
-    // 보이는 탭에서 적어 둔 항목이다. 없거나 그 뒤 탭이 다른 곳으로 갔으면 폴더다.
     private byte[]? Marked(byte[]? place) =>
         place is not null && _shownTab is not null && _marks.TryGetValue(_shownTab, out var mark) && IsSame(mark.Place, place) ? mark.Item : place;
 
-    // 보이는 탭의 선택을 받아들였다. 고르라고 한 항목(item)을 그 탭이 그 폴더(place)에 있는 동안 돌아올 때 고를 항목으로 적는다.
     // 펼치지 않아 대신 선택된 상위는 적지 않는다. 그것은 돌아올 때의 펼침과 설정으로 다시 정해진다.
     // 새 탭으로 여는 누름이 받아들인 선택(Open)은 새 탭의 것이라 적지 않는다.
     private void Remember(FolderTab? tab, byte[]? item, byte[]? place)
@@ -246,10 +227,9 @@ internal sealed class TreeHost : HwndHost
         _revealsNoLaterThan = now + RevealLimit;
     }
 
-    // 보이는 탭이 다른 곳으로 떠나기 시작했다. 사용자가 옮기고 아직 알려지지 않은 선택은 그보다 앞선 조작이라 버린다.
-    // 두면 그 알림이 뒤에 한 이동(뒤로 가기 등)을 되돌린다.
-    // 트리에서 고른 이동이면 버릴 것이 없다. 그 이동을 시키는 호출 안에서 알려 오고, 고른 선택은 그 전에 받아들였다.
-    // isRequested는 앱이 받은 입력(뒤로·위로·주소 등)으로 시킨 탐색인지다. 그러면 조회 중인 고르기보다 뒤의 입력이라 그 고르기도 버린다.
+    // 사용자가 옮기고 아직 알려지지 않은 선택은 떠남보다 앞선 조작이라 버린다. 두면 그 알림이 뒤에 한 이동(뒤로 가기 등)을 되돌린다.
+    // 트리에서 고른 이동은 그 이동을 시키는 호출 안에서 떠남을 알려 오고, 고른 선택은 그 전에 받아들였다.
+    // 앱이 받은 입력으로 시킨 탐색(isRequested)은 조회 중인 고르기보다 뒤의 입력이라 그 고르기도 버린다.
     public void Leave(bool isRequested)
     {
         if (isRequested)
@@ -260,8 +240,6 @@ internal sealed class TreeHost : HwndHost
         Settle(null, keepsUnnoticed: false);
     }
 
-    // marked는 탭을 바꿔 올 때 그 탭을 나타낼 항목이다(적어 둔 항목, 아니면 폴더). 같은 폴더라도 선택이 그 항목이 아니면 다시 고른다.
-    // 적어 둔 항목이 없어졌으면(고정을 풂, 지워짐) 폴더를 고른다.
     private void Settle(byte[]? place, bool keepsUnnoticed, byte[]? marked = null)
     {
         var selected = Selected();
@@ -310,8 +288,8 @@ internal sealed class TreeHost : HwndHost
             return;
         }
 
-        // 트리에 없는 위치(휴지통)다. 셸이 그 자리에서 고른 항목(갤러리)은 이 탭의 것으로 적는다. 트리가 뒤늦게 고르기도 한다(Notice).
-        // 고른 것 없이 앞 탭의 선택이 남았으면 지운다. 두면 다른 탭의 선택이 이 탭의 것으로 보이고, 돌아올 때마다 남는다.
+        // 트리에 없는 위치(휴지통)다. 셸이 그 자리에서 고른 항목(갤러리)은 이 탭의 것으로 적는다.
+        // 앞 탭의 선택이 남았으면 지운다. 두면 다른 탭의 선택이 이 탭의 것으로 보이고, 돌아올 때마다 남는다.
         _revealsUntil = 0;
         _unplaced = place;
         var remaining = Selected();
@@ -358,7 +336,6 @@ internal sealed class TreeHost : HwndHost
         }
     }
 
-    // 마우스 버튼과 휠(WM_LBUTTONDOWN부터 WM_MOUSEHWHEEL까지), 스크롤 막대를 누름, 키다.
     // WPF의 키 처리보다 먼저 본다(ThreadFilterMessage). 뒤에 보면 트리에 포커스를 두고 누른 창 단축키(탭 전환)가 연 때를 그 키가 끝낸다.
     private void WatchTouch(ref MSG msg, ref bool handled)
     {
@@ -372,10 +349,9 @@ internal sealed class TreeHost : HwndHost
         }
     }
 
-    // 그 위치의 항목을 선택한다. 펼치면(expands) 거기까지 펼치고, 아니면 보이는 가장 가까운 상위를 선택한다. 트리는 선택을 보이는 자리로 옮긴다.
-    // 보이는 상위가 없는 위치(휴지통)면 셸은 성공을 돌려주고 선택을 그대로 두거나 다른 항목(갤러리)을 고른다. 그것은 고르지 못한 것으로 본다.
-    // 적어 둔 항목(acceptsRoot가 거짓)을 고를 때는 뿌리(바탕 화면)를 상위로 치지 않는다. 뿌리는 모든 위치의 상위라, 뿌리가 보일 때(모든 폴더 표시) 없어진 고정 항목을 골라도 성공이 되어 폴더로 물러나지 않는다.
-    // 탭의 폴더는 뿌리를 접어 두었으면 뿌리가 보이는 가장 가까운 상위다.
+    // 보이는 상위가 없는 위치(휴지통)면 셸은 성공을 돌려주고 선택을 그대로 두거나 다른 항목(갤러리)을 고르므로, 고른 결과를 다시 읽어 본다.
+    // 적어 둔 항목을 고를 때는 뿌리(바탕 화면)를 상위로 치지 않는다. 뿌리가 보일 때(모든 폴더 표시) 없어진 고정 항목을 골라도 성공이 되어 폴더로 물러나지 않는다.
+    // 탭의 폴더는 뿌리를 접어 두었으면 뿌리가 보이는 가장 가까운 상위라 뿌리도 친다.
     private bool Select(byte[] idList, bool expands, bool acceptsRoot)
     {
         var state = expands ? Native.NSTCIS_SELECTED : Native.NSTCIS_SELECTEDNOEXPAND;
@@ -449,7 +425,6 @@ internal sealed class TreeHost : HwndHost
 
     private static bool IsSame(byte[]? a, byte[]? b) => a is null || b is null ? a == b : Native.ILIsEqual(a, b);
 
-    // 선택이 바뀌었다고 알려 왔거나 항목(clicked)이 눌렸다. 사용자가 트리를 만진 뒤 선택이 받아들인 것과 달라졌으면 사용자가 고른 것이다.
     // 받아들인 선택 그대로여도 그 항목을 누른 것이면 다시 알린다. 탭이 그 뒤 다른 곳으로 갔으면 눌러서 돌아올 수 있어야 한다.
     private void Notice(byte[]? clicked)
     {
@@ -557,8 +532,8 @@ internal sealed class TreeHost : HwndHost
             Native.NSTCS_HASEXPANDOS | Native.NSTCS_ROOTHASEXPANDO | Native.NSTCS_FADEINOUTEXPANDOS | Native.NSTCS_FULLROWSELECT
             | Native.NSTCS_SHOWSELECTIONALWAYS | Native.NSTCS_NOINFOTIP | Native.NSTCS_AUTOHSCROLL | Native.NSTCS_ALLOWJUNCTIONS);
 
-        // 「고정된 것만」은 탐색기의 탐색 창에 나오는 항목만 남긴다. 뿌리(바탕 화면) 아래에서 홈·즐겨찾기로 고정한 폴더·내 PC·네트워크가 그렇게 나온다.
-        // 「모든 폴더 표시」를 켠 탐색기는 이 표시 없이 뿌리를 보이고, 바탕 화면에 놓인 폴더가 모두 나온다. 탐색기는 그 설정을 새 창부터 따른다.
+        // 「고정된 것만」이 있어야 뿌리 아래에 탐색기의 탐색 창과 같은 항목(홈·고정한 폴더·내 PC·네트워크)만 나온다. 「모든 폴더 표시」를 켠 탐색기는 이 표시 없이 뿌리를 보인다.
+        // 탐색기는 그 설정을 새 창부터 따른다.
         // 「파일 시스템 알림」이 없으면 밖에서 만든 폴더가 트리에 나타나지 않고, 「여백」이 없으면 묶음 사이의 구분선이 항목에 붙는다.
         // 「하나뿐인 자식을 따라 펼치지 않음」이 없으면 하위 폴더가 하나인 폴더를 펼칠 때 그 아래까지 이어서 펼쳐진다.
         var showsAll = Native.ExplorerSetting("NavPaneShowAllFolders");
@@ -587,7 +562,6 @@ internal sealed class TreeHost : HwndHost
 
             try
             {
-                // 뿌리를 넣지 못하면 탐색 창은 빈 채로 남는다.
                 _tree.AppendRoot(root, Native.SHCONTF_FOLDERS | Native.SHCONTF_NAVIGATION_ENUM | Native.HiddenItemFlags,
                     (showsAll ? Native.NSTCRS_VISIBLE : Native.NSTCRS_HIDDEN) | Native.NSTCRS_EXPANDED, IntPtr.Zero);
             }
@@ -832,7 +806,6 @@ internal sealed class TreeHost : HwndHost
                 return NotImplemented;
             }
 
-            // 감싸지 못하면 트리가 쥔 메뉴만 남긴다.
             var found = Marshal.GetObjectForIUnknown(menu);
             if (found is not IContextMenuPass inner)
             {

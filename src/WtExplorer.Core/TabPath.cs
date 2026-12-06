@@ -16,9 +16,7 @@ public static class TabPath
         return tabPath.Equals(trimmed, comparison) || tabPath.StartsWith(trimmed + '\\', comparison);
     }
 
-    // 이름이 바뀐 위치(former)나 그 아래를 가리키던 탭 경로를 새 위치로 옮긴 글자다. 맞지 않거나 옮길 수 없으면 null이다.
-    // 탭 자신은 새 위치의 탭 경로(self)가 된다. 그 아래는 새 위치를 former와 같은 꼴로 적은 글자(below)에 남은 글자를 잇는다.
-    // 꼴이 다른 글자를 이으면 어느 쪽으로도 풀리지 않는 경로가 세션에 남는다.
+    // 아래 경로는 새 위치를 former와 같은 꼴로 적은 글자(below)에 잇는다. 꼴이 다른 글자를 이으면 어느 쪽으로도 풀리지 않는 경로가 세션에 남는다.
     public static string? Rebase(string tabPath, string former, string self, string? below)
     {
         if (!IsAtOrBelow(tabPath, former))

@@ -13,8 +13,6 @@ internal struct PROPERTYKEY
 internal struct SORTCOLUMN
 {
     public PROPERTYKEY Key;
-
-    // 1이면 오름차순, -1이면 내림차순이다.
     public int Direction;
 }
 
@@ -70,7 +68,7 @@ internal interface IShellItemArray
     void GetPropertyStore();
     void GetPropertyDescriptionList();
 
-    // 물은 속성 가운데 모든 항목에 있는 것만 낸다(how가 SIATTRIBFLAGS_AND일 때). 일부만 있으면 결과는 1(S_FALSE)이다.
+    // 물은 속성이 일부만 있으면 결과는 1(S_FALSE)이다.
     [PreserveSig] int GetAttributes(int how, uint mask, out uint attributes);
     [PreserveSig] int GetCount(out uint count);
 
@@ -130,7 +128,6 @@ internal static partial class Native
     [DllImport("shell32.dll")]
     public static extern int SHCreateItemFromIDList(byte[] pidl, ref Guid riid, out IShellItem2? item);
 
-    // 물은 속성 가운데 그 위치에 있는 것이다. 위치를 열 수 없으면 없는 것으로 본다.
     public static uint AttributesOf(byte[] pidl, uint mask)
     {
         var iid = typeof(IShellItem2).GUID;
@@ -149,7 +146,6 @@ internal static partial class Native
         }
     }
 
-    // 라이브러리로 열리고 기본 저장 위치가 있는지다. 라이브러리가 아닌 위치는 열리지 않는다.
     public static bool HasLibrarySaveFolder(byte[] pidl)
     {
         const uint STGM_READ = 0;

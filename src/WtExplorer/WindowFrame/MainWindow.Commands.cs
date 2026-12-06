@@ -12,7 +12,7 @@ namespace WtExplorer.WindowFrame;
 
 public partial class MainWindow
 {
-    // 폴더에 붙여넣을 수 있는 것의 형식이다. 파일, 셸 항목, 파일로 내주는 내용(메일의 첨부 등). 글자나 그림은 붙여넣을 수 없다.
+    // 글자나 그림은 폴더에 붙여넣을 수 없어 파일·셸 항목·파일로 내주는 내용(메일의 첨부 등)만 본다.
     private static readonly uint[] ItemFormats =
     [
         Native.CF_HDROP,
@@ -47,7 +47,7 @@ public partial class MainWindow
         DeleteButton.IsEnabled = actions.HasFlag(ViewActions.Delete);
     }
 
-    // 탐색기처럼 Shift를 누른 채 삭제하면 휴지통을 거치지 않는다. 키 상태는 누른 때에 읽는다. 실행하기까지 셸을 부르는 동안 바뀔 수 있다.
+    // 키 상태는 누른 때에 읽는다. 실행하기까지 셸을 부르는 동안 바뀔 수 있다.
     private void OnCommandClick(object sender, RoutedEventArgs e)
     {
         var action = (ViewActions)((FrameworkElement)sender).Tag;
@@ -84,7 +84,6 @@ public partial class MainWindow
         menu.IsOpen = true;
     }
 
-    // 셸 메뉴에서 읽은 항목을 버튼 아래에 띄운다. 띄울 항목이 없으면 셸 메뉴를 닫고 false를 준다.
     private bool ShowShellItems(Button button, ExplorerHost host, ShellMenu shell, IReadOnlyList<ShellMenuItem?> items)
     {
         var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom };

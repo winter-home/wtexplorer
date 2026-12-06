@@ -6,7 +6,7 @@
         xmlns:interop="clr-namespace:WtExplorer.Interop"
         xmlns:local="clr-namespace:WtExplorer.WindowFrame"
         Title="wtexplorer" Width="1100" Height="720" MinWidth="520" Background="Transparent">
-    <!-- 최소 너비보다 좁아지면 줄바꿈 없는 명령 모음의 오른쪽 끝이 잘리고, 캡션 버튼·추가 버튼·스크롤 버튼을 뺀 그룹 줄에 그룹이 설 자리가 없다. -->
+    <!-- 최소 너비보다 좁으면 줄바꿈 없는 명령 모음의 오른쪽 끝이 잘리고, 그룹 줄에 그룹이 설 자리가 없다. -->
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -14,8 +14,8 @@
             </ResourceDictionary.MergedDictionaries>
 
             <!--
-                하위 폴더가 수만 개인 폴더도 있다. Fluent 테마의 메뉴 틀은 항목을 모두 만들어 그런 폴더에서 창이 멈추므로,
-                모양은 그대로 두고 보이는 항목만 만드는 틀로 바꾼다. 높이를 묶지 않으면 이 틀에서도 항목을 모두 만든다.
+                Fluent 테마의 메뉴 틀은 항목을 모두 만들어 하위 폴더가 수만 개인 폴더에서 창이 멈추므로 보이는 항목만 만드는 틀로 바꾼다.
+                높이를 묶지 않으면 이 틀에서도 항목을 모두 만든다.
             -->
             <ContextMenu x:Key="LocationMenu" x:Shared="False" Placement="Bottom" MaxHeight="480" ItemTemplate="{StaticResource Chrome.LocationItem}"
                          MenuItem.Click="OnLocationMenuClick">
@@ -36,7 +36,7 @@
                 </ContextMenu.ItemsPanel>
             </ContextMenu>
             <!--
-                열 때마다 새로 만든다. 여는 쪽이 항목의 머리글(글자)을 표시가 든 것으로 바꿔 끼우므로 다시 쓰면 두 번째부터 글자를 읽지 못한다.
+                여는 쪽이 항목의 머리글을 표시가 든 것으로 바꿔 끼우므로 다시 쓰면 두 번째부터 글자를 읽지 못한다.
                 닫혀 있는 메뉴는 창의 트리 밖이라 실행 중에 바뀐 모드의 색도 받지 못한다.
             -->
             <ContextMenu x:Key="ViewMenu" x:Shared="False" Placement="Bottom" MenuItem.Click="OnViewKindClick">
@@ -53,10 +53,8 @@
     </Window.Resources>
     <DockPanel x:Name="FrameRoot">
         <StackPanel x:Name="ChromeRows" DockPanel.Dock="Top" TextElement.FontSize="12">
-            <!-- 목록은 남는 너비만 쓰는 칸에 둔다. 항목이 줄을 다 채워도 추가 버튼의 자리가 남는다. -->
             <DockPanel Height="{StaticResource Chrome.GroupRowHeight}" Background="{DynamicResource Surface.GroupRow}">
                 <Border x:Name="CaptionButtonSpace" DockPanel.Dock="Right" />
-                <!-- 그룹이 줄을 다 채워도 창을 끌어 옮길 자리가 오른쪽에 남게 한다. -->
                 <Grid x:Name="GroupRow" HorizontalAlignment="Left" Margin="{StaticResource Chrome.DragSpace}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition />
@@ -73,7 +71,7 @@
                             </ItemsPanelTemplate>
                         </local:StripList.ItemsPanel>
                     </local:StripList>
-                    <!-- 그룹 이름을 고치다 이 버튼을 누르면 편집이 끝나면서 줄의 배치가 달라져 버튼이 포인터 밑에서 밀려난다. 뗄 때 동작하면 그 클릭이 사라지므로 누를 때 동작한다. -->
+                    <!-- 그룹 이름을 고치다 누르면 편집이 끝나며 배치가 달라져 버튼이 포인터 밑에서 밀려나, 뗄 때 동작하면 그 클릭이 사라진다. -->
                     <Button Grid.Column="1" Style="{StaticResource Chrome.AddButton}" Content="&#xE710;" ClickMode="Press"
                             AutomationProperties.Name="새 그룹" ToolTip="새 그룹" Click="OnAddGroup" />
                 </Grid>
@@ -110,7 +108,7 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
-                        <!-- 창이 좁으면 검색 칸도 주소 칸과 함께 줄어든다. 검색 칸의 폭을 고정하면 주소 칸에 지금 폴더의 이름을 보일 자리가 남지 않는다. -->
+                        <!-- 검색 칸의 폭을 고정하면 창이 좁을 때 주소 칸에 지금 폴더의 이름을 보일 자리가 남지 않는다. -->
                         <ColumnDefinition Width="3*" />
                         <ColumnDefinition Width="*" MaxWidth="{StaticResource Chrome.SearchWidth}" />
                     </Grid.ColumnDefinitions>
@@ -124,7 +122,7 @@
                     <Button Grid.Column="3" Style="{StaticResource Chrome.IconButton}" Content="&#xE72C;" Focusable="False"
                             AutomationProperties.Name="새로 고침" ToolTip="새로 고침 (F5)" Click="OnReload" />
                     <Grid Grid.Column="4" Margin="{StaticResource Chrome.TrailingSpacing}">
-                        <!-- 칸의 모양은 입력 칸이 그린다. 경로 단계는 그 위에 겹쳐 놓고, 단계가 보이는 동안 입력 칸의 글자는 비워 둔다. -->
+                        <!-- 칸의 모양은 입력 칸이 그리고 경로 단계는 그 위에 겹친다. -->
                         <TextBox x:Name="PathBox" Style="{DynamicResource DefaultTextBoxBaseStyle}" AutomationProperties.Name="주소" KeyDown="OnPathKeyDown" />
                         <DockPanel x:Name="CrumbLayer" Background="Transparent" MouseLeftButtonDown="OnCrumbLayerMouseDown">
                             <Image x:Name="AddressIcon" DockPanel.Dock="Left" Width="{StaticResource Chrome.IconSize}" Height="{StaticResource Chrome.IconSize}"
@@ -181,7 +179,7 @@
                         </TextBlock>
                     </Grid>
                 </Grid>
-                <!-- 명령 모음의 버튼도 포커스를 받지 않는다. 명령은 뷰의 선택에 걸리고, 누른 뒤의 키 입력이 뷰에 남는다. -->
+                <!-- 명령은 뷰의 선택에 걸리고 누른 뒤의 키 입력이 뷰에 남아야 해서 포커스를 받지 않는다. -->
                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,0,8,6">
                     <Button x:Name="NewButton" Style="{StaticResource Chrome.CommandButton}" Content="새로 만들기" Tag="&#xECC8;" Focusable="False"
                             AutomationProperties.Name="새로 만들기" ToolTip="새로 만들기" Click="OnNewClick" />
@@ -203,7 +201,7 @@
                             AutomationProperties.Name="보기" ToolTip="보기" Click="OnViewClick" />
                 </StackPanel>
                 <DockPanel DockPanel.Dock="Bottom" Margin="12,2,8,2">
-                    <!-- 탐색 버튼처럼 포커스를 받지 않는다. 누른 뒤의 키 입력이 뷰에 남는다. -->
+                    <!-- 누른 뒤의 키 입력이 뷰에 남도록 포커스를 받지 않는다. -->
                     <ToggleButton x:Name="LargeIconsButton" DockPanel.Dock="Right" Style="{StaticResource Chrome.IconToggle}" Content="&#xF0E2;" Focusable="False"
                                   Tag="{x:Static core:ViewKind.LargeIcons}" AutomationProperties.Name="큰 아이콘" ToolTip="큰 아이콘 (Ctrl+Shift+2)"
                                   Click="OnViewKindClick" />
@@ -221,7 +219,7 @@
                         <ColumnDefinition MinWidth="{StaticResource Chrome.ViewMinWidth}" />
                     </Grid.ColumnDefinitions>
                     <hosting:TreeHost x:Name="Tree" />
-                    <!-- 양쪽이 내장 창이라 그 위에 겹쳐 둘 수 없다. 잡을 자리를 따로 차지하고 가운데에 선만 그린다. 포커스는 받지 않는다. 끈 뒤의 키 입력이 있던 곳에 남는다. -->
+                    <!-- 양쪽이 내장 창이라 그 위에 겹쳐 둘 수 없어 잡을 자리를 따로 차지한다. 끈 뒤의 키 입력이 있던 곳에 남도록 포커스는 받지 않는다. -->
                     <GridSplitter Grid.Column="1" MinWidth="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                                   ResizeBehavior="PreviousAndNext" Focusable="False" AutomationProperties.Name="탐색 창 너비">
                         <GridSplitter.Template>
@@ -233,7 +231,7 @@
                         </GridSplitter.Template>
                     </GridSplitter>
                     <Grid x:Name="ViewArea" Grid.Column="2">
-                        <!-- 열지 못한 탭에서 뷰 창 대신 보인다. 내장 창 위에는 그릴 수 없어 그 탭의 뷰 창을 가린다. 긴 경로로 넘치면 굴려서 버튼에 닿는다. -->
+                        <!-- 내장 창 위에는 그릴 수 없어 열지 못한 탭의 뷰 창을 가리고 보인다. 긴 경로로 넘치면 굴려서 버튼에 닿게 한다. -->
                         <ScrollViewer x:Name="ProblemPanel" Visibility="Collapsed" Focusable="False" VerticalScrollBarVisibility="Auto">
                             <StackPanel MaxWidth="480" Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <TextBlock Text="&#xE7BA;" FontFamily="Segoe Fluent Icons" FontSize="32" HorizontalAlignment="Center" Foreground="{DynamicResource Text.Secondary}" />

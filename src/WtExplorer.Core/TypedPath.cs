@@ -2,7 +2,6 @@ namespace WtExplorer.Core;
 
 public static class TypedPath
 {
-    // 주소 칸에 넣은 글자를 셸에 넘길 꼴로 정리한다. 쓸 수 없는 글자면 null이다.
     public static string? Clean(string typed)
     {
         // 탐색기의 「경로로 복사」는 경로를 따옴표로 감싼다. 환경 변수는 탐색기의 주소 칸처럼 먼저 푼다.

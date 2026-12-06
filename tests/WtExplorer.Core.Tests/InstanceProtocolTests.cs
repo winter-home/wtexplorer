@@ -39,7 +39,6 @@ public class InstanceProtocolTests
     [Fact]
     public void 상한을_넘는_목록은_앞에서부터_들어가는_만큼만_보낸다()
     {
-        // 앞에 짧은 경로가 몰려 있어도 들어가는 데까지 보낸다.
         string[] paths = [.. Enumerable.Range(0, 3000).Select(index => $"{index:D4}" + new string('a', index < 1000 ? 10 : 1000))];
         var frame = InstanceProtocol.Frame(paths);
         Assert.Equal(frame.Length - InstanceProtocol.HeaderBytes, InstanceProtocol.MessageLength(frame));

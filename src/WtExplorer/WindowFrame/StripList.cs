@@ -27,13 +27,13 @@ internal sealed class StripList : ListBox
 
     private const double EdgeZone = 24;
 
-    // 탐색기처럼 강조된 항목의 양옆에는 구분선을 그리지 않는다. 항목은 이웃의 상태를 모르므로 줄이 정해 준다.
+    // 항목은 이웃의 강조 상태를 모르므로 구분선 여부는 줄이 정한다.
     private static readonly DependencyPropertyKey SeparatedPropertyKey = DependencyProperty.RegisterAttachedReadOnly(
         "Separated", typeof(bool), typeof(StripList), new FrameworkPropertyMetadata(false));
 
     public static readonly DependencyProperty SeparatedProperty = SeparatedPropertyKey.DependencyProperty;
 
-    // 강조(포인터가 올라감·선택·끌어 온 것을 놓을 대상)는 항목 템플릿이 켠다. 놓을 대상은 끄는 동안 포인터를 잡고 있어 IsMouseOver로 알 수 없다.
+    // 강조는 항목 템플릿이 켠다. 끌어 온 것을 놓을 대상은 끄는 동안 다른 줄이 포인터를 잡고 있어 IsMouseOver로 알 수 없다.
     public static readonly DependencyProperty HighlightedProperty = DependencyProperty.RegisterAttached(
         "Highlighted", typeof(bool), typeof(StripList), new FrameworkPropertyMetadata(false, OnHighlightedChanged));
 
@@ -47,8 +47,7 @@ internal sealed class StripList : ListBox
     // 스크롤 요청은 다음 배치에서 반영된다. 그 전에 이어 온 입력은 아직 반영되지 않은 이 위치에 더해야 사라지지 않는다.
     private double? _pendingOffset;
 
-    // 항목이 넘치는지 가릴 폭이다. 스크롤 영역은 내용을 폭 제한 없이 재고, 보이는 폭은 줄인 내용에 맞춰 함께 줄어 다시 늘지 않는다.
-    // 그래서 줄이 받은 폭에서 여백을 뺀 값을 쓴다.
+    // 스크롤 영역은 내용을 폭 제한 없이 재고 보이는 폭은 줄인 내용에 맞춰 함께 줄어 다시 늘지 않아, 넘침 판정에는 줄이 받은 폭에서 여백을 뺀 값을 쓴다.
     internal double ItemsWidth { get; private set; } = double.PositiveInfinity;
 
     internal FitPanel? FitHost { get; set; }
@@ -61,10 +60,10 @@ internal sealed class StripList : ListBox
 
     public StripList()
     {
-        // 켜 두면 글자 키와 Esc가 탭이나 그룹을 바꾼다. 항목의 찾을 글자가 따로 없어 형식 이름과 견주고, Esc 같은 제어 글자는 모든 항목에 맞는다.
+        // 켜 두면 글자 키와 Esc가 탭이나 그룹을 바꾼다. 항목의 형식 이름과 견주고, Esc 같은 제어 글자는 모든 항목에 맞는다.
         IsTextSearchEnabled = false;
 
-        // 누른 항목이 누름을 처리한 뒤에 받는다. 그때 목록이 포인터를 잡았는지로 항목을 누른 것인지 가린다.
+        // 누른 항목이 누름을 처리한 뒤에 받아, 목록이 포인터를 잡았는지로 항목을 누른 것인지 가린다.
         AddHandler(MouseLeftButtonDownEvent, new MouseButtonEventHandler(OnPressed), handledEventsToo: true);
 
         Loaded += (_, _) => (_source = PresentationSource.FromVisual(this) as HwndSource)?.AddHook(HorizontalWheelProc);
@@ -84,7 +83,7 @@ internal sealed class StripList : ListBox
             return IntPtr.Zero;
         }
 
-        // 포인터가 이 줄 위에 있는지는 메시지의 화면 좌표로 본다. 끄는 중에는 끌기를 시작한 줄이 포인터를 잡아 다른 줄 위에서도 IsMouseOver가 참이다.
+        // 끄는 중에는 끌기를 시작한 줄이 포인터를 잡아 다른 줄 위에서도 IsMouseOver가 참이라 메시지의 화면 좌표로 본다.
         var pointer = PointFromScreen(new Point((short)(long)lParam, (short)((long)lParam >> 16)));
         if (pointer.X >= 0 && pointer.X < ActualWidth && pointer.Y >= 0 && pointer.Y < ActualHeight)
         {
@@ -96,10 +95,9 @@ internal sealed class StripList : ListBox
         return IntPtr.Zero;
     }
 
-    // 항목을 끌기 시작할 때와 끄는 포인터가 움직일 때 끄는 항목을 알린다.
     public event Action<object>? DragMoved;
 
-    // 끌기가 끝나면 끌던 항목과, 놓았는지(취소가 아닌지)를 알린다.
+    // 두 번째 값은 놓았는지(취소가 아닌지)다.
     public event Action<object, bool>? DragEnded;
 
     public override void OnApplyTemplate()
@@ -129,12 +127,11 @@ internal sealed class StripList : ListBox
             UpdateButtons(scroll, back, forward);
         };
 
-        // 버튼 한 번은 휠 한 칸과 같은 거리를 간다.
         back.Click += (_, _) => ScrollBy(-Mouse.MouseWheelDeltaForOneLine);
         forward.Click += (_, _) => ScrollBy(Mouse.MouseWheelDeltaForOneLine);
     }
 
-    // 줄은 가로로만 넘친다. 세로 휠을 가로 스크롤로 쓴다. 안쪽 스크롤 영역이 휠을 먼저 삼키므로 내려가는 길에 받는다.
+    // 줄은 가로로만 넘쳐 세로 휠을 가로 스크롤로 쓴다. 안쪽 스크롤 영역이 휠을 먼저 삼키므로 내려가는 길에 받는다.
     protected override void OnPreviewMouseWheel(MouseWheelEventArgs e)
     {
         base.OnPreviewMouseWheel(e);
@@ -155,7 +152,7 @@ internal sealed class StripList : ListBox
                 (node as UIElement)?.InvalidateMeasure();
             }
 
-            // 창이 좁아지면 선택된 항목이 가려질 수 있다. 보이는 폭은 스크롤 버튼이 나타날 때도 바뀌므로 줄이 받은 폭이 바뀔 때만 맞춘다.
+            // 보이는 폭은 스크롤 버튼이 나타날 때도 바뀌므로 줄이 받은 폭이 바뀔 때만 맞춘다.
             BringSelectedIntoView();
         }
 
@@ -177,8 +174,8 @@ internal sealed class StripList : ListBox
     private static void OnHighlightedChanged(DependencyObject container, DependencyPropertyChangedEventArgs e) =>
         (ItemsControlFromItemContainer(container) as StripList)?.ScheduleSeparators();
 
-    // 그룹을 바꾸면 탭이 하나씩 빠지고 들어와 알림이 몰린다. 한 번만 계산하도록 모은다.
-    // 항목을 빼거나 옮기면 항목 상자는 그 알림의 처리가 다 끝난 뒤에야 새 순서로 맞춰지므로 그 뒤에 계산한다. 그리기보다 먼저 돈다.
+    // 그룹을 바꾸면 탭이 하나씩 빠지고 들어와 알림이 몰려 한 번으로 모은다.
+    // 항목을 빼거나 옮기면 항목 상자는 그 알림의 처리가 다 끝난 뒤에야 새 순서로 맞춰지므로 그 뒤, 그리기보다 먼저 계산한다.
     private void ScheduleSeparators()
     {
         if (_separatorsPending)
@@ -219,7 +216,6 @@ internal sealed class StripList : ListBox
         });
     }
 
-    // 포인터 자리에 놓으면 항목이 갈 자리를 돌려주고 거기에 표시를 둔다. 포인터가 이 줄의 높이를 벗어났거나 자리가 그대로면 null을 돌려주고 표시를 지운다.
     public int? ShowDropIndex(object item)
     {
         var index = FindDropIndex(item, out var edge);
@@ -227,7 +223,6 @@ internal sealed class StripList : ListBox
         {
             _dropMark.Visibility = index is null ? Visibility.Collapsed : Visibility.Visible;
 
-            // 놓을 자리가 스크롤되어 보이는 범위 밖이면 표시는 그쪽 끝에 둔다.
             _dropMarkShift.X = Math.Clamp(edge - _dropMark.Width / 2, 0, Math.Max(0, _scroll.ActualWidth - _dropMark.Width));
         }
 
@@ -236,7 +231,7 @@ internal sealed class StripList : ListBox
 
     public void HideDropMark() => _dropMark?.Visibility = Visibility.Collapsed;
 
-    // 다른 줄에서 끌어 온 포인터 밑의 항목을 찾는다. 포인터를 잡고 있는 동안에는 포인터 밑의 요소를 입력 시스템에 물을 수 없어 자리로 찾는다.
+    // 포인터를 잡고 있는 동안에는 포인터 밑의 요소를 입력 시스템에 물을 수 없어 자리로 찾는다.
     public object? ItemUnderPointer()
     {
         if (PointerInRow() is not { } pointer || pointer.X < 0 || pointer.X >= _scroll!.ActualWidth)
@@ -250,8 +245,7 @@ internal sealed class StripList : ListBox
         return at < 0 ? null : Items[at];
     }
 
-    // 한 번 부르면 한 걸음만 간다. 끄는 동안 주기적으로 불러야 스크롤이 이어진다.
-    // OLE 끌기 중에는 Mouse 위치가 갱신되지 않아 알림이 준 위치(이 줄 기준)를 받는다.
+    // 한 번에 한 걸음만 가므로 끄는 동안 주기적으로 불러야 한다. OLE 끌기 중에는 Mouse 위치가 갱신되지 않아 알림이 준 위치(이 줄 기준)를 받는다.
     public void ScrollAtEdge(double step, Point? at = null)
     {
         if (PointerInRow(at) is not { } pointer)
@@ -378,18 +372,15 @@ internal sealed class StripList : ListBox
             return null;
         }
 
-        // 포인터가 줄의 좌우 밖에 있으면 보이는 범위의 그쪽 끝에 있는 것으로 본다.
         var x = Math.Clamp(pointer.X, 0, _scroll!.ActualWidth);
         var bounds = ItemBounds();
         var gap = bounds.TakeWhile(each => x >= each.Left + each.Width / 2).Count();
         edge = gap < bounds.Count ? bounds[gap].Left : bounds[^1].Right;
 
-        // 항목 사이의 틈을 항목을 빼낸 뒤의 자리로 바꾼다. 자기 앞뒤의 틈은 옮겨도 제자리다.
         var index = gap > from ? gap - 1 : gap;
         return index == from ? null : index;
     }
 
-    // 끌어 놓기는 포인터가 이 줄의 높이 안에 있을 때만 받는다. 좌우로는 줄 밖이어도 받는다. 위치는 스크롤 영역 기준이다.
     private Point? PointerInRow(Point? at = null) =>
         _scroll is { } scroll && (at is { } given ? TranslatePoint(given, scroll) : Mouse.GetPosition(scroll)) is var pointer
         && pointer.Y >= 0 && pointer.Y < scroll.ActualHeight

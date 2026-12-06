@@ -4,10 +4,8 @@ namespace WtExplorer.Interop;
 
 internal static class ShellSearch
 {
-    // 폴더와 그 아래에서 글자로 찾은 결과를 보이는 검색 폴더의 PIDL이다. 만들지 못하면 null이다.
     // 「search-ms:」 주소로는 얻지 못한다. 셸은 그 주소를 폴더가 아닌 항목으로 푼다.
-    // name은 주소 줄에 보이는 이름이다. 셸은 검색 폴더를 이 이름으로만 견준다(대소문자도 가리지 않는다).
-    // 이름이 같으면 범위나 글자가 달라도 같은 위치로 보아, 뷰가 새 결과로 가지 않는다.
+    // 셸은 검색 폴더를 name으로만(대소문자도 가리지 않고) 견주어, 이름이 같으면 범위나 글자가 달라도 뷰가 새 결과로 가지 않는다.
     public static byte[]? Folder(byte[] scope, string query, string name)
     {
         // 글자는 탐색기의 검색 칸과 같은 해석기로 조건으로 바꾼다(낱말 앞부분 일치, 「종류:」 같은 고급 검색 구문).

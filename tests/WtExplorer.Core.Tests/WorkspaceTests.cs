@@ -191,7 +191,6 @@ public class WorkspaceTests
 
         Assert.Equal(Enum.GetValues<GroupColor>().Order(), colored.Groups.Select(g => g.Color).Order());
 
-        // 쓴 색을 건너뛰어도 바로 앞 그룹과 색상환에서 먼 색을 받는다.
         GroupColor[] earlier = [GroupColor.Teal, GroupColor.Blue, GroupColor.Red];
         var restored = new Workspace(Defaults, new WorkspaceState(
             [.. earlier.Select((color, i) => new GroupState($"g{i}", color, false, [new TabState("a", "a", false)], 0))], 0));

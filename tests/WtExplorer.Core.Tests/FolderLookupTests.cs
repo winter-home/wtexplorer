@@ -28,7 +28,6 @@ public class FolderLookupTests
         // 같은 이름의 파일은 폴더가 없는 것으로 본다. 뷰는 파일로 가지 않는다.
         Assert.Equal((@"D:\a", 0), FolderLookup.Resolve<string>(@"D:\a\file", Probe));
 
-        // 상위를 권한·드라이브 때문에 확인하지 못하면 옮기지 않는다.
         Assert.Equal(((string?)null, AccessDenied), FolderLookup.Resolve<string>(@"D:\locked\gone", Probe));
         Assert.Equal(((string?)null, InvalidDrive), FolderLookup.Resolve<string>(@"Q:\gone", Probe));
 

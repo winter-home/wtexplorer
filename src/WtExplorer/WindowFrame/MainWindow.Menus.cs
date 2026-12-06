@@ -16,7 +16,7 @@ public partial class MainWindow
     private void OnStripRightButtonDown(object sender, MouseButtonEventArgs e) =>
         e.Handled = !HasOwnMenu(e.OriginalSource, (FrameworkElement)sender);
 
-    // 줄 안의 요소가 자기 메뉴를 갖고 있으면(이름을 고치는 칸의 편집 메뉴) 그 메뉴가 뜨게 줄의 메뉴는 물러난다.
+    // 이름을 고치는 칸의 편집 메뉴처럼 줄 안의 요소가 자기 메뉴를 갖고 있으면 그 메뉴가 뜨게 줄의 메뉴는 물러난다.
     private static bool HasOwnMenu(object source, FrameworkElement strip)
     {
         for (var element = source as DependencyObject; element is not null && element != strip; element = VisualTreeHelper.GetParent(element))
@@ -108,7 +108,7 @@ public partial class MainWindow
 
     private void RemoveGroup(TabGroup group)
     {
-        // 메뉴를 연 뒤에 삭제할 수 없게 된 그룹은 확인을 묻지 않고 그만둔다.
+        // 메뉴를 연 뒤 삭제할 수 없게 됐을 수 있다.
         if (!_workspace.CanRemoveGroup(group))
         {
             return;
@@ -147,9 +147,8 @@ public partial class MainWindow
         return item;
     }
 
-    // 지금 값을 고르는 메뉴의 항목에 표시 자리를 두고, 지금 값이면 표시한다.
     // 표시는 머리글 안에 직접 그린다. 체크할 수 있는 항목으로 만들면 UI 자동화가 토글로 내보내, 토글로 고르면 체크만 바뀌고 명령은 실행되지 않는다.
-    // 머리글 안의 표시는 화면에만 보인다. 화면을 읽어 주는 도구에는 이름과 상태로 알린다.
+    // 그래서 화면을 읽어 주는 도구에는 이름과 상태로 알린다.
     private void Mark(MenuItem item, bool isCurrent, string name, string status, params UIElement[] label)
     {
         var header = new StackPanel { Orientation = Orientation.Horizontal };

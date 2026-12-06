@@ -7,16 +7,12 @@ using WtExplorer.Core;
 
 namespace WtExplorer;
 
-// 한 세션 폴더는 한 프로세스만 쓴다(SessionLock). 뒤에 뜬 실행은 경로를 앞의 프로세스에 넘기고 끝난다.
-// 파이프 이름과 주고받는 형식은 InstanceProtocol이 정한다.
 internal sealed class SingleInstance : IDisposable
 {
     public enum Outcome
     {
-        // 이 프로세스가 세션 폴더를 맡았다.
         Owned,
 
-        // 앞의 프로세스가 경로를 받았다.
         Forwarded,
 
         // 앞의 프로세스가 있는데 받지 못했다(응답 없음, 다른 권한·로그온 세션, 다른 표기의 같은 폴더).
@@ -128,7 +124,7 @@ internal sealed class SingleInstance : IDisposable
 
     private static TimeSpan Remaining(DateTime deadline) => deadline - DateTime.UtcNow is var left && left > TimeSpan.Zero ? left : TimeSpan.Zero;
 
-    // 넘겨받은 경로를 received로 건넨다. received는 받는 스레드에서 불리므로 UI 스레드에 맡기기만 해야 한다.
+    // received는 받는 스레드에서 불리므로 UI 스레드에 맡기기만 해야 한다.
     // 받았다는 답은 맡긴 즉시 한다. UI 처리를 기다리면 그 사이 보낸 쪽이 시간을 넘겨 같은 경로를 다시 보낸다.
     // 받기 작업은 끝까지 쥐고 있어 관찰되지 않은 작업으로도 알려지지 않는다. 예기치 못한 예외는 여기서 남긴다.
     public void Listen(Action<IReadOnlyList<string>> received) => _serving = Task.Run(async () =>
@@ -214,7 +210,6 @@ internal sealed class SingleInstance : IDisposable
                 }
                 catch (Exception e) when (e is OperationCanceledException or IOException)
                 {
-                    // 읽는 시간이 지났거나 연결이 끊겼으면 다음 연결을 받는다. 멈추라고 했으면 루프 조건에서 끝난다.
                 }
             }
         }

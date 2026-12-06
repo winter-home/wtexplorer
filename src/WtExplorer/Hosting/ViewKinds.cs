@@ -5,7 +5,7 @@ namespace WtExplorer.Hosting;
 
 internal static class ViewKinds
 {
-    // 탐색기에서 그 보기를 골랐을 때 뷰가 갖는 보기 모드와 아이콘 크기다.
+    // 탐색기에서 그 보기를 골랐을 때 뷰가 갖는 값과 같아야 한다.
     public static (uint Mode, int IconSize) ShellValue(this ViewKind kind) => kind switch
     {
         ViewKind.ExtraLargeIcons => (Native.FVM_ICON, 256),

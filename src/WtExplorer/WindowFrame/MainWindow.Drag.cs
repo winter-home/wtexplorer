@@ -9,7 +9,7 @@ public partial class MainWindow
     private const double DragScrollStep = 12;
     private static readonly TimeSpan DragScrollInterval = TimeSpan.FromMilliseconds(30);
 
-    // 끄는 항목의 표시를 포인터에서 이만큼 띄운다. 포인터와 놓을 자리의 표시를 가리지 않는다.
+    // 포인터와 놓을 자리의 표시를 가리지 않게 띄운다.
     private static readonly Vector GhostOffset = new(12, 16);
 
     private readonly DispatcherTimer _dragTimer = new() { Interval = DragScrollInterval };
@@ -45,7 +45,7 @@ public partial class MainWindow
         };
     }
 
-    // 포인터 자리에 놓으면 일어날 일을 찾아 화면에 표시한다. 놓을 때도 이것으로 정해 표시한 대로 옮긴다.
+    // 놓을 때도 이것으로 정해 표시한 대로 옮긴다.
     private (GroupEntry? Group, int? Index) ShowDrop(StripList source, object item)
     {
         var group = item is TabEntry tab && GroupList.ItemUnderPointer() is GroupEntry entry && !entry.Group.Tabs.Contains(tab.Tab)

@@ -54,11 +54,10 @@ public static class InstanceProtocol
         return frame;
     }
 
-    // 다른 프로세스가 보낸 것이다. 상한을 넘는 길이는 내용을 읽기 전에 버린다.
+    // 다른 프로세스가 보낸 값이라 상한을 넘는 길이는 내용을 읽기 전에 버린다.
     public static int? MessageLength(ReadOnlySpan<byte> header) =>
         BinaryPrimitives.ReadInt32LittleEndian(header) is var length and >= 0 and <= MaxMessageBytes ? length : null;
 
-    // 꼴이 다르면 버린다.
     public static IReadOnlyList<string>? Paths(ReadOnlySpan<byte> message)
     {
         try
