@@ -216,6 +216,7 @@ public partial class MainWindow : Window
     private void Follow(byte[] from, byte[]? to) => HoldTrim(() => ShellWork.Run(() =>
     {
         List<ExplorerHost> held = [];
+        Action? followLate = null;
         try
         {
             foreach (var host in _hosts.Values.ToList())
@@ -226,23 +227,27 @@ public partial class MainWindow : Window
                 }
             }
 
-            FollowCore(from, to);
+            followLate = FollowCore(from, to);
         }
         finally
         {
             held.ForEach(host => host.Release());
         }
+
+        // 미룬 알림을 처리하는 동안(메시지를 돎) 만든 탭(닫은 탭 다시 열기 등)·뷰도 본다.
+        followLate();
     }));
 
-    private void FollowCore(byte[] from, byte[]? to)
+    private Action FollowCore(byte[] from, byte[]? to)
     {
         // 이력은 열어 본 탭에만 있다. 탭 경로와 뷰보다 모든 이력을 먼저 고친다. 경로를 고치거나 뷰가 따라가는 동안 셸 조회·탐색이
         // 메시지를 돌려, 그사이 아직 고치지 않은 탭의 미뤄 둔 완료 알림이 고친 탭 경로를 옛 위치로 되돌리지 않게 한다(이력을 고치면 그 알림은 버려진다).
         var moves = new List<(FolderTab Tab, ExplorerHost Host, TrailMove Move)>();
+        var followed = new Dictionary<TabTrail, TrailMove>();
         foreach (var (tab, trail) in _trails.ToList())
         {
             var host = _hosts.GetValueOrDefault(tab);
-            var move = trail.Move(from, to);
+            var move = followed[trail] = trail.Move(from, to);
             host?.Note(move);
             trail.Follow(move, isDetached: host is not { IsPlaced: true });
             if (host is not null)
@@ -251,7 +256,9 @@ public partial class MainWindow : Window
             }
         }
 
-        FollowPaths([.. _workspace.Groups.SelectMany(group => group.Tabs)], from, to);
+        List<FolderTab> tabs = [.. _workspace.Groups.SelectMany(group => group.Tabs)];
+        var pathed = tabs.ToHashSet();
+        FollowPaths(tabs, from, to);
 
         // 앞 탭의 따라가는 탐색이 메시지를 돌리는 사이에 탭이 닫혔을 수 있다.
         foreach (var (tab, host, move) in moves)
@@ -261,11 +268,57 @@ public partial class MainWindow : Window
                 host.Follow(move);
             }
         }
+
+        // 판정·탐색이 메시지를 돌리는 사이 만든 탭(복제 등)은 고치기 전의 탭 경로를 받았을 수 있고, 그사이 만든 뷰는 고치기 전의 탭 경로나 이력 위치로 열었을 수 있다.
+        // 그 탭 경로를 먼저 고치고 그 뷰도 같은 이름 바뀜을 따라가게 한다. 이력은 한 번만 고치고 그 판정을 함께 쓴다(다시 만든 판정은 고쳐 적기가 뺀 버린 검색을 모름).
+        // 따라가는 동안 또 만든 탭·뷰도 본다.
+        var hosts = moves.Select(entry => entry.Host).ToHashSet();
+        FollowLate();
+        return FollowLate;
+
+        void FollowLate()
+        {
+            while (true)
+            {
+                var added = _workspace.Groups.SelectMany(group => group.Tabs).Where(tab => !pathed.Contains(tab)).ToList();
+                if (added.Count > 0)
+                {
+                    pathed.UnionWith(added);
+                    FollowPaths(added, from, to);
+                    continue;
+                }
+
+                if (_hosts.FirstOrDefault(pair => !hosts.Contains(pair.Value)) is not { Key: { } lateTab, Value: { } late })
+                {
+                    break;
+                }
+
+                hosts.Add(late);
+                if (!_workspace.Contains(lateTab) || !_trails.TryGetValue(lateTab, out var trail))
+                {
+                    continue;
+                }
+
+                var isFollowed = followed.TryGetValue(trail, out var move);
+                move ??= followed[trail] = trail.Move(from, to);
+                late.Note(move);
+                if (!isFollowed)
+                {
+                    trail.Follow(move, isDetached: !late.IsPlaced);
+                }
+
+                if (_workspace.Contains(lateTab) && _hosts.GetValueOrDefault(lateTab) == late)
+                {
+                    late.Follow(move);
+                }
+            }
+        }
     }
 
     // 탭의 경로 글자를 곧바로 고친다. 뷰가 닿은 곳이 없는 탭(연 적이 없는 탭 등)은 이것으로만 따라가고,
     // 뷰가 따라가는 탐색은 시작하지 못하거나 끝나기 전에 창이 닫힐 수 있다. 옛 경로로 남으면 다음에 열 때 갈 곳이 없다.
     // 갈 곳은 맞는 탭이 있을 때만 구한다. 알림은 컴퓨터 어디의 폴더든 오고, 지워짐의 갈 곳은 디스크를 묻는다.
+    // 셸 조회가 메시지를 돌리는 사이 닫힌 탭이나 다른 곳으로 간 탭은 고치지 않는다(닫힌 탭은 그룹이 없어 고치다 실패하고, 간 곳을 덮으면 뷰와 탭 경로가 갈림).
     private void FollowPaths(List<FolderTab> tabs, byte[] from, byte[]? to)
     {
         byte[]? destination = null;
@@ -295,6 +348,11 @@ public partial class MainWindow : Window
             var below = to is null ? null : TabPath.IsDisplayPath(former) ? ShellPath.NamedPath(destination) : self;
             foreach (var tab in affected)
             {
+                if (!_workspace.Contains(tab) || !TabPath.IsAtOrBelow(tab.Path, former))
+                {
+                    continue;
+                }
+
                 var moved = to is null ? self! : TabPath.Rebase(tab.Path, former, self!, below);
                 if (moved is not null)
                 {
