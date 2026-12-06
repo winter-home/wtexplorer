@@ -91,35 +91,42 @@ public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
 
     // 위치를 고쳐 적는다. 지나온 폴더의 이름이 바뀌어도 뒤로·앞으로 그 폴더에 갈 수 있다.
     // 고친 뒤 이웃한 칸이 같은 위치가 되면(검색 결과 칸을 검색한 폴더로 바꾼 경우 등) 합친다. 뒤로·앞으로가 제자리에 머물지 않게 한다.
-    // 고칠 값과 합칠 칸은 칸의 복사본에서 먼저 정하고(고치기·비교가 메시지를 돌려 그사이 이력이 바뀔 수 있음), 메시지를 돌리지 않고 적용한다.
-    // 적용할 때는 복사본의 칸이 그대로 남은 것만 고치고 합친다. 그사이 붙거나 바뀐 칸, 옮긴 자리와 가려던 이동은 그대로 둔다.
+    // 고칠 값과 합칠 칸은 칸의 복사본에서 정한다(고치기·비교가 메시지를 돌려 그사이 이력이 바뀔 수 있음). 그사이 칸이 바뀌면(닿음, 겹친 고쳐 적기)
+    // 바뀐 칸도 고치고 다시 견준다. 남기면 옛 경로 아래 늦은 닿음이 옛 경로로 남고, 새 이름에 닿은 칸이 고친 앞 칸과 이어져 뒤로 가기가 제자리에 머문다.
+    // 적용은 칸이 바뀌지 않은 복사본으로 메시지를 돌리지 않고 하며, 그사이 옮긴 자리와 가려던 이동은 그대로 둔다.
     public void Rewrite(Func<T, T> map)
     {
         // 칸은 값(같은 객체)으로 알아본다. 같은 값이 여러 칸에 있으면 고친 값도 같다.
-        var before = Snapshot();
         var mapped = new Dictionary<T, T>(ReferenceEqualityComparer.Instance);
-        foreach (var entry in before)
+        Dictionary<T, HashSet<T>> joins;
+        List<T> before;
+        do
         {
-            if (!mapped.ContainsKey(entry))
+            before = Snapshot();
+            foreach (var entry in before)
             {
-                mapped[entry] = map(entry);
-            }
-        }
-
-        // 복사본에서 이웃한 두 칸(앞 → 뒤)이 고친 뒤 같은 위치이면 합칠 짝이다.
-        var joins = new Dictionary<T, HashSet<T>>(ReferenceEqualityComparer.Instance);
-        for (var index = 1; index < before.Count; index++)
-        {
-            if (isSame(mapped[before[index - 1]], mapped[before[index]]))
-            {
-                if (!joins.TryGetValue(before[index - 1], out var next))
+                if (!mapped.ContainsKey(entry))
                 {
-                    joins[before[index - 1]] = next = new(ReferenceEqualityComparer.Instance);
+                    mapped[entry] = map(entry);
                 }
+            }
 
-                next.Add(before[index]);
+            // 복사본에서 이웃한 두 칸(앞 → 뒤)이 고친 뒤 같은 위치이면 합칠 짝이다.
+            joins = new(ReferenceEqualityComparer.Instance);
+            for (var index = 1; index < before.Count; index++)
+            {
+                if (isSame(mapped[before[index - 1]], mapped[before[index]]))
+                {
+                    if (!joins.TryGetValue(before[index - 1], out var next))
+                    {
+                        joins[before[index - 1]] = next = new(ReferenceEqualityComparer.Instance);
+                    }
+
+                    next.Add(before[index]);
+                }
             }
         }
+        while (!before.SequenceEqual(_entries, ReferenceEqualityComparer.Instance));
 
         var entries = new List<T>();
         var at = -1;
@@ -130,7 +137,7 @@ public sealed class TravelHistory<T>(Func<T, T, bool> isSame)
             var entry = _entries[index];
             if (previous is null || !joins.TryGetValue(previous, out var next) || !next.Contains(entry))
             {
-                entries.Add(mapped.GetValueOrDefault(entry) ?? entry);
+                entries.Add(mapped[entry]);
             }
 
             previous = entry;

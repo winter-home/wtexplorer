@@ -72,5 +72,52 @@ public class TabHistoryTests
         }
 
         Assert.False(history.CanGoBack);
+
+        // 고쳐 적는 동안 버린 검색의 결과에 닿은 칸도 검색한 폴더의 새 위치로 고쳐 적는다(그 칸은 버린 검색을 알아보지 못해 검색 아님으로 적힘).
+        var moving = new FolderSearch("r", renamed, [5, 9]);
+        history.AddSearch(moving, null);
+        byte[] renamedAgain = [6];
+        var arriving = true;
+        history.Rewrite(
+            [moving],
+            [moving],
+            location =>
+            {
+                if (arriving)
+                {
+                    arriving = false;
+                    history.Arrive([5, 9], _ => false, Traveler.None, isKnown: false, known: null);
+                }
+
+                return location.AsSpan().SequenceEqual(renamed) ? renamedAgain : null;
+            },
+            _ => null);
+        Assert.Equal(renamedAgain, history.Place);
+        Assert.False(history.CanGoBack);
+
+        // 고쳐 적는 동안 다른 폴더에서 같은 이름으로 만든 검색의 결과에 닿은 칸은 버린 검색으로 보지 않는다(셸은 결과 폴더를 이름으로 견줌).
+        var leaving = new FolderSearch("s", renamedAgain, [6, 9]);
+        history.AddSearch(leaving, null);
+        var fresh = new FolderSearch("s", other, [6, 9]);
+        byte[] renamedThird = [7];
+        var adding = true;
+        history.Rewrite(
+            [leaving],
+            [leaving],
+            location =>
+            {
+                if (adding)
+                {
+                    adding = false;
+                    history.AddSearch(fresh, null);
+                    history.Arrive([6, 9], _ => false, Traveler.None, isKnown: true, fresh);
+                }
+
+                return location.AsSpan().SequenceEqual(renamedAgain) ? renamedThird : null;
+            },
+            _ => null);
+        Assert.Same(other, history.Place);
+        Assert.True(history.TryTarget(-1, out var beforeFresh));
+        Assert.Equal(renamedThird, beforeFresh);
     }
 }

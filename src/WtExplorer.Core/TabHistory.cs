@@ -67,13 +67,16 @@ public sealed class TabHistory(Func<byte[], byte[], bool> isSame, Func<byte[], b
 
     public void Abandon() => _history.Abandon();
 
-    // 버린 검색(stale)의 결과이면 그 검색한 폴더다. 검색을 아는 칸·뷰는 그 검색으로 가리고, 아직 찾는 중이면 위치 비교로 견준다.
-    // 아는 검색이 그 이름 바뀜을 판정하기 시작할 때의 목록(listed, stale 포함)에 없으면(되돌린 검색, 그 뒤 바꾼 검색 등) 모르는 것으로 본다.
-    // 그 검색으로는 버렸는지 가리지 못한다. 세 판정은 같은 목록을 받는다.
+    // 버린 검색(stale)의 결과이면 그 검색한 폴더다. 검색으로 안 칸·뷰는 그 검색으로 가리고, 아직 찾는 중이거나 검색이 아니라고 안 칸은 위치 비교로 견준다.
+    // 고쳐 적는 동안 버린 검색의 결과에 닿은 칸은 그 검색을 알아보지 못해 검색이 아니라고 적힌다.
+    // 아는 검색이 그 이름 바뀜을 판정하기 시작할 때의 목록(listed, stale 포함)에 없으면(되돌린 검색, 그 뒤 만들거나 바꾼 검색) 그 검색으로는 버렸는지 가리지 못해
+    // 검색한 폴더로 버린 검색과 견준다. 결과 폴더로 견주면 셸이 표시 이름으로 비교해 다른 폴더에서 같은 이름으로 만든 검색도 같다고 답한다. 세 판정은 같은 목록을 받는다.
     // 이력의 고쳐 적기·이름 바뀜의 영향 판정·뷰의 따라가기가 함께 쓴다. 셋이 같은 곳을 다르게 판정하면 이력·탭 경로·뷰가 어긋난다.
     public static byte[] Unsearched(
         IReadOnlyCollection<FolderSearch> listed, IReadOnlyCollection<FolderSearch> stale, byte[] location, FolderSearch? search, bool isKnown, Func<byte[], byte[], bool> isSame) =>
-        isKnown && (search is null || listed.Contains(search)) ? search is not null && stale.Contains(search) ? search.Origin : location
+        isKnown && search is not null
+            ? listed.Contains(search) ? stale.Contains(search) ? search.Origin : location
+            : stale.FirstOrDefault(other => isSame(other.Origin, search.Origin))?.Origin ?? location
         : stale.FirstOrDefault(other => isSame(other.Results, location))?.Origin ?? location;
 
     // 막 닿은 곳은 대개 마지막에 만든 검색이라 뒤에서부터 찾는다. 이름이 같은 검색은 함께 두지 않아 찾는 순서가 결과를 바꾸지 않는다.
@@ -197,7 +200,8 @@ public sealed class TabHistory(Func<byte[], byte[], bool> isSame, Func<byte[], b
     // 저장된 검색의 결과 위치도 옮긴다(movedSaved, 옮기지 않으면 null). 버린 검색을 적은 칸은 검색한 폴더(옮긴 곳)로 고친다(Unsearched).
     // 버린 검색은 참조로 곧바로 뺀다(메시지를 돌리지 않음). 고쳐 적는 동안 닿은 곳을 버린 검색으로 알아보지 않게 한다.
     // 옮길 곳은 복사본에서 정하고(셸 판정이 메시지를 돌림), 적용은 그 사이 빠지지 않은 것에만 한다.
-    // 저장된 검색은 이력을 고쳐 적은 뒤에 판정한다. 먼저 하면 그 판정 중 닿은 칸까지 이력의 고쳐 적기에 들어간다.
+    // 저장된 검색은 이력을 고쳐 적은 뒤에 옮긴다. 먼저 옮기면 이력을 고쳐 적는 동안 닿은 탐색의 정리(Prune)가 아직 옛 위치인 칸과 맞지 않는 새 위치의 저장된 검색을 지우고,
+    // 그동안 옛 위치로 더한 저장된 검색은 옮기지 못한다.
     public void Rewrite(
         IReadOnlyCollection<FolderSearch> listed, IReadOnlyCollection<FolderSearch> stale, Func<byte[], byte[]?> moved, Func<byte[], byte[]?> movedSaved)
     {

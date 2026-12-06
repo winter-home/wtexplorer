@@ -130,6 +130,28 @@ public class TravelHistoryTests
         Assert.Equal(TravelArrival.Superseded, history.Arrive(merged, Traveler.Arrived));
         Assert.Equal("I2", history.Current);
         Assert.False(history.CanGoForward);
+
+        // 고칠 값을 정하는 동안 바뀐 칸도 고쳐 적는다. 겹친 고쳐 적기의 결과와 옛 이름 아래 늦은 닿음은 새 이름으로 옮기고,
+        // 새 이름에 닿은 칸은 고친 앞 칸과 합친다.
+        history.Arrive("N", Traveler.None);
+        history.Arrive("N/b", Traveler.None);
+        var during = true;
+        history.Rewrite(location =>
+        {
+            if (location == "N" && during)
+            {
+                during = false;
+                history.Rewrite(inner => inner == "N/b" ? "N/c" : inner);
+                history.Arrive("N/a", Traveler.None);
+                history.Arrive("N2/a", Traveler.None);
+            }
+
+            return location.StartsWith('N') && !location.StartsWith("N2") ? "N2" + location[1..] : location;
+        });
+        Assert.Equal("N2/a", history.Current);
+        Travel(history, -1, "N2/c");
+        Travel(history, -1, "N2");
+        Travel(history, -1, "I2");
     }
 
     private static void Travel(TravelHistory<string> history, int step, string expected)
