@@ -119,7 +119,7 @@
                             AutomationProperties.Name="앞으로" ToolTip="앞으로 (Alt+오른쪽 화살표)" Click="OnForward" />
                     <Button x:Name="UpButton" Grid.Column="2" Style="{StaticResource Chrome.ToolButton}" Content="&#xE74A;" Focusable="False"
                             AutomationProperties.Name="위로" ToolTip="위로 (Alt+위쪽 화살표)" Click="OnUp" />
-                    <Button Grid.Column="3" Style="{StaticResource Chrome.IconButton}" Content="&#xE72C;" Focusable="False"
+                    <Button Grid.Column="3" Style="{StaticResource Chrome.ToolButton}" Margin="0" Content="&#xE72C;" Focusable="False"
                             AutomationProperties.Name="새로 고침" ToolTip="새로 고침 (F5)" Click="OnReload" />
                     <Grid Grid.Column="4" Margin="{StaticResource Chrome.TrailingSpacing}">
                         <!-- 칸의 모양은 입력 칸이 그리고 경로 단계는 그 위에 겹친다. -->

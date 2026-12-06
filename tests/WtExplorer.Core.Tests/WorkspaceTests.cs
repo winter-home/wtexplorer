@@ -176,6 +176,7 @@ public class WorkspaceTests
         Assert.Equal(["x", "y", "z"], Paths(workspace.Groups[1]));
         Assert.Same(workspace.Groups[1].Tabs[2], workspace.Groups[1].ActiveTab);
         Assert.Equal(1, notified);
+        Assert.Equal("x", workspace.AddTab(workspace.Groups[1]).Path);
 
         var addedGroup = workspace.AddGroup();
         Assert.Equal(("기본 1", GroupColor.Red), (addedGroup.Name, addedGroup.Color));

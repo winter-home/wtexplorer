@@ -47,8 +47,14 @@
         <Setter Property="FontFamily" Value="Segoe Fluent Icons" />
     </Style>
 
+    <!-- 꺼진 버튼은 흐리게만 그려지므로 켜진 버튼을 보조 글자색으로 두면 둘이 구분되지 않는다. -->
     <Style x:Key="Chrome.ToolButton" TargetType="ButtonBase" BasedOn="{StaticResource Chrome.IconButton}">
         <Setter Property="Margin" Value="{StaticResource Chrome.ToolSpacing}" />
+        <Style.Triggers>
+            <Trigger Property="IsEnabled" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource Text.Primary}" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <Style x:Key="Chrome.IconToggle" TargetType="ToggleButton" BasedOn="{StaticResource Chrome.IconButton}">

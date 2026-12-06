@@ -73,7 +73,7 @@ public sealed class Workspace
         RaiseChanged();
     }
 
-    public FolderTab AddTab(TabGroup group) => AddTab(group, _defaults.TabPath, _defaults.TabTitle);
+    public FolderTab AddTab(TabGroup group) => AddTab(group, group.Tabs[0].Path, group.Tabs[0].Title);
 
     public FolderTab AddTab(TabGroup group, string path, string title) => AddTabs(group, [(path, title)])[0];
 
