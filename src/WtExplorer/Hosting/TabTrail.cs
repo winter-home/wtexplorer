@@ -23,6 +23,9 @@ internal sealed class TabTrail
     // 위치로는 가리지 못한다. 같은 이름의 검색 폴더는 셸 비교로 같고, 지워진 곳은 뷰가 상위에 닿을 때까지 지금 위치로 남는다.
     private int _version;
 
+    // 이름 바뀜이 지금 칸의 위치를 고쳐 적으며 그 앞의 완료 알림을 버린 차례다. 그 뒤 다른 닿음·이어받기가 없으면 뷰가 고친 위치를 다시 알린다(TakeRewritten).
+    private int _rewritten = -1;
+
     // 마지막으로 닿은 위치의 아이콘이다. 뷰를 해제해도 탭 줄에 남는다.
     public ImageSource? Icon { get; set; }
 
@@ -40,6 +43,18 @@ internal sealed class TabTrail
 
     // 완료 알림을 낸 뒤로 이력의 지금 위치가 그대로다.
     public bool IsLatest(int version) => version == _version;
+
+    public byte[]? TakeRewritten(object owner, out int version)
+    {
+        version = _version;
+        if (owner != _owner || _rewritten != _version || _history.Current is not { } current)
+        {
+            return null;
+        }
+
+        _rewritten = -1;
+        return current;
+    }
 
     public FolderSearch? SearchAt(byte[] location) => _history.SearchAt(location);
 
@@ -81,6 +96,7 @@ internal sealed class TabTrail
 
         _owner = owner;
         _handover = null;
+        _rewritten = -1;
     }
 
     public void Abandon(object owner)
@@ -125,23 +141,38 @@ internal sealed class TabTrail
 
         // 지워졌으면 남은 상위를 판정 전에 묻는다. 셸 조회는 메시지를 돌려 그사이 다음 완료가 닿거나 새 뷰가 이어받을 수 있다.
         // 판정·차례 올리기·뷰 없는 탭의 기록은 조회 뒤의 지금 위치로 한다. 묻는 동안 닿은 무관한 완료를 버리거나 새 주인의 이력을 덮지 않게 한다.
-        if (_history.CurrentVisit is { } before)
+        // 견주는 셸 조회도 메시지를 돌려, 그 사이 닿았으면 지금 칸으로 다시 판정한다(남은 상위는 한 번만 구함).
+        int version;
+        bool follows;
+        do
         {
-            move.Remaining(move.Unsearched(before));
+            version = _version;
+            follows = _history.CurrentVisit is { } current && move.Remaining(move.Unsearched(current)) is not null;
         }
-
-        // 지금 위치가 이름이 바뀌었거나 지워진 곳 아래이면 그 앞의 완료 알림을 버린다(뷰가 따라가 새로 닿는다).
-        if (_history.CurrentVisit is { } current && move.IsAffected(move.Unsearched(current)))
-        {
-            _version++;
-        }
+        while (version != _version);
 
         // 저장된 검색 파일이 든 폴더의 이름이 바뀌면 고쳐 적은 이력이 새 이름 아래를 가리키므로, 그 아래를 알아보도록 결과 위치도 고친다.
-        _history.Rewrite(
+        var rewrite = _history.Rewrite(
             move.Listed,
             move.Stale,
             move.Moved,
             saved => to is not null && ShellPath.Below(from, saved) is { } below ? ShellPath.Join(to, below) : null);
+
+        // 지금 칸을 고쳐 적었거나(이름 바뀜, 버린 검색) 뷰가 남은 상위로 따라가면(지워짐) 그 앞의 완료 알림을 버린다(뷰가 따라가 새로 닿는다).
+        // 고쳐 적었는지는 이력에 적은 결과로 본다(옮길 곳은 셸이 다시 물으면 다르게 답할 수 있음). 고친 앞 칸과 합치기만 했거나 관계없는 이름 바뀜이면
+        // 그 알림이 지금 위치를 알린다. 버리면 주소 단계·아이콘이 앞 위치에 남는다. 고쳐 적는 동안 다른 닿음이 있었으면 그 알림을 버리지 않는다.
+        // 옮겨 적은 위치(지워진 검색한 폴더가 다시 생겨 검색만 버린 곳 포함)는 따라가기가 닿지 못하면(시작하지 못함, 실패, 뷰는 따라가지 않는 판정) 뷰가 다시 알린다(TakeRewritten).
+        // 지워진 곳과 옮길 곳을 풀지 못해 옛 위치로 적은 곳은 다시 알리지 않는다(창이 고친 탭 경로를 그 경로로 덮음).
+        // 지워졌는데 검색만 버린 곳은 검색한 폴더가 실제로 있을 때만 다시 알린다(지운 상위만 다시 생겼으면 검색한 폴더는 없음). 묻는 사이 닿으면 다시 알리지 않는다.
+        if (version == _version && (rewrite != VisitRewrite.None || follows))
+        {
+            var dropped = ++_version;
+            if (!follows && (rewrite == VisitRewrite.Moved
+                || to is null && rewrite == VisitRewrite.Unsearched && _history.Current is { } searched && ShellPath.Remaining(searched) is null))
+            {
+                _rewritten = dropped;
+            }
+        }
 
         // 아이콘은 뷰가 닿아야 구한다. 지워진 폴더의 것을 남기지 않고 보통 폴더의 것으로 둔다(다시 보면 뷰가 구함).
         // 닿기 전에 비운다. 닿을 때 저장된 검색인지 셸에 묻는 동안 새 뷰가 닿아 아이콘을 적을 수 있다.

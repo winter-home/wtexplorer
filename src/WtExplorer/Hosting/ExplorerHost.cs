@@ -453,6 +453,15 @@ internal sealed class ExplorerHost : HwndHost
             return;
         }
 
+        // 버린 검색은 뷰도 버리고 닿은 곳을 그 검색한 폴더로 본다(이력과 같음, 뷰는 결과를 그대로 보임). 남기면 검색한 폴더가 다시 생겨 따라가지 않을 때
+        // 같은 검색어를 다시 찾지 않거나 결과 폴더를 범위로 찾고, 위로 가기가 결과 폴더의 상위로 간다. 가리는 셸 조회 중 다른 곳에 닿았으면 두지 않는다.
+        if (_location is { } here && _search is { } known && move.Unsearched(here, known, isKnown: true) is var origin && !ReferenceEquals(origin, here)
+            && ReferenceEquals(_location, here) && ReferenceEquals(_search, known))
+        {
+            _location = origin;
+            _search = null;
+        }
+
         // 가는 중이면 가는 곳으로 판정한다. 앞서 따라간 탐색이 끝나기 전에 다음 변경이 올 수 있다.
         // 판정의 셸 조회(검색 결과 위치, 남은 상위)가 메시지를 돌리는 사이 가는 곳·닿은 곳·다시 시키기가 바뀌면(사용자 입력, 셸이 다시 시킬 곳으로 바로 가 끝남)
         // 구한 곳은 앞 위치의 것이라 지금 위치로 다시 판정한다. 그대로 쓰면 닿은 다른 곳을 새 이름으로 고쳐 적거나, 밀려난 곳으로 가거나 가지 않는다.
@@ -544,6 +553,80 @@ internal sealed class ExplorerHost : HwndHost
     {
         BrowseMoved();
         FollowLeftBehind();
+        Reannounce();
+    }
+
+    // 이력이 고쳐 적은 지금 위치의 완료 알림을 버렸는데 그것을 대신할 닿음이 없었다(따라가기가 시작하지 못하거나 실패함, 이력과 뷰가 따라갈지를 다르게 판정함,
+    // 지워진 검색 폴더가 다시 생겨 뷰는 그대로 둠). 가는 탐색·남은 곳 따라가기가 모두 끝난 뒤 이력의 지금 위치를 알린다. 남기면 주소 단계·아이콘이 앞 위치에 남는다.
+    private void Reannounce()
+    {
+        // 닿은 곳이 없는 뷰(여는 중, 열지 못함)는 여는 탐색의 완료가 알린다. 닿은 곳을 적으면 그 열기가 이미 닿은 것으로 보고 끝난다.
+        if (IsNotifying || HasQueuedChanges() || DefersLeftBehind || _location is null || _closing.IsCancellationRequested)
+        {
+            return;
+        }
+
+        // 뷰는 고쳐 적은 폴더를 옛 PIDL로 보인다. 닿은 곳도 알린 위치로 적어 트리·위로 가기·검색이 그곳을 기준으로 한다(이력과 뷰의 판정이 갈렸을 때 포함).
+        if (_trail.TakeRewritten(this, out var version) is { } location)
+        {
+            _location = location;
+            _search = null;
+            Announce(location, null, version, completes: false);
+        }
+    }
+
+    // 닿은 곳(location, 그곳의 검색 search)의 주소 단계·검색어·탭 경로·아이콘을 알린다. version은 이력의 지금 위치를 적은 차례다. completes는 탐색이 끝나 알리는 것이다.
+    private void Announce(byte[] location, FolderSearch? search, int version, bool completes)
+    {
+        var place = search?.Origin ?? location;
+        var path = ShellPath.PathOf(place);
+        var title = Native.NameOf(place, Native.SIGDN_NORMALDISPLAY) ?? path ?? "";
+
+        // 구독자의 실패는 셸 알림의 경계가 아니라 창의 메시지 처리에서 나도록 넘겨 알린다.
+        // 아이콘을 구하다 실패해도 경로·제목의 알림은 나가야 한다. 그때는 아이콘이 없는 것으로 알린다.
+        ImageSource? icon = null;
+        try
+        {
+            icon = ShellIcons.Of(location);
+        }
+        finally
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                // 닿은 곳이 생겼으니 어느 탐색의 완료든(밀려난 앞 탐색 포함) 첫 탐색의 까닭을 적을 일이 없다.
+                if (completes)
+                {
+                    _opening = null;
+                    SetProblem(null);
+                }
+
+                // 주소 단계·검색어·탭 경로·아이콘은 그 뒤로 이력의 지금 위치가 그대로일 때만 알린다. 미룬 사이(셸 조회·알림 처리 중에도 메시지가 돎)
+                // 이름 바뀜·지워짐을 따라갔거나 다음 탐색이 닿았거나 새 뷰가 이력을 이어받았으면 옛 위치로 되돌린다. 단계를 구하는 셸 조회 뒤에 다시 본다.
+                if (!_trail.IsLatest(version))
+                {
+                    return;
+                }
+
+                var steps = ShellPath.Steps(location);
+                var placeSteps = search is null ? steps : ShellPath.Steps(search.Origin);
+                if (!_trail.IsLatest(version))
+                {
+                    return;
+                }
+
+                Steps = steps;
+                PlaceSteps = placeSteps;
+                SearchQuery = search?.Query;
+
+                // 경로를 정하지 못한 위치는 탭에 적지 않아 탭 이름이 앞 위치의 것으로 남는다. 아이콘도 앞 위치의 것을 둔다.
+                if (path is not null)
+                {
+                    Icon = icon;
+                }
+
+                Navigated?.Invoke(path, title);
+            });
+        }
     }
 
     // 가는 탐색이 모두 끝났는데(끝내 실패로 뺀 탐색의 결과도 옴) 뷰가 닿은 곳에 남았고 그곳이 그사이 옮겨졌으면 적은 판정을 차례로 적용한 마지막 위치로 한 번 간다.
@@ -1881,53 +1964,7 @@ internal sealed class ExplorerHost : HwndHost
             }
 
             owner.QueueStatus();
-
-            var place = search?.Origin ?? location;
-            var path = ShellPath.PathOf(place);
-            var title = Native.NameOf(place, Native.SIGDN_NORMALDISPLAY) ?? path ?? "";
-
-            // 구독자의 실패는 셸 알림의 경계가 아니라 창의 메시지 처리에서 나도록 넘겨 알린다.
-            // 아이콘을 구하다 실패해도 경로·제목의 알림은 나가야 한다. 그때는 아이콘이 없는 것으로 알린다.
-            ImageSource? icon = null;
-            try
-            {
-                icon = ShellIcons.Of(location);
-            }
-            finally
-            {
-                owner.Dispatcher.BeginInvoke(() =>
-                {
-                    // 닿은 곳이 생겼으니 어느 탐색의 완료든(밀려난 앞 탐색 포함) 첫 탐색의 까닭을 적을 일이 없다.
-                    owner._opening = null;
-                    owner.SetProblem(null);
-
-                    // 주소 단계·검색어·탭 경로·아이콘은 그 뒤로 이력의 지금 위치가 그대로일 때만 알린다. 미룬 사이(셸 조회·알림 처리 중에도 메시지가 돎)
-                    // 이름 바뀜·지워짐을 따라갔거나 다음 탐색이 닿았거나 새 뷰가 이력을 이어받았으면 옛 위치로 되돌린다. 단계를 구하는 셸 조회 뒤에 다시 본다.
-                    if (!owner._trail.IsLatest(version))
-                    {
-                        return;
-                    }
-
-                    var steps = ShellPath.Steps(location);
-                    var placeSteps = search is null ? steps : ShellPath.Steps(search.Origin);
-                    if (!owner._trail.IsLatest(version))
-                    {
-                        return;
-                    }
-
-                    owner.Steps = steps;
-                    owner.PlaceSteps = placeSteps;
-                    owner.SearchQuery = search?.Query;
-
-                    // 경로를 정하지 못한 위치는 탭에 적지 않아 탭 이름이 앞 위치의 것으로 남는다. 아이콘도 앞 위치의 것을 둔다.
-                    if (path is not null)
-                    {
-                        owner.Icon = icon;
-                    }
-
-                    owner.Navigated?.Invoke(path, title);
-                });
-            }
+            owner.Announce(location, search, version, completes: true);
         }
 
         // 밀려난·늦은 실패는 뒤 탐색의 가는 곳을 버리지 않고 바깥에 알리지 않는다. 뒤로·앞으로는 그것을 시킨 탐색이 끝났을 때만 버린다.

@@ -202,7 +202,8 @@ public sealed class TabHistory(Func<byte[], byte[], bool> isSame, Func<byte[], b
     // 옮길 곳은 복사본에서 정하고(셸 판정이 메시지를 돌림), 적용은 그 사이 빠지지 않은 것에만 한다.
     // 저장된 검색은 이력을 고쳐 적은 뒤에 옮긴다. 먼저 옮기면 이력을 고쳐 적는 동안 닿은 탐색의 정리(Prune)가 아직 옛 위치인 칸과 맞지 않는 새 위치의 저장된 검색을 지우고,
     // 그동안 옛 위치로 더한 저장된 검색은 옮기지 못한다.
-    public void Rewrite(
+    // 시작할 때의 지금 칸을 어떻게 고쳐 적었는지 돌려준다(옮길 곳은 셸이 다시 물으면 다르게 답할 수 있어 부른 쪽이 따로 판정하지 않게 함).
+    public VisitRewrite Rewrite(
         IReadOnlyCollection<FolderSearch> listed, IReadOnlyCollection<FolderSearch> stale, Func<byte[], byte[]?> moved, Func<byte[], byte[]?> movedSaved)
     {
         if (_searches.RemoveAll(stale.Contains) > 0)
@@ -210,10 +211,17 @@ public sealed class TabHistory(Func<byte[], byte[], bool> isSame, Func<byte[], b
             _searchChanges++;
         }
 
+        var current = _history.Current;
+        var rewrite = VisitRewrite.None;
         _history.Rewrite(visit =>
         {
             var place = Unsearched(listed, stale, visit.Location, visit.Search, visit.IsKnown, isSame);
             var to = moved(place);
+            if (ReferenceEquals(visit, current))
+            {
+                rewrite = to is not null ? VisitRewrite.Moved : ReferenceEquals(place, visit.Location) ? VisitRewrite.None : VisitRewrite.Unsearched;
+            }
+
             return to is null && ReferenceEquals(place, visit.Location) ? visit : new TabVisit(to ?? place, null, isKnown: true);
         });
 
@@ -233,6 +241,8 @@ public sealed class TabHistory(Func<byte[], byte[], bool> isSame, Func<byte[], b
                 _savedSearches[at] = to;
             }
         }
+
+        return rewrite;
     }
 
     // 닿을 수 있는 곳(mayArrive)의 검색은 아직 이력에 없어 둔다.
@@ -257,4 +267,12 @@ public sealed class TabHistory(Func<byte[], byte[], bool> isSame, Func<byte[], b
 
         _savedSearches.RemoveAll(staleSaved.Contains);
     }
+}
+
+// 이름 바뀜·지워짐이 지금 칸을 고쳐 적은 결과다. Unsearched는 버린 검색의 결과라 검색한 폴더로만 적은 것이다.
+public enum VisitRewrite
+{
+    None,
+    Unsearched,
+    Moved,
 }
