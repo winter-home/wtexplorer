@@ -62,6 +62,9 @@ internal sealed class ExplorerHost : HwndHost
     // 옮긴 위치로 적은 가장 뒤 탐색의 완료의 그 위치다. 알림 처리를 모두 마친 뒤 그리로 간다(BrowseMoved).
     private byte[]? _movedLocation;
 
+    // 다른 곳으로 가는 중에 닿은 곳을 옮긴 판정이다. 가는 탐색이 모두 끝나 뷰가 닿은 곳에 남으면 그 판정으로 한 번 따라간다(FollowLeftBehind).
+    private readonly List<TrailMove> _unfollowed = [];
+
     // 가장 뒤 탐색의 실패를 알린 수다. 거절의 실패 알림을 미루는 사이 다른 실패를 알렸으면 겹친 실패라 다시 알리지 않는다.
     private long _failuresNotified;
 
@@ -128,6 +131,10 @@ internal sealed class ExplorerHost : HwndHost
     private bool _isStatusQueued;
 
     private readonly ViewTracker _tracker;
+
+    // 창이 아직 처리하지 않은 이름 바뀜이 있다. 그동안은 옮긴 위치로 가거나 남은 곳을 따라가지 않는다(그 처리가 지금 위치를 옮기거나 판정을 더 적음).
+    // 창은 줄을 비운 뒤 모든 뷰의 FollowLeftovers를 부른다.
+    public Func<bool> HasQueuedChanges { get; init; } = () => false;
 
     public ExplorerHost(Func<string> initialPath, TabTrail trail, bool dark, ViewKind view, SortOrder? sort)
     {
@@ -447,57 +454,143 @@ internal sealed class ExplorerHost : HwndHost
         }
 
         // 가는 중이면 가는 곳으로 판정한다. 앞서 따라간 탐색이 끝나기 전에 다음 변경이 올 수 있다.
-        if ((Pending ?? _location) is not { } current)
+        // 판정의 셸 조회(검색 결과 위치, 남은 상위)가 메시지를 돌리는 사이 가는 곳·닿은 곳·다시 시키기가 바뀌면(사용자 입력, 셸이 다시 시킬 곳으로 바로 가 끝남)
+        // 구한 곳은 앞 위치의 것이라 지금 위치로 다시 판정한다. 그대로 쓰면 닿은 다른 곳을 새 이름으로 고쳐 적거나, 밀려난 곳으로 가거나 가지 않는다.
+        var isNoted = false;
+        while ((Pending ?? _location) is { } current)
         {
-            return;
-        }
+            // 미루는 때면 닿은 곳의 판정을 한 번 적고, 가는 곳이 없으면 남은 곳 따라가기에 맡긴다. 판정 중에 다른 곳으로 가기 시작하거나 가는 곳이 비어도 같다
+            // (그 탐색이 실패하면 뷰는 닿은 곳에 남고, 곧바로 가면 끝내 실패로 뺀 탐색을 덮거나 적은 판정을 따로 따라감).
+            if (DefersLeftBehind)
+            {
+                if (!isNoted)
+                {
+                    isNoted = true;
+                    NoteLeftBehind(move);
+                    continue;
+                }
 
-        // 뷰가 아는 검색이 있으면 그것으로 가린다. 가는 곳과 검색을 모르는 닿은 곳(완료를 적용하는 중 포함)은 위치 비교로 가린다.
-        var basis = _log.Retry;
-        var search = Pending is null ? _search : null;
-        var place = move.Unsearched(current, search, isKnown: search is not null);
-        byte[] destination;
-        if (to is not null)
-        {
-            if (move.Moved(place) is not { } moved)
+                if (Pending is null)
+                {
+                    return;
+                }
+            }
+
+            // 뷰가 아는 검색이 있으면 그것으로 가린다. 가는 곳과 검색을 모르는 닿은 곳(완료를 적용하는 중 포함)은 위치 비교로 가린다.
+            var basis = _log.Retry;
+            var search = Pending is null ? _search : null;
+            var place = move.Unsearched(current, search, isKnown: search is not null);
+            var destination = to is not null ? move.Moved(place) : move.Remaining(place);
+            if (!ReferenceEquals(Pending ?? _location, current) || _log.Retry != basis)
+            {
+                continue;
+            }
+
+            if (destination is null)
             {
                 return;
             }
 
-            // 뷰는 이름이 바뀐 폴더를 옛 PIDL로 계속 보인다. 따라가는 탐색이 시작하지 못하거나 끝나기 전에 다음 변경(이어진 이름 바꿈)이 와도
-            // 새 이름으로 판정하도록 먼저 고쳐 적는다. 가는 중이면 따라가는 탐색이 가는 곳이 된다.
+            // 뷰는 이름이 바뀌거나 지워진 폴더를 옛 PIDL로 계속 보인다. 따라가는 탐색이 시작하지 못하거나 끝나기 전에 다음 변경(이어진 이름 바꿈, 남은 상위의 이름 바꿈)이 와도
+            // 따라간 곳으로 판정하도록 먼저 고쳐 적는다(옛 위치로 판정하면 지워진 폴더의 새 경로로 감). 가는 중이면 따라가는 탐색이 가는 곳이 된다.
             if (Pending is null)
             {
-                _location = moved;
+                _location = destination;
                 _search = null;
             }
 
-            destination = moved;
+            // 다시 시키기를 기다리는 중이면 다시 시킬 곳만 바꾼다(떠남은 처음 시킬 때 알렸다).
+            if (basis is not null && _log.Redirect(basis, destination) is { } redirected)
+            {
+                _follow = redirected;
+                KeepRetrying(resetsDeadline: true);
+                return;
+            }
+
+            Browse(destination, isOpening: false, out _, isFollow: true);
+            return;
         }
-        else if (move.Remaining(place) is { } remaining)
-        {
-            destination = remaining;
-        }
-        else
+    }
+
+    // 닿은 곳의 따라가기를 미루는 때다. 가는 탐색이나 끝내 실패로 뺀 탐색의 결과가 남았으면 뷰가 닿은 곳에 남을지 아직 모른다(먼저 시키면 늦게 성공한 그 탐색을 덮음).
+    // 적어 둔 판정이 있으면 _location은 그 판정 전 위치라, 뒤 판정도 적어 두고 차례로 따라간다.
+    private bool DefersLeftBehind => Pending is not null || _log.AwaitsGivenUp || _unfollowed.Count > 0;
+
+    // 닿은 곳(뷰가 보이는 곳)이 옮겨지면 판정을 적어 둔다(FollowLeftBehind).
+    // 닿은 곳은 앞서 적은 판정으로 옮긴 뒤 본다(이어진 이름 바꿈 A → B → C의 뒤 판정은 옛 위치 A로는 옮기지 않음).
+    private void NoteLeftBehind(TrailMove move)
+    {
+        if (_location is not { } here)
         {
             return;
         }
 
-        // 판정한 가는 곳(다시 시키기)을 셸 조회가 메시지를 돌리는 사이 셸이 받은 다른 탐색이 대신했거나 끝내 실패했으면 따라가지 않는다.
-        if (basis is not null && !_log.Contains(basis))
+        var search = _search;
+        foreach (var earlier in _unfollowed.ToList())
+        {
+            var earlierPlace = earlier.Unsearched(here, search, isKnown: search is not null);
+            here = earlier.Moved(earlierPlace) ?? earlier.Remaining(earlierPlace) ?? earlierPlace;
+            search = null;
+        }
+
+        if (move.IsAffected(move.Unsearched(here, search, isKnown: search is not null)))
+        {
+            _unfollowed.Add(move);
+        }
+    }
+
+    // 창이 이름 바뀜 줄을 비운 뒤(뷰의 알림 처리가 끝날 때 포함) 모든 뷰에서 부른다. 줄이 남아 건너뛴 뷰는 그 줄을 처리한 뒤 다시 본다.
+    public void FollowLeftovers()
+    {
+        BrowseMoved();
+        FollowLeftBehind();
+    }
+
+    // 가는 탐색이 모두 끝났는데(끝내 실패로 뺀 탐색의 결과도 옴) 뷰가 닿은 곳에 남았고 그곳이 그사이 옮겨졌으면 적은 판정을 차례로 적용한 마지막 위치로 한 번 간다.
+    // 판정마다 따라가면 이미 없어진 중간 위치로 보내 셸이 오류 상자를 띄우고, 그 탐색이 곧바로 거절되면 다음 판정을 옛 위치로 본다.
+    // 알림 처리 차례에 넣어 셸 조회 중 온 이름 바뀜은 창의 줄에 남긴다. 조회 뒤 줄이 남았거나 가는 곳·닿은 곳이 바뀌었으면 판정을 그대로 두고 그쪽에 맡긴다
+    // (줄을 처리하면 판정을 더 적고 다시 봄, 다른 곳으로 가면 그 결과 뒤 다시 봄). 간 뒤에는 실패해도 되풀이하지 않는다.
+    private void FollowLeftBehind()
+    {
+        if (IsNotifying || HasQueuedChanges() || _unfollowed.Count == 0 || Pending is not null || _log.AwaitsGivenUp || _closing.IsCancellationRequested
+            || _location is not { } here)
         {
             return;
         }
 
-        // 다시 시키기를 기다리는 중이면 다시 시킬 곳만 바꾼다(떠남은 처음 시킬 때 알렸다).
-        if (_log.Retry is { } retry && _log.Redirect(retry, destination) is { } redirected)
+        var moves = _unfollowed.ToList();
+        AsNotice(() =>
         {
-            _follow = redirected;
-            KeepRetrying(resetsDeadline: true);
-            return;
-        }
+            // 새 위치를 풀지 못한 판정이 있으면(없는 것이 아닌 실패) Follow처럼 따라가지 않는다. 옛 위치로 시키면 셸이 상자를 띄운다.
+            byte[]? place = here;
+            var search = _search;
+            foreach (var move in moves)
+            {
+                var moved = move.Unsearched(place, search, isKnown: search is not null);
+                place = move.Moved(moved) ?? move.Remaining(moved);
+                search = null;
+                if (place is null)
+                {
+                    break;
+                }
+            }
 
-        Browse(destination, isOpening: false, out _, isFollow: true);
+            if (HasQueuedChanges() || Pending is not null || _log.AwaitsGivenUp || !ReferenceEquals(_location, here) || _closing.IsCancellationRequested)
+            {
+                return;
+            }
+
+            _unfollowed.Clear();
+            if (place is null)
+            {
+                return;
+            }
+
+            // 따라가는 탐색이 시작하지 못해도 다음 변경을 따라간 곳으로 판정하게 고쳐 적는다(Follow와 같음).
+            _location = place;
+            _search = null;
+            Browse(place, isOpening: false, out _, isFollow: true);
+        });
     }
 
     // 이력을 고치기 전에 판정을 받는다. 판정이 옮기는 곳으로 가던 탐색만 적는다(결과가 오지 않는 무관한 탐색이 판정을 붙잡지 않게). 가던 탐색의 위치는
@@ -537,16 +630,17 @@ internal sealed class ExplorerHost : HwndHost
 
     // 옮긴 위치로 적은 가장 뒤 탐색의 완료가 있었다. 뷰는 옛 PIDL을 보인다. 그 이름 바뀜의 따라가기는 이 탐색을 옮겨 시켰으나 셸이 받지 않았다(받았으면 이 완료는 가장 뒤가 아님).
     // 알림 처리를 모두 마친 뒤 간다. 처리 중에 시키면 미룬 알림(셸이 시작한 다음 탐색 등)이 가는 곳을 정하기 전이라 그 탐색을 덮는다.
-    // 그사이 다른 곳으로 가거나 닿았으면 그쪽에 맡긴다.
+    // 그사이 다른 곳으로 가기 시작했으면 그 결과를 기다린다(닿으면 완료가 버리고, 실패하면 뷰는 옛 PIDL에 남아 다시 봄).
+    // 다른 곳에 닿았거나 따라갔으면 그쪽에 맡기고, 닿은 곳이 다시 옮겨졌으면 남은 곳 따라가기가 옮긴 위치에서 이어 간다.
     private void BrowseMoved()
     {
-        if (IsNotifying || _movedLocation is not { } location)
+        if (IsNotifying || HasQueuedChanges() || Pending is not null || _log.AwaitsGivenUp || _movedLocation is not { } location)
         {
             return;
         }
 
         _movedLocation = null;
-        if (Pending is null && ReferenceEquals(_location, location) && !_closing.IsCancellationRequested)
+        if (_unfollowed.Count == 0 && ReferenceEquals(_location, location) && !_closing.IsCancellationRequested)
         {
             Browse(location, isOpening: false, out _, isFollow: true);
         }
@@ -636,6 +730,9 @@ internal sealed class ExplorerHost : HwndHost
         if (Pending is null)
         {
             NotifyFailed();
+
+            // 셸 알림 없이 가는 곳이 비었다. 그 사이 끝난 알림 처리는 이 탐색이 가는 중이라 미룬 따라가기를 건너뛰었다.
+            Dispatcher.BeginInvoke(FollowLeftovers);
         }
 
         return TravelResult.Overtaken;
@@ -892,18 +989,8 @@ internal sealed class ExplorerHost : HwndHost
 
         _deferred.Clear();
         IsNotifying = false;
-        // 옮긴 위치로 가기는 창이 줄에 남긴 이름 바뀜(Settled)을 처리한 뒤에 본다. 먼저 가면 이미 다시 바뀐 곳으로 보낸다(따라가기가 _location을 옮겨 가지 않게 됨).
-        Dispatcher.BeginInvoke(() =>
-        {
-            try
-            {
-                Settled?.Invoke();
-            }
-            finally
-            {
-                BrowseMoved();
-            }
-        });
+        // 옮긴 위치로 가기·남은 곳 따라가기는 창이 줄에 남긴 이름 바뀜을 처리한 뒤 창이 부른다(FollowLeftovers). 먼저 가면 이미 다시 바뀐 곳으로 보낸다.
+        Dispatcher.BeginInvoke(() => Settled?.Invoke());
     }
 
     // 가장 뒤의 탐색이 실패했다(셸이 알림, 시키는 호출이 거절됨, 따라가기가 끝내 실패함). 넘겨서 알려 부른 쪽이 이력과 검색 목록을 되돌린 뒤에 받게 한다.
@@ -1093,6 +1180,8 @@ internal sealed class ExplorerHost : HwndHost
             return;
         }
 
+        // 셸 알림 없이 가는 곳이 비었을 수 있다(다시 시키던 따라가기만 남았음).
+        Dispatcher.BeginInvoke(FollowLeftovers);
         AbandonTravel();
         if (notifies)
         {
@@ -1772,6 +1861,9 @@ internal sealed class ExplorerHost : HwndHost
             }
 
             owner._movedLocation = isMoved && end == NavigationEnd.Latest ? location : null;
+
+            // 뷰가 다른 곳에 닿아 앞서 닿은 곳을 따라갈 일이 없다(늦게 끝난 탐색의 위치는 적어 둔 판정이 옮김).
+            owner._unfollowed.Clear();
 
             // 셸에 묻는 이 일은 이력을 적은 뒤에 한다(그 사이 처리된 뒤로·앞으로가 적기 전의 이력을 보지 않게).
             // 앞 탐색의 실패가 이 탐색의 뷰가 생긴 뒤에 와 그때의 현재 뷰(앞 뷰)에 다시 이었으면 연결이 없어질 뷰에 남는다. 보이는 뷰에 다시 잇는다

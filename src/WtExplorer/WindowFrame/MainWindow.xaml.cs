@@ -197,6 +197,15 @@ public partial class MainWindow : Window
         finally
         {
             _isFollowingChanges = false;
+
+            // 뷰의 옮긴 위치로 가기·남은 곳 따라가기는 줄이 남았으면 건너뛴다. 줄을 처리하는 동안 끝난 다른 뷰의 알림 처리에서 건너뛴 것도 여기서 다시 본다.
+            if (!isClosing && _shellChangeQueue.Count == 0)
+            {
+                foreach (var host in _hosts.Values.ToList())
+                {
+                    host.FollowLeftovers();
+                }
+            }
         }
     }
 
@@ -521,7 +530,7 @@ public partial class MainWindow : Window
             _trails.Add(tab, trail);
         }
 
-        var host = new ExplorerHost(() => tab.Path, trail, _dark, tab.View, tab.Sort);
+        var host = new ExplorerHost(() => tab.Path, trail, _dark, tab.View, tab.Sort) { HasQueuedChanges = () => _shellChangeQueue.Count > 0 };
         host.Navigated += (path, title) =>
         {
             // 알림이 메시지 처리로 넘어오는 사이에 탭이 닫혔을 수 있다. 그룹을 지우면 탭이 먼저 빠지고 뷰는 하나씩 지워져, 아직 지우지 않은 뷰의 알림도 온다.
