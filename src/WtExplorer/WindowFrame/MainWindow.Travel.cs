@@ -18,7 +18,7 @@ public partial class MainWindow
         {
             host.Reload();
             return TravelResult.Started;
-        });
+        }, ownInputs: 0);
 
     private void GoBack(bool tells = true) => Move(host => host.GoBack(), tells);
 
@@ -42,7 +42,7 @@ public partial class MainWindow
     // 그룹 이름이나 경로를 고치던 중이면 뒤이은 키 입력이 그 칸에 들어가므로 뷰로 옮긴다.
     // 시작하지 않았으면(갈 곳 없음, 실패, 다른 탐색이 대신함) 포커스를 옮기지 않는다. 포커스만 옮기면 고치던 경로나 그룹 이름,
     // 뷰 안에서 고치던 파일 이름이 이동 없이 끝나고, 대신한 탐색(트리에서 고름)을 시킨 곳의 포커스를 빼앗는다.
-    private TravelResult Travel(Func<ExplorerHost, TravelResult> go)
+    private TravelResult Travel(Func<ExplorerHost, TravelResult> go, int ownInputs = 1)
     {
         _travelTurn++;
         if (ActiveHost is not { } host)
@@ -50,9 +50,11 @@ public partial class MainWindow
             return TravelResult.Unavailable;
         }
 
-        // 셸 호출이 메시지를 돌리는 사이 탭을 바꿨으면 바뀐 탭의 입력과 포커스는 그대로 둔다.
+        // 셸 호출이 메시지를 돌리는 사이 탭을 바꿨거나 창을 닫았으면 바뀐 탭의 입력과 포커스는 그대로 둔다.
+        // 그 사이 그 탭에 다른 이동이 시켜졌어도(트리에서 고름) 그 입력을 시킨 곳의 포커스를 빼앗지 않는다. 이 이동이 세는 입력은 많아야 ownInputs개다.
+        var inputs = host.Inputs;
         var result = go(host);
-        if (result != TravelResult.Started || host != ActiveHost)
+        if (result != TravelResult.Started || host != ActiveHost || _isClosed || host.Inputs > inputs + ownInputs)
         {
             return result;
         }
@@ -70,7 +72,7 @@ public partial class MainWindow
         _searchInput.End();
     }
 
-    // Enter·Esc로 입력을 끝낸 뒤의 키 입력은 뷰로 간다(다른 탐색이 대신했어도). go가 null이면 이동 없이 끝낸다(Esc, 고치지 않은 글자).
+    // Enter·Esc로 입력을 끝낸 뒤의 키 입력은 뷰로 간다(시작하기 전에 다른 탐색이 대신했어도). 시작한 뒤 다른 이동이 시켜졌으면 Travel이 포커스를 둔다. go가 null이면 이동 없이 끝낸다(Esc, 고치지 않은 글자).
     // 셸 호출이 메시지를 돌리는 사이 탭을 바꿨거나 창을 닫았으면 바뀐 탭의 포커스를 옮기거나 알리지 않는다.
     private void Submit(FrameInput input, Func<ExplorerHost, TravelResult>? go, string title, string failure)
     {
@@ -84,8 +86,9 @@ public partial class MainWindow
             return;
         }
 
-        ActiveHost?.FocusView();
-        if (result.IsFailure())
+        // 포커스를 옮기는 셸 활성화도 메시지를 돌린다. 그 사이 탭을 바꿨거나 창을 닫았으면 알리지 않는다.
+        host?.FocusView();
+        if (result.IsFailure() && host == ActiveHost && !_isClosed)
         {
             ConfirmDialog.Tell(this, title, failure);
         }
