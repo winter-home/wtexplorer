@@ -84,6 +84,14 @@ internal sealed class ExplorerHost : HwndHost
     // 끝내 실패로 뺀 앞 탐색의 결과를 기다리거나 그 사이 다른 탐색이 가는 중이어서 열지 않았으면 그것이 끝난 뒤 연다(열지 못한 안내가 떠 있어도).
     private bool _isOpenDeferred;
 
+    // 조회를 시작한 열기(Open)의 차례다. 탐색 호출이 메시지를 돌리는 사이 다시 시도를 또 받으면 뒤 열기가 조회를 시작한다.
+    // 앞 열기는 돌아온 뒤 탭 경로로 열거나 까닭을 적지 않고 뒤 열기에 맡긴다. 그대로 열면 뒤 열기의 결과가 버려진다.
+    // 뒤 열기가 시키지 않고 가는 탐색(앞 열기의 것일 수 있음)에 맡기고 끝나면 차례를 돌려 앞 열기가 이어 맡는다.
+    private int _openTurn;
+
+    // 탭 경로로 시킨 첫 탐색(_opening)의 열기 차례다. 그 실패 알림은 뒤 열기가 차례를 받은 뒤에 올 수 있어 알린 때의 차례로는 가리지 못한다.
+    private int _openingTurn;
+
     // 뷰가 끝나면 첫 탐색의 셸 조회 기다림을 그만둔다. 조회는 같은 위치·경로의 다른 뷰와 함께 쓰여, 응답 없는 위치에서
     // 해제했다 다시 열기를 거듭하면 끝난 뷰가 조회가 끝날 때까지 쌓인다.
     private readonly CancellationTokenSource _closing = new();
@@ -488,9 +496,14 @@ internal sealed class ExplorerHost : HwndHost
     // isOpening은 첫 탐색(Open)인지다. 시키기 전에 적는다. 셸은 첫 탐색의 실패 알림을 호출 안에서 보낼 수 있다.
     // isFollow는 이름 바뀜·지워짐을 따라가는 탐색이다. 앞서 따라간 탐색이 끝나기 전이면 셸이 받지 않아 잠시 뒤 다시 시킨다(RetryFollow).
     // travels는 이력의 뒤로·앞으로를 잡아 두고 시키는 탐색이다. resumes는 다시 만든 뷰가 이력의 위치로 시키는 탐색이다(시키기 전에 적어, 호출 안에서 메시지가 돌 때 오는 놓기도 이 탐색으로 알아본다).
-    private TravelResult Browse(byte[] location, bool isOpening, out int error, bool isFollow = false, bool travels = false, bool resumes = false)
+    private TravelResult Browse(byte[] location, bool isOpening, out int error, bool isFollow = false, bool travels = false, bool resumes = false) =>
+        Browse(location, isOpening, out error, out _, isFollow, travels, resumes);
+
+    // prepared는 이 호출이 적은 탐색이다. 호출 안에서 메시지가 돌면 다른 호출이 _opening·_resume을 바꿀 수 있어, 돌아온 뒤 남은 것이 이 탐색인지 견준다.
+    private TravelResult Browse(byte[] location, bool isOpening, out int error, out NavigationLog<byte[]>.Navigation? prepared, bool isFollow = false, bool travels = false, bool resumes = false)
     {
         error = 0;
+        prepared = null;
         if (_browser is null)
         {
             return TravelResult.Failed;
@@ -500,8 +513,9 @@ internal sealed class ExplorerHost : HwndHost
         // 그때까지 IsAt이 떠나는 폴더로 답하고, 그때 알리면 그 사이에 처리된 입력과 순서가 어긋난다.
         // 떠남을 받은 쪽의 셸 조회가 메시지를 돌리는 사이 들어온 알림은 아직 시키지 않은 이 탐색과 짝짓지 않는다(Prepare).
         // 시작하지 못했으면 기록에서 빼고 알린다. 실패 알림 없이 돌아오면 떠난다고 들은 쪽은 떠나지 않은 것을 모른다.
-        var navigation = _log.Prepare(location);
+        var navigation = prepared = _log.Prepare(location);
         _opening = isOpening ? navigation : null;
+        _openingTurn = _openTurn;
         if (resumes)
         {
             _resume = navigation;
@@ -792,6 +806,7 @@ internal sealed class ExplorerHost : HwndHost
         var failsOpening = opening is not null && reported is not null && NavigationLog<byte[]>.Represents(reported, opening);
         var endsOpening = failsOpening || opening is not null && !_log.Remains(opening);
         var resume = reported is not null && _resume is { } resuming && NavigationLog<byte[]>.Represents(reported, resuming) ? resuming : null;
+        var turn = _openingTurn;
         Dispatcher.BeginInvoke(() =>
         {
             if (_closing.IsCancellationRequested)
@@ -799,10 +814,11 @@ internal sealed class ExplorerHost : HwndHost
                 return;
             }
 
+            // 그 사이 다른 열기가 조회를 시작했으면 까닭은 그 열기가 적는다.
             if (endsOpening && _opening == opening)
             {
                 _opening = null;
-                if (failsOpening)
+                if (failsOpening && turn == _openTurn)
                 {
                     SetProblem(FolderLookup.UnknownFailure);
                 }
@@ -1024,6 +1040,15 @@ internal sealed class ExplorerHost : HwndHost
             return;
         }
 
+        var turn = ++_openTurn;
+        void GiveBack()
+        {
+            if (turn == _openTurn)
+            {
+                _openTurn--;
+            }
+        }
+
         // 해제했다 다시 만든 뷰는 이력의 지금 위치로 간다(검색 결과, 경로 문자열이 없는 위치 포함). 가지 못하면 탭의 경로로 연다.
         // 그 위치가 아직 있는지 먼저 UI 스레드 밖에서 본다. 뷰가 없는 동안 셸 밖에서 지워진 폴더는 알림이 오지 않고(감시하는 뷰가 없음),
         // 지워진 폴더로 바로 가면 셸이 오류 창을 띄운다. 끊긴 네트워크로 바로 가면 UI 스레드가 멈춘다.
@@ -1047,12 +1072,14 @@ internal sealed class ExplorerHost : HwndHost
 
             if (_browser is null || IsPlaced)
             {
+                GiveBack();
                 return;
             }
 
             // 따라가기가 끝내 실패해 셸이 앞 탐색을 아직 끝내지 않았으면 첫 탐색을 시키지 않는다(거절됨). 받은 요청은 남아 그 기다림이 끝나면 연다.
             if (_log.AwaitsGivenUp)
             {
+                GiveBack();
                 return;
             }
         }
@@ -1063,15 +1090,22 @@ internal sealed class ExplorerHost : HwndHost
             if (exists && _trail.TryTarget(this, 0, out var here))
             {
                 _isResumeStarting = true;
-                var sent = Browse(here, isOpening: false, out _, travels: true, resumes: true);
+                var sent = Browse(here, isOpening: false, out _, out var resumed, travels: true, resumes: true);
                 _isResumeStarting = false;
                 AbandonTravel();
 
                 // 호출 안에서 닿았거나(첫 탐색은 알림이 호출 안에서 올 수 있음) 이 탐색이나 대신한 탐색이 가는 중이면 탭 경로를 풀지 않고 그 결과에 맡긴다.
                 // 그 밖에는(호출 안에서 가장 뒤의 실패, 대신한 탐색도 이미 실패) 여기서 탭 경로로 연다(그 실패의 처리는 이 탐색을 지운 뒤라 열지 않음).
-                if (sent != TravelResult.Started || _resume is not { } resume || !_log.Remains(resume))
+                // 뒤 열기에 맡길 때도 남은 것이 이 탐색이면 지운다. 남기면 그 실패 알림이 뒤 열기 뒤에 다시 연다.
+                if ((turn == _openTurn || _resume == resumed)
+                    && (sent != TravelResult.Started || _resume is not { } resume || !_log.Remains(resume)))
                 {
                     _resume = null;
+                }
+
+                if (turn != _openTurn)
+                {
+                    return;
                 }
 
                 if (sent is TravelResult.Started or TravelResult.Overtaken && (_location is not null || Pending is not null))
@@ -1101,11 +1135,13 @@ internal sealed class ExplorerHost : HwndHost
         // 가는 중인 곳이 앞서 시킨 첫 탐색(옛 경로를 다시 시도함)이면 버리지 않는다. 새 경로가 그것을 대신한다.
         if (_browser is null || _location is not null || Pending is not null && !(_opening is { } opening && _log.Leads(opening)))
         {
+            GiveBack();
             return;
         }
 
         if (_log.AwaitsGivenUp)
         {
+            GiveBack();
             return;
         }
 
@@ -1121,9 +1157,17 @@ internal sealed class ExplorerHost : HwndHost
         {
             SetProblem(resolution.Error);
         }
-        else if (!Browse(resolution.IdList, isOpening: true, out var error).IsFailure())
+        else if (!Browse(resolution.IdList, isOpening: true, out var error, out var opened).IsFailure())
         {
             return;
+        }
+        else if (turn != _openTurn)
+        {
+            // 남은 표시가 실패한 이 탐색이면(뒤 열기가 아직 조회 중) 지운다. 남기면 그 실패 알림이 뒤 열기가 적은 까닭을 덮는다.
+            if (_opening == opened)
+            {
+                _opening = null;
+            }
         }
         else
         {
