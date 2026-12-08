@@ -44,19 +44,20 @@ internal static class GitRunner
             throw new GitException(GitProblem.NotRepository, $"Git 작업 트리가 아닙니다: {folder}");
         }
 
-        var (exit, output, error) = await RunAsync(folder, ["rev-parse", "--show-toplevel", "--git-path", "index", "--git-path", "logs/HEAD"], token);
+        var (exit, output, error) = await RunAsync(folder, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-path", "index", "--git-path", "logs/HEAD"], token);
         if (exit != 0)
         {
             throw new GitException(GitLookup.IsInRepository(folder, Path.Exists) ? GitProblem.Failed : GitProblem.NotRepository, error);
         }
 
         var lines = output.Split('\n').Select(line => line.TrimEnd('\r')).Where(line => !string.IsNullOrWhiteSpace(line)).ToArray();
-        if (lines.Length != 3 || !Path.IsPathFullyQualified(lines[0]) || lines.Any(line => line.Contains('\0')))
+        if (lines.Length != 3 || lines.Any(line => !Path.IsPathFullyQualified(line) || line.Contains('\0')))
         {
             throw new FormatException($"git rev-parse 출력을 읽지 못했습니다.\n{output}");
         }
 
-        return new GitRepository(Path.GetFullPath(lines[0]), Path.GetFullPath(lines[1], folder), Path.GetFullPath(lines[2], folder));
+        // git 경로는 폴더 기준 상대 경로면 폴더의 대소문자·정션에 따라 같은 저장소도 달라 보여, git이 푼 절대 경로로 받는다.
+        return new GitRepository(Path.GetFullPath(lines[0]), Path.GetFullPath(lines[1]), Path.GetFullPath(lines[2]));
     }
 
     private static async Task<IReadOnlyList<GitEntry>> ReadHereAsync(GitRepository repository, bool showsUntracked, CancellationToken token)

@@ -26,6 +26,7 @@ public partial class MainWindow
     private readonly GitReads _gitReads = new();
     private IReadOnlyList<GitEntry>? _gitShownEntries;
     private (int Read, CancellationTokenSource Source)? _gitReading;
+    private GitWatcher? _gitWatcher;
 
     private void ShowGitPanel(bool isShown)
     {
@@ -88,6 +89,30 @@ public partial class MainWindow
     {
         _gitReads.Stop();
         CancelStaleGit();
+        WatchGit();
+    }
+
+    private void ChangeGit()
+    {
+        if (_gitReads.Change())
+        {
+            ReadGit(force: true);
+        }
+    }
+
+    // 목록 읽기가 실패해도 판정한 저장소를 보므로 다음 변경에 스스로 다시 읽는다.
+    // 멈춘 감시(끊긴 네트워크 폴더 등)는 목록을 읽을 때 다시 연다. 화면을 맞출 때마다 열면 감시할 수 없는 곳에서 계속 연다.
+    private GitWatcher? WatchGit(bool renews = false)
+    {
+        var repository = _gitReads.Found;
+        if (_gitWatcher is { } watcher && watcher.Repository == repository && !(renews && watcher.IsBroken))
+        {
+            return watcher;
+        }
+
+        _gitWatcher?.Dispose();
+        _gitWatcher = repository is null ? null : new GitWatcher(repository, ChangeGit);
+        return _gitWatcher;
     }
 
     // 읽기의 실패 처리는 취소된 읽기라면 번호가 이미 바뀌었다고 본다. 번호가 바뀐 뒤에만 취소한다.
@@ -113,6 +138,11 @@ public partial class MainWindow
             if (_gitReads.Find(read, repository))
             {
                 ShowGitState();
+                if (WatchGit(renews: true) is { } watcher)
+                {
+                    await watcher.WaitOpenedAsync(token);
+                }
+
                 _gitReads.List(read, await GitRunner.ReadAsync(repository, GitUntrackedButton.IsChecked == true, token));
             }
         }
@@ -148,7 +178,16 @@ public partial class MainWindow
             }
         }
 
-        if (read == _gitReads.Read)
+        if (read != _gitReads.Read)
+        {
+            return;
+        }
+
+        if (_gitReads.TakeChange())
+        {
+            ReadGit(force: true);
+        }
+        else
         {
             ShowGitState();
         }
@@ -158,6 +197,8 @@ public partial class MainWindow
 
     private void ShowGitState()
     {
+        WatchGit();
+
         // 안내 글을 보이면(목록을 가리거나 비우면) 목록에 남은 포커스로는 키 입력이 아무 데도 가지 않는다.
         // 뷰로 옮기는 셸 호출은 메시지를 돌려, 탭 전환 갱신 중에 부르면 그 사이 끼어든 갱신을 바깥 갱신이 되돌리므로 미뤄 옮긴다(갱신과 같음).
         if (!IsGitListUsable && GitList.IsKeyboardFocusWithin)
@@ -168,17 +209,19 @@ public partial class MainWindow
         var reads = _gitReads;
         if (reads.IsListShown && reads.Listed is { } repository)
         {
-            if (!ReferenceEquals(_gitShownEntries, reads.Entries))
+            // 다시 읽어도 내용이 같으면 줄을 다시 만들지 않는다. 자동 갱신마다 고른 줄·스크롤·포커스 줄이 처음으로 돌아간다.
+            if (!ReferenceEquals(_gitShownEntries, reads.Entries) && _gitShownEntries?.SequenceEqual(reads.Entries) != true)
             {
                 // 목록을 바꾸면 포커스가 있던 줄이 없어져 키 입력이 갈 곳을 잃는다.
                 var hadFocus = GitList.IsKeyboardFocusWithin;
                 ShowGitRows(reads.Entries);
-                _gitShownEntries = reads.Entries;
                 if (hadFocus)
                 {
                     FocusGitList();
                 }
             }
+
+            _gitShownEntries = reads.Entries;
 
             GitList.Visibility = Visibility.Visible;
             var changed = reads.Entries.Count(entry => entry.Change != GitChange.Untracked);

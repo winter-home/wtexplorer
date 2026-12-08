@@ -25,6 +25,7 @@ public class GitReadsTests
         Assert.False(reads.Locate(@"C:\repo", force: false, null));
         Assert.True(reads.Locate(@"C:\repo\src", force: false, null));
         Assert.False(reads.IsListShown);
+        Assert.Same(Repository, reads.Found);
         Assert.False(reads.Find(reads.Read, Repository));
         Assert.True(reads.IsListShown);
         Assert.Same(Entries, reads.Entries);
@@ -36,29 +37,51 @@ public class GitReadsTests
 
         Assert.True(reads.Locate(@"C:\repo", force: false, null));
         Assert.True(reads.Find(reads.Read, Repository));
+        reads.List(reads.Read, Entries);
+
+        Assert.True(reads.Locate(@"C:\repo\src", force: false, null));
+        Assert.True(reads.Find(reads.Read, Repository with { IndexPath = @"C:\elsewhere\index" }));
+        Assert.Empty(reads.Entries);
     }
 
     [Fact]
-    public void 읽을_폴더가_없는_동안_받은_다시_읽기_요청은_돌아와서_읽는다()
+    public void 읽을_폴더가_없는_동안에는_감시를_놓고_돌아오면_다시_읽는다()
     {
         var reads = Listed();
 
-        Assert.False(reads.Locate(null, force: false, "여는 중"));
-        Assert.True(reads.Locate(@"C:\repo", force: false, null));
-        Assert.False(reads.Find(reads.Read, Repository));
-        Assert.True(reads.IsListShown);
-
-        Assert.False(reads.Locate(null, force: true, "열 수 없음"));
+        Assert.False(reads.Locate(null, force: false, "열 수 없음"));
+        Assert.Null(reads.Found);
         Assert.False(reads.IsListShown);
         Assert.Equal("열 수 없음", reads.Notice);
         Assert.Same(Entries, reads.Entries);
 
         Assert.True(reads.Locate(@"C:\repo", force: false, null));
         Assert.True(reads.Find(reads.Read, Repository));
-        reads.List(reads.Read, Entries);
+    }
 
-        reads.Stop();
+    [Fact]
+    public void 읽는_동안_바뀌면_읽기를_버리지_않고_끝난_뒤_다시_읽는다()
+    {
+        var reads = Listed();
+        Assert.True(reads.Change());
+
+        Assert.True(reads.Locate(@"C:\repo", force: true, null));
+        var read = reads.Read;
+        Assert.True(reads.Find(read, Repository));
+        Assert.False(reads.Change());
+        reads.List(read, Entries);
+        Assert.True(reads.TakeChange());
+        Assert.False(reads.TakeChange());
+
+        Assert.True(reads.Locate(@"C:\repo\src", force: false, null));
+        Assert.False(reads.Change());
+        Assert.True(reads.Find(reads.Read, Repository));
+        reads.List(reads.Read, Entries);
+        Assert.True(reads.TakeChange());
+
         Assert.True(reads.Locate(@"C:\repo", force: false, null));
+        Assert.False(reads.Change());
+        Assert.True(reads.Locate(@"C:\repo\src", force: false, null));
         Assert.True(reads.Find(reads.Read, Repository));
     }
 

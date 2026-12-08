@@ -90,7 +90,12 @@ public partial class MainWindow : Window
         HwndSource.FromHwnd(hwnd)!.AddHook(SettingProc);
         AttachClipboard(hwnd);
         RestorePlacement(hwnd);
+
+        // 감시가 놓치는 변경(감시할 수 없는 드라이브, 넘친 알림)은 다른 앱에서 돌아올 때 메운다. 앱 안의 창·확인 창 사이를 오갈 때는 읽지 않는다.
+        Application.Current.Activated += OnAppActivated;
     }
+
+    private void OnAppActivated(object? sender, EventArgs e) => ChangeGit();
 
     protected override void OnClosing(CancelEventArgs e)
     {
@@ -110,6 +115,7 @@ public partial class MainWindow : Window
     {
         _isClosed = true;
         _workspace.Changed -= OnWorkspaceChanged;
+        Application.Current.Activated -= OnAppActivated;
 
         // 닫힌 창의 결과를 기다리지 않게 읽던 git을 끝낸다. 뒤의 셸 정리가 메시지를 돌리는 사이 끝난 판정이 목록 읽기를 시작하지 않게 먼저 한다.
         StopGit();
