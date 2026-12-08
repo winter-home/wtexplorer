@@ -275,11 +275,12 @@
                                                             <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Border.Divider}" />
                                                             <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                                                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True" />
-                                                            <Thumb x:Name="PART_HeaderGripper" Width="9" Margin="0,0,-5,0" HorizontalAlignment="Right" Cursor="SizeWE">
+                                                            <!-- 행의 칸은 Fluent 항목의 테두리(1)와 안쪽 여백(6)만큼 머리글 열보다 오른쪽에 있어 경계선은 그만큼 열 밖에 그린다. 잡는 자리는 열 안쪽에도 남겨 다음 열이 아주 좁거나 마지막 열이 패널 끝에 잘려도 너비를 조절할 수 있게 한다. -->
+                                                            <Thumb x:Name="PART_HeaderGripper" Width="16" Margin="0,0,-12,0" HorizontalAlignment="Right" Cursor="SizeWE">
                                                                 <Thumb.Template>
                                                                     <ControlTemplate TargetType="Thumb">
                                                                         <Border Background="Transparent">
-                                                                            <Rectangle Width="1" Margin="0,6" HorizontalAlignment="Center" Fill="{DynamicResource Border.Divider}" />
+                                                                            <Rectangle Width="1" Margin="0,6,4,6" HorizontalAlignment="Right" Fill="{DynamicResource Border.Divider}" />
                                                                         </Border>
                                                                     </ControlTemplate>
                                                                 </Thumb.Template>
@@ -372,7 +373,23 @@
                                         </GridView>
                                     </ListView.View>
                                     <ListView.GroupStyle>
+                                        <!-- 기본 묶음 틀은 항목을 5만큼 들여 써 행의 칸이 열 머리글과 어긋나고 목록이 그만큼 넓어진다. -->
                                         <GroupStyle>
+                                            <GroupStyle.ContainerStyle>
+                                                <Style TargetType="GroupItem">
+                                                    <Setter Property="Template">
+                                                        <Setter.Value>
+                                                            <ControlTemplate TargetType="GroupItem">
+                                                                <StackPanel>
+                                                                    <ContentPresenter x:Name="PART_Header" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                                                      ContentTemplateSelector="{TemplateBinding ContentTemplateSelector}" ContentStringFormat="{TemplateBinding ContentStringFormat}" />
+                                                                    <ItemsPresenter x:Name="ItemsPresenter" />
+                                                                </StackPanel>
+                                                            </ControlTemplate>
+                                                        </Setter.Value>
+                                                    </Setter>
+                                                </Style>
+                                            </GroupStyle.ContainerStyle>
                                             <GroupStyle.HeaderTemplate>
                                                 <DataTemplate>
                                                     <Border Margin="{StaticResource Chrome.GitTextInset}" Padding="0,10,0,4">

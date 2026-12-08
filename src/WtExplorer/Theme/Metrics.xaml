@@ -25,8 +25,8 @@
     <sys:Double x:Key="Chrome.GitPanelHeight">220</sys:Double>
     <sys:Double x:Key="Chrome.GitPanelWidth">360</sys:Double>
     <sys:Double x:Key="Chrome.GitPanelMinWidth">160</sys:Double>
-    <!-- Git 변경 패널의 행 글자는 Fluent 목록 항목의 안쪽 여백과 칸 여백만큼 들어가 있어, 패널 제목·열 머리글·묶음 이름의 왼쪽 끝을 이 값으로 그 위치에 맞춘다. -->
-    <Thickness x:Key="Chrome.GitTextInset">17,0,8,0</Thickness>
+    <!-- Git 변경 패널의 행 글자는 Fluent 목록 항목의 테두리·안쪽 여백과 칸 여백만큼 들어가 있어, 패널 제목·열 머리글·묶음 이름의 왼쪽 끝을 이 값으로 그 위치에 맞춘다. -->
+    <Thickness x:Key="Chrome.GitTextInset">13,0,8,0</Thickness>
 
     <sys:Double x:Key="Chrome.TabMinWidth">96</sys:Double>
     <sys:Double x:Key="Chrome.GroupMinWidth">72</sys:Double>
