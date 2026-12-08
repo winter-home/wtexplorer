@@ -216,32 +216,69 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition x:Name="TreeColumn" Width="{StaticResource Chrome.TreeWidth}" MinWidth="{StaticResource Chrome.TreeMinWidth}" />
                         <ColumnDefinition Width="{StaticResource Chrome.SplitterWidth}" />
-                        <ColumnDefinition MinWidth="{StaticResource Chrome.ViewMinWidth}" />
+                        <ColumnDefinition x:Name="ViewColumn" MinWidth="{StaticResource Chrome.ViewMinWidth}" />
                     </Grid.ColumnDefinitions>
                     <hosting:TreeHost x:Name="Tree" />
-                    <!-- 양쪽이 내장 창이라 그 위에 겹쳐 둘 수 없어 잡을 자리를 따로 차지한다. 끈 뒤의 키 입력이 있던 곳에 남도록 포커스는 받지 않는다. -->
-                    <GridSplitter Grid.Column="1" MinWidth="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                                  ResizeBehavior="PreviousAndNext" Focusable="False" AutomationProperties.Name="탐색 창 너비">
-                        <GridSplitter.Template>
-                            <ControlTemplate TargetType="GridSplitter">
-                                <Border Background="Transparent">
-                                    <Border Width="1" HorizontalAlignment="Center" Background="{DynamicResource Border.Subtle}" SnapsToDevicePixels="True" />
-                                </Border>
-                            </ControlTemplate>
-                        </GridSplitter.Template>
-                    </GridSplitter>
-                    <Grid x:Name="ViewArea" Grid.Column="2">
-                        <!-- 내장 창 위에는 그릴 수 없어 열지 못한 탭의 뷰 창을 가리고 보인다. 긴 경로로 넘치면 굴려서 버튼에 닿게 한다. -->
-                        <ScrollViewer x:Name="ProblemPanel" Visibility="Collapsed" Focusable="False" VerticalScrollBarVisibility="Auto">
-                            <StackPanel MaxWidth="480" Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <TextBlock Text="&#xE7BA;" FontFamily="Segoe Fluent Icons" FontSize="32" HorizontalAlignment="Center" Foreground="{DynamicResource Text.Secondary}" />
-                                <TextBlock Margin="0,12,0,0" Text="이 위치를 열 수 없습니다" FontSize="20" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Text.Primary}" />
-                                <TextBlock x:Name="ProblemReason" Margin="0,8,0,0" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Text.Primary}" />
-                                <TextBlock x:Name="ProblemPath" Margin="0,4,0,0" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Text.Secondary}" />
-                                <Button x:Name="RetryButton" Margin="0,16,0,0" HorizontalAlignment="Center" Content="다시 시도" Click="OnRetryClick" />
-                            </StackPanel>
-                        </ScrollViewer>
-                    </Grid>
+                    <GridSplitter Grid.Column="1" Style="{StaticResource Chrome.Splitter}" AutomationProperties.Name="탐색 창 너비" />
+                    <!-- 행·열은 패널의 켜짐과 위치에 따라 코드가 채운다. -->
+                    <local:SideGrid x:Name="ViewSplit" Grid.Column="2"
+                                    ViewMinWidth="{StaticResource Chrome.ViewMinWidth}" ViewMinHeight="{StaticResource Chrome.ViewMinHeight}">
+                        <Grid x:Name="ViewArea">
+                            <!-- 내장 창 위에는 그릴 수 없어 열지 못한 탭의 뷰 창을 가리고 보인다. 긴 경로로 넘치면 굴려서 버튼에 닿게 한다. -->
+                            <ScrollViewer x:Name="ProblemPanel" Visibility="Collapsed" Focusable="False" VerticalScrollBarVisibility="Auto">
+                                <StackPanel MaxWidth="480" Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <TextBlock Text="&#xE7BA;" FontFamily="Segoe Fluent Icons" FontSize="32" HorizontalAlignment="Center" Foreground="{DynamicResource Text.Secondary}" />
+                                    <TextBlock Margin="0,12,0,0" Text="이 위치를 열 수 없습니다" FontSize="20" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Text.Primary}" />
+                                    <TextBlock x:Name="ProblemReason" Margin="0,8,0,0" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Text.Primary}" />
+                                    <TextBlock x:Name="ProblemPath" Margin="0,4,0,0" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Text.Secondary}" />
+                                    <Button x:Name="RetryButton" Margin="0,16,0,0" HorizontalAlignment="Center" Content="다시 시도" Click="OnRetryClick" />
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Grid>
+                        <GridSplitter x:Name="GitSplitter" Style="{StaticResource Chrome.Splitter}" Visibility="Collapsed"
+                                      AutomationProperties.Name="Git 변경 패널 크기" DragCompleted="OnGitSplitterDragCompleted" />
+                        <DockPanel x:Name="GitPanel" Visibility="Collapsed">
+                            <!-- 머리글의 버튼은 누른 뒤의 키 입력이 있던 곳에 남도록 포커스를 받지 않는다. -->
+                            <DockPanel DockPanel.Dock="Top" Height="{StaticResource Chrome.ItemHeight}" Margin="{StaticResource Chrome.RowPadding}">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource Chrome.ToolButton}" Margin="0" Content="&#xE711;" Focusable="False"
+                                        AutomationProperties.Name="Git 변경 패널 닫기" ToolTip="닫기 (Ctrl+Shift+G)" Click="OnGitCloseClick" />
+                                <Button x:Name="GitSideButton" DockPanel.Dock="Right" Style="{StaticResource Chrome.ToolButton}" Focusable="False" Click="OnGitSideClick" />
+                                <ToggleButton x:Name="GitUntrackedButton" DockPanel.Dock="Right" Style="{StaticResource Chrome.IconToggle}" Margin="{StaticResource Chrome.ToolSpacing}"
+                                              Content="&#xE9CE;" IsChecked="True" Focusable="False" AutomationProperties.Name="미추적 파일 보기" ToolTip="미추적 파일 보기" />
+                                <TextBlock x:Name="GitTitle" Text="Git 변경" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text.Primary}" />
+                            </DockPanel>
+                            <Grid>
+                                <!-- 묶음을 나눠도 보이는 줄만 만들도록 묶음 안의 가상화를 켠다. 끄면 수천 개 항목을 모두 만들어 멈춘다. -->
+                                <ListView x:Name="GitList" BorderThickness="0" AutomationProperties.Name="Git 변경 파일"
+                                          ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True"
+                                          VirtualizingPanel.IsVirtualizingWhenGrouping="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                                    <ListView.View>
+                                        <GridView>
+                                            <GridViewColumn Header="경로" Width="320" DisplayMemberBinding="{Binding PathText, Mode=OneTime}" />
+                                            <GridViewColumn Header="확장자" Width="72" DisplayMemberBinding="{Binding Extension, Mode=OneTime}" />
+                                            <GridViewColumn Header="상태" Width="88" DisplayMemberBinding="{Binding ChangeText, Mode=OneTime}" />
+                                            <GridViewColumn Header="추가" Width="64" DisplayMemberBinding="{Binding Added, Mode=OneTime}" />
+                                            <GridViewColumn Header="삭제" Width="64" DisplayMemberBinding="{Binding Removed, Mode=OneTime}" />
+                                        </GridView>
+                                    </ListView.View>
+                                    <ListView.GroupStyle>
+                                        <GroupStyle>
+                                            <GroupStyle.HeaderTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Margin="{StaticResource Chrome.ItemPadding}" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}">
+                                                        <Run Text="{Binding Name, Mode=OneTime}" />
+                                                        <Run Text="{Binding ItemCount, Mode=OneWay, StringFormat={}{0:N0}}" Foreground="{DynamicResource Text.Secondary}" />
+                                                    </TextBlock>
+                                                </DataTemplate>
+                                            </GroupStyle.HeaderTemplate>
+                                        </GroupStyle>
+                                    </ListView.GroupStyle>
+                                </ListView>
+                                <TextBlock x:Name="GitMessage" Text="저장소를 아직 읽지 않았습니다." Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           IsHitTestVisible="False" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Text.Secondary}" />
+                            </Grid>
+                        </DockPanel>
+                    </local:SideGrid>
                 </local:PaneGrid>
             </DockPanel>
         </Border>

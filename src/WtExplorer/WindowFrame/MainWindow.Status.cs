@@ -21,9 +21,15 @@ public partial class MainWindow
         ShowCommands();
     }
 
+    // 보기 메뉴의 Git 패널 항목의 누름도 메뉴를 거쳐 여기로 온다.
     private void OnViewKindClick(object sender, RoutedEventArgs e)
     {
-        ActiveHost?.Show((ViewKind)((FrameworkElement)e.OriginalSource).Tag);
+        if (((FrameworkElement)e.OriginalSource).Tag is not ViewKind kind)
+        {
+            return;
+        }
+
+        ActiveHost?.Show(kind);
 
         // 버튼은 누르면 스스로 켜짐을 뒤집는다. 이미 켜진 보기를 다시 누른 것이면 뷰의 알림이 없어 꺼진 채 남는다.
         ShowStatus();

@@ -21,6 +21,10 @@
     <sys:Double x:Key="Chrome.TreeMinWidth">120</sys:Double>
     <sys:Double x:Key="Chrome.ViewMinWidth">200</sys:Double>
     <GridLength x:Key="Chrome.SplitterWidth">5</GridLength>
+    <sys:Double x:Key="Chrome.ViewMinHeight">120</sys:Double>
+    <sys:Double x:Key="Chrome.GitPanelHeight">220</sys:Double>
+    <sys:Double x:Key="Chrome.GitPanelWidth">360</sys:Double>
+    <sys:Double x:Key="Chrome.GitPanelMinWidth">160</sys:Double>
 
     <sys:Double x:Key="Chrome.TabMinWidth">96</sys:Double>
     <sys:Double x:Key="Chrome.GroupMinWidth">72</sys:Double>

@@ -74,12 +74,13 @@ public partial class MainWindow
     {
         var menu = (ContextMenu)FindResource("ViewMenu");
         var kind = ActiveHost?.Status?.Kind;
-        foreach (MenuItem item in menu.Items)
+        foreach (var item in menu.Items.OfType<MenuItem>().Where(item => item.Tag is ViewKind))
         {
             var name = (string)item.Header;
             Mark(item, (ViewKind)item.Tag == kind, name, "현재 보기", new TextBlock { Text = name });
         }
 
+        AddGitItems(menu);
         menu.PlacementTarget = ViewButton;
         menu.IsOpen = true;
     }

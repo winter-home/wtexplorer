@@ -145,6 +145,13 @@ public partial class MainWindow
             case (ModifierKeys.None, Key.F5):
                 ActiveHost?.Reload();
                 return true;
+            case (ControlShift, Key.G):
+                if (!isRepeat)
+                {
+                    ShowGitPanel(!_isGitShown);
+                }
+
+                return true;
             case (ModifierKeys.None, Key.F6):
                 MovePane(1);
                 return true;
@@ -159,7 +166,7 @@ public partial class MainWindow
     // 줄의 칸에는 곁의 추가 버튼도 든다.
     private void MovePane(int step)
     {
-        (Func<bool> Has, Action Focus)[] panes =
+        List<(Func<bool> Has, Action Focus)> panes =
         [
             (() => GroupRow.IsKeyboardFocusWithin, () => FocusSelected(GroupList)),
             (() => TabRow.IsKeyboardFocusWithin, () => FocusSelected(TabList)),
@@ -168,8 +175,13 @@ public partial class MainWindow
             (() => ((IKeyboardInputSink)Tree).HasFocusWithin(), Tree.FocusTree),
             (() => ProblemPanel.IsKeyboardFocusWithin || ActiveHost is IKeyboardInputSink host && host.HasFocusWithin(), () => ActiveHost?.FocusView()),
         ];
-        var at = Array.FindIndex(panes, pane => pane.Has());
-        var next = at < 0 ? (step > 0 ? 0 : panes.Length - 1) : (at + step + panes.Length) % panes.Length;
+        if (_isGitShown)
+        {
+            panes.Add((() => GitPanel.IsKeyboardFocusWithin, FocusGitList));
+        }
+
+        var at = panes.FindIndex(pane => pane.Has());
+        var next = at < 0 ? (step > 0 ? 0 : panes.Count - 1) : (at + step + panes.Count) % panes.Count;
         panes[next].Focus();
     }
 

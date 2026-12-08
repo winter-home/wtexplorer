@@ -103,6 +103,36 @@
         <Setter Property="Visibility" Value="Hidden" />
     </Style>
 
+    <!--
+        양쪽이 내장 창이면 그 위에 겹쳐 둘 수 없어 잡을 자리를 따로 차지하고 가운데에 선만 그린다. 끈 뒤의 키 입력이 있던 곳에 남도록 포커스는 받지 않는다.
+        선의 방향은 ResizeDirection을 따르므로 행을 나누는 막대는 Rows를 직접 준다.
+    -->
+    <Style x:Key="Chrome.Splitter" TargetType="GridSplitter">
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+        <Setter Property="ResizeBehavior" Value="PreviousAndNext" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="GridSplitter">
+                    <Border Background="Transparent">
+                        <Border x:Name="Line" Width="1" HorizontalAlignment="Center" Background="{DynamicResource Border.Subtle}" SnapsToDevicePixels="True" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="ResizeDirection" Value="Rows">
+                            <Setter TargetName="Line" Property="Width" Value="Auto" />
+                            <Setter TargetName="Line" Property="Height" Value="1" />
+                            <Setter TargetName="Line" Property="HorizontalAlignment" Value="Stretch" />
+                            <Setter TargetName="Line" Property="VerticalAlignment" Value="Center" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="Chrome.CrumbButton" TargetType="Button" BasedOn="{StaticResource Chrome.FlatButton}">
         <Setter Property="Height" Value="{StaticResource Chrome.CrumbHeight}" />
         <Setter Property="Padding" Value="6,0" />
