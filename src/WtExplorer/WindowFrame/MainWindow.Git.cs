@@ -34,9 +34,23 @@ public partial class MainWindow
         return new GitPanelState(_isGitShown, _gitSide, Size(GitPanelSide.Bottom), Size(GitPanelSide.Right));
     }
 
+    // 탐색기 자세히 보기의 줄은 「간격 좁게 보기」에서 간격 21·강조 22로 줄어 강조가 다음 줄과 1 겹치고, 첫 줄은 2 내려가고 묶음 이름은 제자리에 남는다.
+    // 묶음 이름은 탐색기보다 작은 글자라 위아래를 2씩 더 띄워 탐색기의 묶음 줄 높이를 지킨다.
+    // 그래서 첫 줄을 내리는 2는 묶음 이름 아래에 더해야 강조의 위끝이 두 간격에서 같은 자리에 남는다.
+    // 행의 칸 영역은 마지막 열 뒤로 2 더 넓어 강조의 오른쪽은 6을 띄워야 마지막 열 끝 4 앞에서 끝난다.
+    // 키보드 포커스 테두리는 꾸밈 층에 그려져 목록의 리소스를 찾지 못하므로 창의 리소스에 둔다.
+    private void FitGitRows()
+    {
+        var isCompact = Native.ExplorerSetting("UseCompactMode");
+        Resources["GitItemHeight"] = isCompact ? 21d : 28d;
+        Resources["GitItemFill"] = isCompact ? new Thickness(14, 0, 6, -1) : new Thickness(14, 2, 6, 2);
+        Resources["GitGroupMargin"] = new Thickness(22, 6, 8, isCompact ? 9 : 7);
+    }
+
     // 목록 읽기는 생성자 끝의 모델 갱신이 시작한다.
     private void RestoreGitPanel(GitPanelState panel)
     {
+        FitGitRows();
         _gitSide = panel.Side;
         if (panel.BottomHeight is { } height)
         {
@@ -393,7 +407,6 @@ public partial class MainWindow
         GitList.ItemsSource = rows;
     }
 
-    // 줄의 기본 스타일은 테마의 GridView용 스타일이라 줄 스타일로 이벤트를 달면 열이 그려지지 않는다.
     private void OnGitListDoubleClick(object sender, MouseButtonEventArgs e)
     {
         if (e.ChangedButton == MouseButton.Left

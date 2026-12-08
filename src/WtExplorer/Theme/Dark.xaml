@@ -10,10 +10,18 @@
     <SolidColorBrush x:Key="Text.Secondary" Color="#C5FFFFFF" />
     <SolidColorBrush x:Key="Text.Item" Color="#E6FFFFFF" />
     <SolidColorBrush x:Key="Border.Subtle" Color="#15FFFFFF" />
-    <SolidColorBrush x:Key="Border.Divider" Color="#2EFFFFFF" />
     <SolidColorBrush x:Key="Fill.Hover" Color="#0FFFFFFF" />
     <SolidColorBrush x:Key="Fill.Selected" Color="#1FFFFFFF" />
     <SolidColorBrush x:Key="Fill.Checked" Color="#1FFFFFFF" />
+
+    <SolidColorBrush x:Key="Border.Divider" Color="#636363" />
+    <SolidColorBrush x:Key="List.HeaderText" Color="#DEDEDE" />
+    <SolidColorBrush x:Key="List.HeaderHover" Color="#434343" />
+    <SolidColorBrush x:Key="List.ItemHover" Color="#4D4D4D" />
+    <SolidColorBrush x:Key="List.ItemSelected" Color="#505050" />
+    <SolidColorBrush x:Key="List.ItemSelectedInactive" Color="#333333" />
+    <SolidColorBrush x:Key="List.Focus" Color="#C3C3C3" />
+    <SolidColorBrush x:Key="List.GroupText" Color="#FFFFFF" />
 
     <SolidColorBrush x:Key="Git.Modified" Color="#7DA6FF" />
     <SolidColorBrush x:Key="Git.Added" Color="#E58AE5" />

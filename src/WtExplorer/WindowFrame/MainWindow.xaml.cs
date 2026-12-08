@@ -151,6 +151,7 @@ public partial class MainWindow : Window
         if (msg == Native.WM_SETTINGCHANGE)
         {
             Tree.FitRows();
+            FitGitRows();
         }
 
         return IntPtr.Zero;

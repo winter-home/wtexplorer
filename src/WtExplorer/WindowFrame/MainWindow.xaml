@@ -5,7 +5,6 @@
         xmlns:hosting="clr-namespace:WtExplorer.Hosting"
         xmlns:interop="clr-namespace:WtExplorer.Interop"
         xmlns:local="clr-namespace:WtExplorer.WindowFrame"
-        xmlns:sys="clr-namespace:System;assembly=System.Runtime"
         Title="wtexplorer" Width="1100" Height="720" MinWidth="520" Background="Transparent">
     <!-- 최소 너비보다 좁으면 줄바꿈 없는 명령 모음의 오른쪽 끝이 잘리고, 그룹 줄에 그룹이 설 자리가 없다. -->
     <Window.Resources>
@@ -248,67 +247,102 @@
                                 <ToggleButton x:Name="GitUntrackedButton" DockPanel.Dock="Right" Style="{StaticResource Chrome.IconToggle}" Margin="{StaticResource Chrome.ToolSpacing}"
                                               Content="&#xE9CE;" IsChecked="True" Focusable="False" AutomationProperties.Name="미추적 파일 보기" ToolTip="미추적 파일 보기"
                                               Checked="OnGitUntrackedToggled" Unchecked="OnGitUntrackedToggled" />
-                                <TextBlock x:Name="GitTitle" Text="Git 변경" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text.Primary}" />
+                                <TextBlock x:Name="GitTitle" Text="Git 변경" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text.Primary}" />
                             </DockPanel>
                             <Grid>
                                 <!-- 묶음을 나눠도 보이는 줄만 만들도록 묶음 안의 가상화를 켠다. 끄면 수천 개 항목을 모두 만들어 멈춘다. -->
-                                <ListView x:Name="GitList" BorderThickness="0" FontSize="12" AutomationProperties.Name="Git 변경 파일"
+                                <ListView x:Name="GitList" BorderThickness="0" Padding="2,0,0,0" FontSize="12" ItemContainerStyle="{DynamicResource GitItem}" AutomationProperties.Name="Git 변경 파일"
                                           ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True"
                                           VirtualizingPanel.IsVirtualizingWhenGrouping="True" VirtualizingPanel.VirtualizationMode="Recycling"
                                           KeyDown="OnGitListKeyDown" MouseDoubleClick="OnGitListDoubleClick" ContextMenuOpening="OnGitListContextMenuOpening" IsKeyboardFocusWithinChanged="OnGitListFocusWithinChanged">
                                     <ListView.Resources>
-                                        <!-- Fluent 목록의 줄 높이와 간격은 파일 목록으로는 커서 한 화면에 보이는 항목이 적다. 항목 스타일을 바꾸면 선택·포커스 표시를 잃으므로 테마가 읽는 치수 키만 이 목록 안에서 바꾼다. -->
-                                        <sys:Double x:Key="GridViewItemContainerMinHeight">24</sys:Double>
-                                        <Thickness x:Key="ListViewItemMargin">0</Thickness>
-                                        <!-- Fluent의 열 머리글은 테두리 없이 굵은 손잡이만 떠 있어 목록과 구분되지 않고 열의 경계도 보이지 않는다. 탐색기의 자세히 보기처럼 경계선과 아래 선을 그린다. -->
+                                        <!-- 목록은 옆에 놓이는 탐색기 자세히 보기와 같은 모양으로 그린다. Fluent 목록의 머리글·항목은 모양이 달라 둘이 한 화면에서 어울리지 않는다. -->
                                         <Style x:Key="GitColumnHeader" TargetType="GridViewColumnHeader">
                                             <Setter Property="OverridesDefaultStyle" Value="True" />
-                                            <Setter Property="Height" Value="28" />
-                                            <Setter Property="Padding" Value="{StaticResource Chrome.GitTextInset}" />
+                                            <Setter Property="Height" Value="25" />
+                                            <Setter Property="Margin" Value="0,0,0,4" />
+                                            <Setter Property="Padding" Value="8,0,8,0" />
                                             <Setter Property="HorizontalContentAlignment" Value="Left" />
                                             <Setter Property="VerticalContentAlignment" Value="Center" />
-                                            <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource List.HeaderText}" />
                                             <Setter Property="Template">
                                                 <Setter.Value>
                                                     <ControlTemplate TargetType="GridViewColumnHeader">
-                                                        <Grid Background="Transparent">
-                                                            <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Border.Divider}" />
+                                                        <Grid x:Name="Root" Background="Transparent">
                                                             <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                                                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True" />
-                                                            <!-- 행의 칸은 Fluent 항목의 테두리(1)와 안쪽 여백(6)만큼 머리글 열보다 오른쪽에 있어 경계선은 그만큼 열 밖에 그린다. 잡는 자리는 열 안쪽에도 남겨 다음 열이 아주 좁거나 마지막 열이 패널 끝에 잘려도 너비를 조절할 수 있게 한다. -->
-                                                            <Thumb x:Name="PART_HeaderGripper" Width="16" Margin="0,0,-12,0" HorizontalAlignment="Right" Cursor="SizeWE">
+                                                            <!-- 경계선은 탐색기처럼 열의 마지막 픽셀에 두되, 잡는 자리는 다음 열 쪽에도 걸쳐 경계선 양쪽 어디서든 너비를 조절할 수 있게 한다. -->
+                                                            <Thumb x:Name="PART_HeaderGripper" Width="8" Margin="0,0,-4,0" HorizontalAlignment="Right" Cursor="SizeWE">
                                                                 <Thumb.Template>
                                                                     <ControlTemplate TargetType="Thumb">
                                                                         <Border Background="Transparent">
-                                                                            <Rectangle Width="1" Margin="0,6,4,6" HorizontalAlignment="Right" Fill="{DynamicResource Border.Divider}" />
+                                                                            <Rectangle Width="1" Margin="3,0,0,0" HorizontalAlignment="Left" Fill="{DynamicResource Border.Divider}" />
                                                                         </Border>
                                                                     </ControlTemplate>
                                                                 </Thumb.Template>
                                                             </Thumb>
                                                         </Grid>
                                                         <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource List.HeaderHover}" />
+                                                            </Trigger>
                                                             <Trigger Property="Role" Value="Padding">
                                                                 <Setter TargetName="PART_HeaderGripper" Property="Visibility" Value="Collapsed" />
+                                                                <Setter TargetName="Root" Property="Background" Value="Transparent" />
                                                             </Trigger>
                                                         </ControlTemplate.Triggers>
                                                     </ControlTemplate>
                                                 </Setter.Value>
                                             </Setter>
-                                            <Style.Triggers>
-                                                <!-- 열을 끌어 옮기는 동안 따라다니는 머리글은 Fluent처럼 반투명한 사본으로 그린다. 불투명하게 칠하면 그 아래 그려지는 삽입 위치 표시선이 가려진다. -->
-                                                <Trigger Property="Role" Value="Floating">
-                                                    <Setter Property="Opacity" Value="0.6" />
-                                                    <Setter Property="Template">
-                                                        <Setter.Value>
-                                                            <ControlTemplate TargetType="GridViewColumnHeader">
-                                                                <Canvas x:Name="PART_FloatingHeaderCanvas" />
-                                                            </ControlTemplate>
-                                                        </Setter.Value>
-                                                    </Setter>
-                                                </Trigger>
-                                            </Style.Triggers>
                                         </Style>
+                                        <!-- 탐색기처럼 첫 열 머리글은 목록 왼쪽 끝부터 칠하되 글자는 행의 강조가 시작하는 16에서 8 더 들어간 자리에 둔다. -->
+                                        <Style x:Key="GitFirstColumnHeader" TargetType="GridViewColumnHeader" BasedOn="{StaticResource GitColumnHeader}">
+                                            <Setter Property="Padding" Value="22,0,8,0" />
+                                        </Style>
+                                        <Style x:Key="GitItemFocus">
+                                            <Setter Property="Control.Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate>
+                                                        <Rectangle Margin="{DynamicResource GitItemFill}" Stroke="{DynamicResource List.Focus}" StrokeThickness="1" SnapsToDevicePixels="True" />
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                        <!-- 탐색기처럼 항목은 열이 있는 너비만 차지하고, 강조는 첫 열의 들여쓴 자리부터 마지막 열 끝 4 앞까지 칠한다. 줄 높이와 강조의 위아래는 「간격 좁게 보기」를 따라 코드가 정한다. -->
+                                        <Style x:Key="GitItem" TargetType="ListViewItem">
+                                            <Setter Property="OverridesDefaultStyle" Value="True" />
+                                            <Setter Property="Height" Value="{DynamicResource GitItemHeight}" />
+                                            <Setter Property="HorizontalAlignment" Value="Left" />
+                                            <Setter Property="FocusVisualStyle" Value="{StaticResource GitItemFocus}" />
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="ListViewItem">
+                                                        <Grid Background="Transparent">
+                                                            <Border x:Name="Fill" Margin="{DynamicResource GitItemFill}" SnapsToDevicePixels="True" />
+                                                            <GridViewRowPresenter Content="{TemplateBinding Content}" Columns="{TemplateBinding GridView.ColumnCollection}" VerticalAlignment="Center" />
+                                                        </Grid>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="Fill" Property="Background" Value="{DynamicResource List.ItemHover}" />
+                                                            </Trigger>
+                                                            <Trigger Property="IsSelected" Value="True">
+                                                                <Setter TargetName="Fill" Property="Background" Value="{DynamicResource List.ItemSelected}" />
+                                                            </Trigger>
+                                                            <MultiTrigger>
+                                                                <MultiTrigger.Conditions>
+                                                                    <Condition Property="IsSelected" Value="True" />
+                                                                    <Condition Property="Selector.IsSelectionActive" Value="False" />
+                                                                </MultiTrigger.Conditions>
+                                                                <Setter TargetName="Fill" Property="Background" Value="{DynamicResource List.ItemSelectedInactive}" />
+                                                            </MultiTrigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                        <!-- 칸은 기본 여백 6을 두므로 글자를 2 더 들여 탐색기처럼 열 시작에서 8에 둔다. -->
                                         <Style x:Key="GitChangeText" TargetType="TextBlock">
+                                            <Setter Property="Margin" Value="2,0,0,0" />
                                             <Setter Property="TextTrimming" Value="CharacterEllipsis" />
                                             <Setter Property="Foreground" Value="{DynamicResource Git.Modified}" />
                                             <Style.Triggers>
@@ -332,13 +366,17 @@
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
+                                        <Style x:Key="GitFirstColumnText" TargetType="TextBlock" BasedOn="{StaticResource GitChangeText}">
+                                            <Setter Property="Margin" Value="16,0,0,0" />
+                                        </Style>
                                     </ListView.Resources>
                                     <ListView.View>
-                                        <GridView ColumnHeaderContainerStyle="{StaticResource GitColumnHeader}">
-                                            <GridViewColumn Header="경로" Width="320">
+                                        <!-- 첫 열의 들여쓰기는 경로 열에 묶여 있어 열을 옮기면 글자가 강조 밖으로 나가므로 열 순서를 고정한다. -->
+                                        <GridView ColumnHeaderContainerStyle="{StaticResource GitColumnHeader}" AllowsColumnReorder="False">
+                                            <GridViewColumn Header="경로" Width="320" HeaderContainerStyle="{StaticResource GitFirstColumnHeader}">
                                                 <GridViewColumn.CellTemplate>
                                                     <DataTemplate>
-                                                        <TextBlock Text="{Binding PathText, Mode=OneTime}" Style="{StaticResource GitChangeText}" />
+                                                        <TextBlock Text="{Binding PathText, Mode=OneTime}" Style="{StaticResource GitFirstColumnText}" />
                                                     </DataTemplate>
                                                 </GridViewColumn.CellTemplate>
                                             </GridViewColumn>
@@ -392,15 +430,11 @@
                                             </GroupStyle.ContainerStyle>
                                             <GroupStyle.HeaderTemplate>
                                                 <DataTemplate>
-                                                    <Border Margin="{StaticResource Chrome.GitTextInset}" Padding="0,10,0,4">
-                                                        <DockPanel>
-                                                            <TextBlock DockPanel.Dock="Left" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}">
-                                                                <Run Text="{Binding Name, Mode=OneTime}" />
-                                                                <Run Text="{Binding ItemCount, Mode=OneWay, StringFormat={}{0:N0}}" FontWeight="Normal" Foreground="{DynamicResource Text.Secondary}" />
-                                                            </TextBlock>
-                                                            <Rectangle Height="1" Margin="8,0,0,0" VerticalAlignment="Center" Fill="{DynamicResource Border.Subtle}" />
-                                                        </DockPanel>
-                                                    </Border>
+                                                    <!-- 탐색기의 묶음 이름처럼 색 있는 글자로 두되, 행이 적은 패널에서 도드라지지 않게 크기는 행과 같게 둔다. -->
+                                                    <TextBlock Margin="{DynamicResource GitGroupMargin}" Foreground="{DynamicResource List.GroupText}" TextTrimming="CharacterEllipsis">
+                                                        <Run Text="{Binding Name, Mode=OneTime}" />
+                                                        <Run Text="{Binding ItemCount, Mode=OneWay, StringFormat={}{0:N0}}" Foreground="{DynamicResource Text.Secondary}" />
+                                                    </TextBlock>
                                                 </DataTemplate>
                                             </GroupStyle.HeaderTemplate>
                                         </GroupStyle>
