@@ -16,8 +16,8 @@ internal sealed class ShellMenu : IDisposable
 
     private const string SortAscending = "sortascending";
 
-    private const uint FirstId = 1;
-    private const uint LastId = 0x7fff;
+    public const uint FirstId = 1;
+    public const uint LastId = 0x7fff;
 
     private readonly IShellView _view;
     private readonly IContextMenu _menu;
@@ -136,17 +136,19 @@ internal sealed class ShellMenu : IDisposable
         return [];
     }
 
-    private void Invoke(IntPtr verb, uint mask)
+    private void Invoke(IntPtr verb, uint mask) => Invoke(_menu, verb, mask, _owner);
+
+    public static void Invoke(IContextMenu menu, IntPtr verb, uint mask, IntPtr owner)
     {
         var info = new CMINVOKECOMMANDINFO
         {
             Size = (uint)Marshal.SizeOf<CMINVOKECOMMANDINFO>(),
             Mask = mask,
-            Owner = _owner,
+            Owner = owner,
             Verb = verb,
             Show = Native.SW_SHOWNORMAL,
         };
-        _menu.InvokeCommand(ref info);
+        menu.InvokeCommand(ref info);
     }
 
     private static List<ShellMenuItem?> Items(IntPtr menu)
@@ -190,23 +192,14 @@ internal sealed class ShellMenu : IDisposable
 
     public static bool Opens(byte[] idList)
     {
-        var iid = typeof(IShellItem2).GUID;
-        if (Native.SHCreateItemFromIDList(idList, ref iid, out var item) != 0 || item is null)
+        if (Bind(idList) is not { } menu)
         {
             return false;
         }
 
-        object? found = null;
         var handle = IntPtr.Zero;
         try
         {
-            var handler = UiObject;
-            var menuId = typeof(IContextMenu).GUID;
-            if (item.BindToHandler(IntPtr.Zero, ref handler, ref menuId, out found) != 0 || found is not IContextMenu menu)
-            {
-                return false;
-            }
-
             handle = Native.CreatePopupMenu();
             return handle != IntPtr.Zero
                 && menu.QueryContextMenu(handle, 0, FirstId, LastId, Native.CMF_DEFAULTONLY) >= 0
@@ -219,6 +212,34 @@ internal sealed class ShellMenu : IDisposable
                 Native.DestroyMenu(handle);
             }
 
+            Marshal.ReleaseComObject(menu);
+        }
+    }
+
+    // 받은 쪽이 메뉴를 놓는다.
+    public static IContextMenu? Bind(byte[] idList)
+    {
+        var iid = typeof(IShellItem2).GUID;
+        if (Native.SHCreateItemFromIDList(idList, ref iid, out var item) != 0 || item is null)
+        {
+            return null;
+        }
+
+        object? found = null;
+        try
+        {
+            var handler = UiObject;
+            var menuId = typeof(IContextMenu).GUID;
+            if (item.BindToHandler(IntPtr.Zero, ref handler, ref menuId, out found) == 0 && found is IContextMenu menu)
+            {
+                found = null;
+                return menu;
+            }
+
+            return null;
+        }
+        finally
+        {
             if (found is not null)
             {
                 Marshal.ReleaseComObject(found);

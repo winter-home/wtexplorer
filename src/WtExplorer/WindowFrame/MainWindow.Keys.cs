@@ -229,8 +229,9 @@ public partial class MainWindow
             _wasTreeFocused = ((IKeyboardInputSink)Tree).HasFocusWithin();
             _pressedHost = null;
 
-            // 하위 폴더를 기다리던 화살표는 메뉴를 열지 않는다. 입력 없이 돌아와도 늦게 열린 메뉴가 돌아온 뒤의 키를 가로챈다.
+            // 하위 폴더를 기다리던 화살표와 조회를 기다리던 Git 줄은 메뉴를 열지 않는다. 입력 없이 돌아와도 늦게 열린 메뉴가 돌아온 뒤의 키를 가로챈다.
             _menuTurn++;
+            _gitMenuTurn++;
         }
         else if (msg == Native.WM_SETFOCUS && !_isFocusFixPending)
         {
@@ -298,13 +299,18 @@ public partial class MainWindow
             _reclaim = null;
             WatchDragSource(msg);
 
-            // 하위 폴더를 기다리던 화살표는 메뉴를 열지 않는다. 늦게 열린 메뉴가 그 뒤의 키나 다른 곳을 누른 뒤의 입력을 가로챈다. 키 되풀이는 새 입력이 아니다.
-            if (!(msg.message is Native.WM_KEYDOWN or Native.WM_SYSKEYDOWN && ((long)msg.lParam & Native.KF_PREVIOUSLY_DOWN) != 0))
+            // 하위 폴더를 기다리던 화살표와 조회를 기다리던 Git 줄은 메뉴를 열지 않는다. 늦게 열린 메뉴가 그 뒤의 키나 다른 곳을 누른 뒤의 입력을 가로챈다. 키 되풀이는 새 입력이 아니다.
+            if (!IsKeyRepeat(msg))
             {
                 _menuTurn++;
+                _gitMenuTurn++;
             }
         }
     }
+
+    // 되풀이는 늦은 메뉴 번호를 올리지 않으므로, 되풀이로 온 Git 메뉴 요청도 이것으로 거른다.
+    private static bool IsKeyRepeat(MSG msg) =>
+        msg.message is Native.WM_KEYDOWN or Native.WM_SYSKEYDOWN && ((long)msg.lParam & Native.KF_PREVIOUSLY_DOWN) != 0;
 
     // 끄는 동안의 키는 끌기 루프가 받아 여기 오지 않는다. 수정 키는 놓지 않는다(누른 채 Ctrl·Shift·Alt를 누르고 끌기를 시작할 수 있다).
     // 창 밖의 누르기는 보지 않는다. 놓은 뒤의 메뉴를 누르는 동안에도 끌기는 이어진다.

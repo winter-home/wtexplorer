@@ -115,6 +115,7 @@ internal static partial class Native
     public const uint CMF_NORMAL = 0;
     public const uint CMF_DEFAULTONLY = 0x01;
     public const uint CMF_SYNCCASCADEMENU = 0x1000;
+    public const uint CMF_EXTENDEDVERBS = 0x100;
     public const uint GCS_VERBW = 4;
     public const uint GCS_VALIDATEA = 2;
     public const uint GCS_VALIDATEW = 6;
@@ -123,6 +124,14 @@ internal static partial class Native
     public const uint CMIC_MASK_ASYNCOK = 0x00100000;
     public const int SW_SHOWNORMAL = 1;
     public const uint WM_INITMENUPOPUP = 0x0117;
+    public const uint WM_DRAWITEM = 0x002B;
+    public const uint WM_MEASUREITEM = 0x002C;
+    public const uint WM_MENUCHAR = 0x0120;
+    public const int ODT_MENU = 1;
+    public const uint MF_STRING = 0;
+    public const uint MF_SEPARATOR = 0x800;
+    public const uint TPM_RIGHTBUTTON = 0x0002;
+    public const uint TPM_RETURNCMD = 0x0100;
 
     public const uint MIIM_STATE = 0x01;
     public const uint MIIM_ID = 0x02;
@@ -163,7 +172,10 @@ internal static partial class Native
     public const uint MN_GETHMENU = 0x01E1;
 
     [DllImport("user32.dll", EntryPoint = "InsertMenuW", CharSet = CharSet.Unicode)]
-    public static extern bool InsertMenu(IntPtr menu, uint position, uint flags, UIntPtr id, string text);
+    public static extern bool InsertMenu(IntPtr menu, uint position, uint flags, UIntPtr id, string? text);
+
+    [DllImport("user32.dll")]
+    public static extern int TrackPopupMenuEx(IntPtr menu, uint flags, int x, int y, IntPtr hwnd, IntPtr parameters);
 
     [DllImport("user32.dll")]
     public static extern int GetMenuDefaultItem(IntPtr menu, uint byPosition, uint flags);

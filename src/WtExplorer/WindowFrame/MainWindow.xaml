@@ -253,7 +253,7 @@
                                 <ListView x:Name="GitList" BorderThickness="0" AutomationProperties.Name="Git 변경 파일"
                                           ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True"
                                           VirtualizingPanel.IsVirtualizingWhenGrouping="True" VirtualizingPanel.VirtualizationMode="Recycling"
-                                          KeyDown="OnGitListKeyDown" MouseDoubleClick="OnGitListDoubleClick">
+                                          KeyDown="OnGitListKeyDown" MouseDoubleClick="OnGitListDoubleClick" ContextMenuOpening="OnGitListContextMenuOpening" IsKeyboardFocusWithinChanged="OnGitListFocusWithinChanged">
                                     <ListView.View>
                                         <GridView>
                                             <GridViewColumn Header="경로" Width="320" DisplayMemberBinding="{Binding PathText, Mode=OneTime}" />

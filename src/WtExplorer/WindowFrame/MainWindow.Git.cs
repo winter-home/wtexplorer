@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Interop;
 using WtExplorer.Core;
 using WtExplorer.Dialogs;
 using WtExplorer.Git;
@@ -43,6 +44,7 @@ public partial class MainWindow
         if (!isShown)
         {
             StopGit();
+            _gitMenuTurn++;
         }
 
         // 가려지는 목록에 남은 포커스로는 키 입력이 아무 데도 가지 않는다.
@@ -197,11 +199,22 @@ public partial class MainWindow
         }
     }
 
+    private int _gitMenuTurn;
+    private bool _wasGitListUsable;
+
     private bool IsGitListUsable => _isGitShown && _gitReads.IsListShown && _gitReads.Entries.Count > 0;
 
     private void ShowGitState()
     {
         WatchGit();
+
+        // 목록이 가려지면 조회를 기다리던 메뉴는 목록이 다시 보여도 띄우지 않는다. 가려진 동안의 갱신마다 올리지 않는다.
+        if (_wasGitListUsable && !IsGitListUsable)
+        {
+            _gitMenuTurn++;
+        }
+
+        _wasGitListUsable = IsGitListUsable;
 
         // 안내 글을 보이면(목록을 가리거나 비우면) 목록에 남은 포커스로는 키 입력이 아무 데도 가지 않는다.
         // 뷰로 옮기는 셸 호출은 메시지를 돌려, 탭 전환 갱신 중에 부르면 그 사이 끼어든 갱신을 바깥 갱신이 되돌리므로 미뤄 옮긴다(갱신과 같음).
@@ -217,6 +230,8 @@ public partial class MainWindow
             if (!ReferenceEquals(_gitShownEntries, reads.Entries) && _gitShownEntries?.SequenceEqual(reads.Entries) != true)
             {
                 // 목록을 바꾸면 포커스가 있던 줄이 없어져 키 입력이 갈 곳을 잃는다.
+                // 조회를 기다리던 메뉴의 줄이 사라졌을 수 있다.
+                _gitMenuTurn++;
                 var hadFocus = GitList.IsKeyboardFocusWithin;
                 ShowGitRows(reads.Entries);
                 if (hadFocus)
@@ -380,11 +395,77 @@ public partial class MainWindow
         }
     }
 
+    // 경로를 다듬고 셸 항목을 푸는 것은 네트워크 폴더에서 멈출 수 있어 UI 스레드 밖에서 한다.
+    // 그사이 다시 열었거나 저장소가 바뀌었으면 버린다. 메뉴를 연 누름은 이 처리보다 먼저 번호를 올린다.
+    // 키 되풀이로 온 요청은 받지 않는다. 되풀이는 번호를 올리지 않아, 누르고 있는 사이 다른 줄로 옮기면 그 줄의 메뉴가 다시 요청된다.
+    // Shift는 조회 뒤가 아니라 연 때의 상태로 확장 동작을 정한다.
+    // 키로 열면 고른 줄이 아니라 포커스 줄이다. Ctrl+화살표는 고르지 않고 포커스만 옮긴다.
+    private async void OnGitListContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        var isKey = e.CursorLeft < 0;
+        if (isKey && IsKeyRepeat(ComponentDispatcher.CurrentKeyboardMessage))
+        {
+            e.Handled = true;
+            return;
+        }
+
+        var isExtended = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        var source = isKey ? Keyboard.FocusedElement as DependencyObject : e.OriginalSource as DependencyObject;
+        var container = source is null ? null : ItemsControl.ContainerFromElement(GitList, source) as ListViewItem;
+        if (container is not { DataContext: GitRow row } || _gitReads.Listed is not { } repository)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        POINT at;
+        if (isKey)
+        {
+            var corner = container.PointToScreen(new Point(0, container.ActualHeight));
+            at = new POINT { X = (int)corner.X, Y = (int)corner.Y };
+        }
+        else
+        {
+            Native.GetCursorPos(out at);
+        }
+
+        var turn = ++_gitMenuTurn;
+        var entry = row.Entry;
+
+        // 지워진 파일 자리에 생긴 같은 이름의 다른 항목(폴더 등)의 메뉴로 지우기 등을 하면 엉뚱한 것에 하므로 FindGitPath가 없다고 준다.
+        var (path, exists, _) = await FindGitPath(repository, entry);
+        var item = exists ? await ShellPath.FindItemAsync(path) : null;
+
+        // 창 안의 다른 곳으로 옮겨 가 하던 입력을 늦게 뜬 메뉴가 가로채지 않게 포커스가 목록에 남아 있어야 한다.
+        bool IsWanted() => !_isClosed && turn == _gitMenuTurn && IsActive && IsGitListUsable && GitList.IsKeyboardFocusWithin && _gitReads.Listed == repository;
+        if (!IsWanted() || PresentationSource.FromVisual(this) is not HwndSource owner)
+        {
+            return;
+        }
+
+        if (await ItemMenu.ShowAsync(owner, item is null ? null : ShellPath.Join(item.Folder.IdList, item.Item), at, isExtended, "파일 위치 열기", IsWanted))
+        {
+            OpenGitLocation(repository, entry);
+        }
+    }
+
+    // 접근성 도구처럼 입력 없이 포커스가 나갔다 돌아와도 조회를 기다리던 메뉴를 띄우지 않는다.
+    private void OnGitListFocusWithinChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is false)
+        {
+            _gitMenuTurn++;
+        }
+    }
+
     private void OpenGitRow(GitEntry entry)
     {
         if (entry.Change == GitChange.Untracked)
         {
-            OpenGitLocation(entry);
+            if (_gitReads.Listed is { } repository)
+            {
+                OpenGitLocation(repository, entry);
+            }
         }
         else
         {
@@ -407,38 +488,30 @@ public partial class MainWindow
     }
 
     private int _gitLocating;
-    private (string Path, Task<(string Path, bool Exists, string? Remaining)> Finding)? _gitFinding;
+    private readonly Dictionary<string, Task<(string Path, bool Exists, string? Remaining)>> _gitFindings = new(StringComparer.Ordinal);
 
     // 경로를 다듬고 있는지 확인하고 위치를 푸는 것은 네트워크 폴더에서 멈출 수 있어 UI 스레드 밖에서 한다(「~」가 든 이름은 다듬기도 긴 이름을 묻는다).
     // 그사이 다른 항목을 열었거나, 탭을 바꿨거나, 그 탭에 다른 이동(탐색 창·뷰에서 시작한 것 포함)이 있었으면 버린다.
-    private async void OpenGitLocation(GitEntry entry)
+    // 메뉴가 떠 있는 동안 목록을 다시 읽어 저장소가 바뀔 수 있어 그 줄을 읽은 저장소를 받는다.
+    private async void OpenGitLocation(GitRepository repository, GitEntry entry)
     {
-        if (_gitReads.Listed is not { } repository || ActiveHost is not { } host)
+        if (ActiveHost is not { } host)
         {
             return;
         }
-
-        // git은 추적하지 않는 안쪽 저장소를 끝에 「/」를 붙여 낸다.
-        var relative = entry.Path.TrimEnd('/');
 
         // 앞서 연 항목이 아직 목록에 나오지 않아 남은 고르기가 새 항목을 찾는 사이 그 항목을 고르지 않게 한다.
         host.ForgetReveal();
         var locating = ++_gitLocating;
         var travels = host.Travels;
 
-        // 응답 없는 네트워크 폴더에서 Enter를 누르고 있어도 확인 작업이 쌓이지 않게 같은 항목의 확인을 함께 쓴다.
-        var key = Path.Combine(repository.Root, relative);
-        var finding = _gitFinding is { } running && running.Path == key && !running.Finding.IsCompleted
-            ? running.Finding
-            : Task.Run(() => GitLocation(repository.Root, relative));
-        _gitFinding = (key, finding);
-        var (path, exists, remaining) = await finding;
+        var (path, exists, remaining) = await FindGitPath(repository, entry);
         var item = exists ? await ShellPath.FindItemAsync(path) : null;
 
-        // 있다고 확인한 뒤 셸이 풀기 전에 지워질 수 있다.
+        // 있다고 확인한 뒤 셸이 풀기 전에 지워질 수 있다. 지워지기 전에 시작한 확인을 함께 쓰지 않는다.
         if (exists && item is null)
         {
-            (_, _, remaining) = await Task.Run(() => GitLocation(repository.Root, relative));
+            (_, _, remaining) = await FindGitPath(repository, entry, isFresh: true);
         }
 
         var folder = item?.Folder ?? (remaining is null ? null : (await ShellPath.FindNewTabAsync(remaining))?.Folder);
@@ -462,6 +535,28 @@ public partial class MainWindow
         {
             ConfirmDialog.Tell(this, "파일 위치 열기", "이 위치를 열 수 없습니다.");
         }
+    }
+
+    // 응답 없는 네트워크 폴더에서 Enter·메뉴 키를 누르고 있거나 여러 줄을 오가도 확인 작업이 쌓이지 않게 진행 중인 같은 항목의 확인을 함께 쓴다.
+    // 지워진 줄은 같은 경로에 새 항목이 생겼어도 그것을 그 파일로 보지 않고 남은 폴더를 준다. 같은 경로를 다른 줄(그 자리의 안쪽 저장소 등)도 함께 쓰므로 결과를 받은 뒤 가린다.
+    private async Task<(string Path, bool Exists, string? Remaining)> FindGitPath(GitRepository repository, GitEntry entry, bool isFresh = false)
+    {
+        foreach (var done in _gitFindings.Where(pair => pair.Value.IsCompleted).Select(pair => pair.Key).ToList())
+        {
+            _gitFindings.Remove(done);
+        }
+
+        // git은 추적하지 않는 안쪽 저장소를 끝에 「/」를 붙여 낸다.
+        var relative = entry.Path.TrimEnd('/');
+        var key = Path.Combine(repository.Root, relative);
+        if (isFresh || !_gitFindings.TryGetValue(key, out var finding))
+        {
+            finding = Task.Run(() => GitLocation(repository.Root, relative));
+            _gitFindings[key] = finding;
+        }
+
+        var (path, exists, remaining) = await finding;
+        return entry.Change == GitChange.Deleted && exists ? (path, false, Path.GetDirectoryName(path)) : (path, exists, remaining);
     }
 
     private static (string Path, bool Exists, string? Remaining) GitLocation(string root, string relative)
