@@ -5,6 +5,7 @@
         xmlns:hosting="clr-namespace:WtExplorer.Hosting"
         xmlns:interop="clr-namespace:WtExplorer.Interop"
         xmlns:local="clr-namespace:WtExplorer.WindowFrame"
+        xmlns:sys="clr-namespace:System;assembly=System.Runtime"
         Title="wtexplorer" Width="1100" Height="720" MinWidth="520" Background="Transparent">
     <!-- 최소 너비보다 좁으면 줄바꿈 없는 명령 모음의 오른쪽 끝이 잘리고, 그룹 줄에 그룹이 설 자리가 없다. -->
     <Window.Resources>
@@ -237,9 +238,10 @@
                         </Grid>
                         <GridSplitter x:Name="GitSplitter" Style="{StaticResource Chrome.Splitter}" Visibility="Collapsed"
                                       AutomationProperties.Name="Git 변경 패널 크기" DragCompleted="OnGitSplitterDragCompleted" />
-                        <DockPanel x:Name="GitPanel" Visibility="Collapsed">
+                        <!-- 창이 Mica를 위해 투명하게 그려져 WPF가 글자를 회색조로 번지게 그린다. 패널은 불투명하므로 ClearType을 켜 작은 색 글자가 옆 탐색기 뷰처럼 또렷하게 한다. -->
+                        <DockPanel x:Name="GitPanel" Visibility="Collapsed" Background="{DynamicResource Surface.Body}" RenderOptions.ClearTypeHint="Enabled">
                             <!-- 머리글의 버튼은 누른 뒤의 키 입력이 있던 곳에 남도록 포커스를 받지 않는다. -->
-                            <DockPanel DockPanel.Dock="Top" Height="{StaticResource Chrome.ItemHeight}" Margin="{StaticResource Chrome.RowPadding}">
+                            <DockPanel DockPanel.Dock="Top" Height="{StaticResource Chrome.ItemHeight}" Margin="{StaticResource Chrome.GitTextInset}">
                                 <Button DockPanel.Dock="Right" Style="{StaticResource Chrome.ToolButton}" Margin="0" Content="&#xE711;" Focusable="False"
                                         AutomationProperties.Name="Git 변경 패널 닫기" ToolTip="닫기 (Ctrl+Shift+G)" Click="OnGitCloseClick" />
                                 <Button x:Name="GitSideButton" DockPanel.Dock="Right" Style="{StaticResource Chrome.ToolButton}" Focusable="False" Click="OnGitSideClick" />
@@ -250,27 +252,138 @@
                             </DockPanel>
                             <Grid>
                                 <!-- 묶음을 나눠도 보이는 줄만 만들도록 묶음 안의 가상화를 켠다. 끄면 수천 개 항목을 모두 만들어 멈춘다. -->
-                                <ListView x:Name="GitList" BorderThickness="0" AutomationProperties.Name="Git 변경 파일"
+                                <ListView x:Name="GitList" BorderThickness="0" FontSize="12" AutomationProperties.Name="Git 변경 파일"
                                           ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True"
                                           VirtualizingPanel.IsVirtualizingWhenGrouping="True" VirtualizingPanel.VirtualizationMode="Recycling"
                                           KeyDown="OnGitListKeyDown" MouseDoubleClick="OnGitListDoubleClick" ContextMenuOpening="OnGitListContextMenuOpening" IsKeyboardFocusWithinChanged="OnGitListFocusWithinChanged">
+                                    <ListView.Resources>
+                                        <!-- Fluent 목록의 줄 높이와 간격은 파일 목록으로는 커서 한 화면에 보이는 항목이 적다. 항목 스타일을 바꾸면 선택·포커스 표시를 잃으므로 테마가 읽는 치수 키만 이 목록 안에서 바꾼다. -->
+                                        <sys:Double x:Key="GridViewItemContainerMinHeight">24</sys:Double>
+                                        <Thickness x:Key="ListViewItemMargin">0</Thickness>
+                                        <!-- Fluent의 열 머리글은 테두리 없이 굵은 손잡이만 떠 있어 목록과 구분되지 않고 열의 경계도 보이지 않는다. 탐색기의 자세히 보기처럼 경계선과 아래 선을 그린다. -->
+                                        <Style x:Key="GitColumnHeader" TargetType="GridViewColumnHeader">
+                                            <Setter Property="OverridesDefaultStyle" Value="True" />
+                                            <Setter Property="Height" Value="28" />
+                                            <Setter Property="Padding" Value="{StaticResource Chrome.GitTextInset}" />
+                                            <Setter Property="HorizontalContentAlignment" Value="Left" />
+                                            <Setter Property="VerticalContentAlignment" Value="Center" />
+                                            <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="GridViewColumnHeader">
+                                                        <Grid Background="Transparent">
+                                                            <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Border.Divider}" />
+                                                            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True" />
+                                                            <Thumb x:Name="PART_HeaderGripper" Width="9" Margin="0,0,-5,0" HorizontalAlignment="Right" Cursor="SizeWE">
+                                                                <Thumb.Template>
+                                                                    <ControlTemplate TargetType="Thumb">
+                                                                        <Border Background="Transparent">
+                                                                            <Rectangle Width="1" Margin="0,6" HorizontalAlignment="Center" Fill="{DynamicResource Border.Divider}" />
+                                                                        </Border>
+                                                                    </ControlTemplate>
+                                                                </Thumb.Template>
+                                                            </Thumb>
+                                                        </Grid>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="Role" Value="Padding">
+                                                                <Setter TargetName="PART_HeaderGripper" Property="Visibility" Value="Collapsed" />
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                            <Style.Triggers>
+                                                <!-- 열을 끌어 옮기는 동안 따라다니는 머리글은 Fluent처럼 반투명한 사본으로 그린다. 불투명하게 칠하면 그 아래 그려지는 삽입 위치 표시선이 가려진다. -->
+                                                <Trigger Property="Role" Value="Floating">
+                                                    <Setter Property="Opacity" Value="0.6" />
+                                                    <Setter Property="Template">
+                                                        <Setter.Value>
+                                                            <ControlTemplate TargetType="GridViewColumnHeader">
+                                                                <Canvas x:Name="PART_FloatingHeaderCanvas" />
+                                                            </ControlTemplate>
+                                                        </Setter.Value>
+                                                    </Setter>
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                        <Style x:Key="GitChangeText" TargetType="TextBlock">
+                                            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                            <Setter Property="Foreground" Value="{DynamicResource Git.Modified}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Entry.Change, Mode=OneTime}" Value="{x:Static core:GitChange.Added}">
+                                                    <Setter Property="Foreground" Value="{DynamicResource Git.Added}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Entry.Change, Mode=OneTime}" Value="{x:Static core:GitChange.Deleted}">
+                                                    <Setter Property="Foreground" Value="{DynamicResource Git.Deleted}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Entry.Change, Mode=OneTime}" Value="{x:Static core:GitChange.Renamed}">
+                                                    <Setter Property="Foreground" Value="{DynamicResource Git.Renamed}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Entry.Change, Mode=OneTime}" Value="{x:Static core:GitChange.Copied}">
+                                                    <Setter Property="Foreground" Value="{DynamicResource Git.Added}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Entry.Change, Mode=OneTime}" Value="{x:Static core:GitChange.Conflicted}">
+                                                    <Setter Property="Foreground" Value="{DynamicResource Git.Conflicted}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Entry.Change, Mode=OneTime}" Value="{x:Static core:GitChange.Untracked}">
+                                                    <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ListView.Resources>
                                     <ListView.View>
-                                        <GridView>
-                                            <GridViewColumn Header="경로" Width="320" DisplayMemberBinding="{Binding PathText, Mode=OneTime}" />
-                                            <GridViewColumn Header="확장자" Width="72" DisplayMemberBinding="{Binding Extension, Mode=OneTime}" />
-                                            <GridViewColumn Header="상태" Width="88" DisplayMemberBinding="{Binding ChangeText, Mode=OneTime}" />
-                                            <GridViewColumn Header="추가" Width="64" DisplayMemberBinding="{Binding Added, Mode=OneTime}" />
-                                            <GridViewColumn Header="삭제" Width="64" DisplayMemberBinding="{Binding Removed, Mode=OneTime}" />
+                                        <GridView ColumnHeaderContainerStyle="{StaticResource GitColumnHeader}">
+                                            <GridViewColumn Header="경로" Width="320">
+                                                <GridViewColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock Text="{Binding PathText, Mode=OneTime}" Style="{StaticResource GitChangeText}" />
+                                                    </DataTemplate>
+                                                </GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="확장자" Width="72">
+                                                <GridViewColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock Text="{Binding Extension, Mode=OneTime}" Style="{StaticResource GitChangeText}" />
+                                                    </DataTemplate>
+                                                </GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="상태" Width="88">
+                                                <GridViewColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock Text="{Binding ChangeText, Mode=OneTime}" Style="{StaticResource GitChangeText}" />
+                                                    </DataTemplate>
+                                                </GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="추가" Width="64">
+                                                <GridViewColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock Text="{Binding Added, Mode=OneTime}" Style="{StaticResource GitChangeText}" />
+                                                    </DataTemplate>
+                                                </GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
+                                            <GridViewColumn Header="삭제" Width="64">
+                                                <GridViewColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock Text="{Binding Removed, Mode=OneTime}" Style="{StaticResource GitChangeText}" />
+                                                    </DataTemplate>
+                                                </GridViewColumn.CellTemplate>
+                                            </GridViewColumn>
                                         </GridView>
                                     </ListView.View>
                                     <ListView.GroupStyle>
                                         <GroupStyle>
                                             <GroupStyle.HeaderTemplate>
                                                 <DataTemplate>
-                                                    <TextBlock Margin="{StaticResource Chrome.ItemPadding}" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}">
-                                                        <Run Text="{Binding Name, Mode=OneTime}" />
-                                                        <Run Text="{Binding ItemCount, Mode=OneWay, StringFormat={}{0:N0}}" Foreground="{DynamicResource Text.Secondary}" />
-                                                    </TextBlock>
+                                                    <Border Margin="{StaticResource Chrome.GitTextInset}" Padding="0,10,0,4">
+                                                        <DockPanel>
+                                                            <TextBlock DockPanel.Dock="Left" FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}">
+                                                                <Run Text="{Binding Name, Mode=OneTime}" />
+                                                                <Run Text="{Binding ItemCount, Mode=OneWay, StringFormat={}{0:N0}}" FontWeight="Normal" Foreground="{DynamicResource Text.Secondary}" />
+                                                            </TextBlock>
+                                                            <Rectangle Height="1" Margin="8,0,0,0" VerticalAlignment="Center" Fill="{DynamicResource Border.Subtle}" />
+                                                        </DockPanel>
+                                                    </Border>
                                                 </DataTemplate>
                                             </GroupStyle.HeaderTemplate>
                                         </GroupStyle>

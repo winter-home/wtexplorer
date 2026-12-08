@@ -10,9 +10,16 @@
     <SolidColorBrush x:Key="Text.Secondary" Color="#C5FFFFFF" />
     <SolidColorBrush x:Key="Text.Item" Color="#E6FFFFFF" />
     <SolidColorBrush x:Key="Border.Subtle" Color="#15FFFFFF" />
+    <SolidColorBrush x:Key="Border.Divider" Color="#2EFFFFFF" />
     <SolidColorBrush x:Key="Fill.Hover" Color="#0FFFFFFF" />
     <SolidColorBrush x:Key="Fill.Selected" Color="#1FFFFFFF" />
     <SolidColorBrush x:Key="Fill.Checked" Color="#1FFFFFFF" />
+
+    <SolidColorBrush x:Key="Git.Modified" Color="#7DA6FF" />
+    <SolidColorBrush x:Key="Git.Added" Color="#E58AE5" />
+    <SolidColorBrush x:Key="Git.Deleted" Color="#E0A47E" />
+    <SolidColorBrush x:Key="Git.Renamed" Color="#3FC8FF" />
+    <SolidColorBrush x:Key="Git.Conflicted" Color="#FF6464" />
 
     <SolidColorBrush x:Key="Group.Gray" Color="#B0B0B0" />
     <SolidColorBrush x:Key="Group.Brown" Color="#9A7459" />
