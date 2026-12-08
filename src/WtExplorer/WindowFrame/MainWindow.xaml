@@ -239,13 +239,13 @@
                                       AutomationProperties.Name="Git 변경 패널 크기" DragCompleted="OnGitSplitterDragCompleted" />
                         <!-- 창이 Mica를 위해 투명하게 그려져 WPF가 글자를 회색조로 번지게 그린다. 패널은 불투명하므로 ClearType을 켜 작은 색 글자가 옆 탐색기 뷰처럼 또렷하게 한다. -->
                         <DockPanel x:Name="GitPanel" Visibility="Collapsed" Background="{DynamicResource Surface.Body}" RenderOptions.ClearTypeHint="Enabled" TextElement.FontSize="12">
-                            <!-- 머리글의 버튼은 누른 뒤의 키 입력이 있던 곳에 남도록 포커스를 받지 않는다. -->
+                            <!-- 머리글의 버튼은 누른 뒤의 키 입력이 있던 곳에 남도록 포커스를 받지 않는다. 아이콘은 패널 글자 크기를 이어받으면 작아 보여 따로 키운다. -->
                             <DockPanel DockPanel.Dock="Top" Height="{StaticResource Chrome.ItemHeight}" Margin="{StaticResource Chrome.GitTextInset}">
-                                <Button DockPanel.Dock="Right" Style="{StaticResource Chrome.ToolButton}" Margin="0" Content="&#xE711;" Focusable="False"
+                                <Button DockPanel.Dock="Right" Style="{StaticResource Chrome.ToolButton}" Margin="0" Content="&#xE711;" FontSize="14" Focusable="False"
                                         AutomationProperties.Name="Git 변경 패널 닫기" ToolTip="닫기 (Ctrl+Shift+G)" Click="OnGitCloseClick" />
-                                <Button x:Name="GitSideButton" DockPanel.Dock="Right" Style="{StaticResource Chrome.ToolButton}" Focusable="False" Click="OnGitSideClick" />
+                                <Button x:Name="GitSideButton" DockPanel.Dock="Right" Style="{StaticResource Chrome.ToolButton}" FontSize="14" Focusable="False" Click="OnGitSideClick" />
                                 <ToggleButton x:Name="GitUntrackedButton" DockPanel.Dock="Right" Style="{StaticResource Chrome.IconToggle}" Margin="{StaticResource Chrome.ToolSpacing}"
-                                              Content="&#xE9CE;" IsChecked="True" Focusable="False" AutomationProperties.Name="미추적 파일 보기" ToolTip="미추적 파일 보기"
+                                              Content="&#xE9CE;" FontSize="14" IsChecked="True" Focusable="False" AutomationProperties.Name="미추적 파일 보기" ToolTip="미추적 파일 보기"
                                               Checked="OnGitUntrackedToggled" Unchecked="OnGitUntrackedToggled" />
                                 <TextBlock x:Name="GitTitle" Text="Git 변경" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text.Primary}" />
                             </DockPanel>
