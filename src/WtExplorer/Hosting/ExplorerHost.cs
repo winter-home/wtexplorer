@@ -1,3 +1,4 @@
+using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -139,6 +140,12 @@ internal sealed class ExplorerHost : HwndHost
     public IReadOnlyList<ShellLocation> PlaceSteps { get; private set; } = [];
 
     public byte[]? Place => _search?.Origin ?? _location;
+
+    // 마지막으로 알린 위치의 파일 시스템 경로다. 셸 조회는 메시지를 돌려 받는 쪽의 판단 사이에 다른 처리가 끼어들므로 알릴 때 구해 둔다.
+    // 알리기 전에 위치를 고쳐 적는 동안(탐색 완료의 셸 조회, 이름 바뀜 따라가기)에는 앞서 알린 곳을 준다.
+    public bool IsAnnounced { get; private set; }
+
+    public string? AnnouncedFolder { get; private set; }
 
     public bool IsAt(byte[] idList) => (Pending ?? (_search is null ? _location : null)) is { } place && Native.ILIsEqual(place, idList);
 
@@ -536,6 +543,7 @@ internal sealed class ExplorerHost : HwndHost
     {
         var place = search?.Origin ?? location;
         var path = ShellPath.PathOf(place);
+        var folder = path is not null && Path.IsPathFullyQualified(path) ? path : null;
         var title = Native.NameOf(place, Native.SIGDN_NORMALDISPLAY) ?? path ?? "";
 
         // 구독자의 실패가 셸 알림의 경계가 아니라 창의 메시지 처리에서 나도록 넘겨 알린다. 아이콘을 구하다 실패해도 경로·제목은 알려야 한다.
@@ -579,6 +587,8 @@ internal sealed class ExplorerHost : HwndHost
                     Icon = icon;
                 }
 
+                IsAnnounced = true;
+                AnnouncedFolder = folder;
                 Navigated?.Invoke(path, title);
             });
         }

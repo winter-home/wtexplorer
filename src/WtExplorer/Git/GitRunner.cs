@@ -19,9 +19,6 @@ internal sealed class GitException(GitProblem problem, string message) : Excepti
     public GitProblem Problem { get; } = problem;
 }
 
-// 감시할 index와 HEAD 이동 기록은 worktree·서브모듈이면 작업 트리 밖에 있다.
-internal sealed record GitRepository(string Root, string IndexPath, string HeadLogPath);
-
 internal static class GitRunner
 {
     // 큰 저장소(Unreal 등)는 fsmonitor 없이 첫 status가 수십 초 걸린다.
@@ -53,10 +50,10 @@ internal static class GitRunner
             throw new GitException(GitLookup.IsInRepository(folder, Path.Exists) ? GitProblem.Failed : GitProblem.NotRepository, error);
         }
 
-        var lines = output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.TrimEnd('\r')).ToArray();
-        if (lines.Length != 3)
+        var lines = output.Split('\n').Select(line => line.TrimEnd('\r')).Where(line => !string.IsNullOrWhiteSpace(line)).ToArray();
+        if (lines.Length != 3 || !Path.IsPathFullyQualified(lines[0]) || lines.Any(line => line.Contains('\0')))
         {
-            throw new GitException(GitProblem.Failed, $"git rev-parse 출력을 읽지 못했습니다.\n{output}");
+            throw new FormatException($"git rev-parse 출력을 읽지 못했습니다.\n{output}");
         }
 
         return new GitRepository(Path.GetFullPath(lines[0]), Path.GetFullPath(lines[1], folder), Path.GetFullPath(lines[2], folder));
@@ -64,24 +61,12 @@ internal static class GitRunner
 
     private static async Task<IReadOnlyList<GitEntry>> ReadHereAsync(GitRepository repository, bool showsUntracked, CancellationToken token)
     {
-        var status = Parse(GitOutput.ParseStatus, await RunCheckedAsync(repository.Root, GitOutput.StatusArguments(showsUntracked), token));
+        var status = GitOutput.ParseStatus(await RunCheckedAsync(repository.Root, GitOutput.StatusArguments(showsUntracked), token));
 
         // 커밋이 없으면 HEAD 대신 빈 트리와 견준다. 빈 트리의 이름은 저장소의 해시 형식(SHA-1·SHA-256)마다 달라 git에 묻는다.
         var baseline = status.HasHead ? "HEAD" : (await RunCheckedAsync(repository.Root, ["hash-object", "-t", "tree", "--stdin"], token)).Trim();
-        var changes = Parse(GitOutput.ParseDiff, await RunCheckedAsync(repository.Root, GitOutput.DiffArguments(baseline), token));
+        var changes = GitOutput.ParseDiff(await RunCheckedAsync(repository.Root, GitOutput.DiffArguments(baseline), token));
         return GitOutput.Merge(status, changes);
-    }
-
-    private static T Parse<T>(Func<string, T> parse, string output)
-    {
-        try
-        {
-            return parse(output);
-        }
-        catch (FormatException e)
-        {
-            throw new GitException(GitProblem.Failed, e.Message);
-        }
     }
 
     private static async Task<string> RunCheckedAsync(string directory, IReadOnlyList<string> arguments, CancellationToken token)
@@ -120,6 +105,8 @@ internal static class GitRunner
             start.ArgumentList.Add(argument);
         }
 
+        // 앞의 파일 확인(폴더, PATH)이 네트워크 폴더에서 오래 걸리는 사이 취소됐으면 git을 띄우지 않는다. 띄운 뒤에야 취소가 프로세스를 끝낸다.
+        token.ThrowIfCancellationRequested();
         Process process;
         try
         {
