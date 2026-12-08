@@ -26,6 +26,7 @@ internal sealed class ViewWatch : IDisposable
     // 뷰가 내는 알림(DShellFolderViewEvents) 가운데 선택, 열거 끝, 보기 모드, 내용, 정렬 끝, 아이콘 크기, 선택한 항목 자체가 바뀐 것이다.
     private static readonly Guid Events = new("62112aa2-ebe4-11cf-a5fb-0020afe7292d");
     private static readonly int[] Changes = [200, 201, 205, 207, 214, 215, 220];
+    private const int FileListEnumDone = 201;
 
     private static readonly Dictionary<ViewActions, (uint Of, string Verb)> Verbs = new()
     {
@@ -41,6 +42,7 @@ internal sealed class ViewWatch : IDisposable
     private const uint OpenInNewTab = 0xFFF0;
 
     private readonly IFolderView2 _view;
+    private readonly Action _filled;
 
     // 붙잡아 두지 않으면 수거되면서 연결이 끊겨 알림이 처음 얼마 동안만 온다.
     private readonly object _source;
@@ -71,6 +73,7 @@ internal sealed class ViewWatch : IDisposable
         _opened = opened;
         _hook = OnMessage;
         _filter = OnMenuInput;
+        _filled = () => IsFilled = true;
     }
 
     // 폴더 뷰가 아닌 뷰(웹 화면으로 그리는 위치)나 알림을 내지 않는 뷰에서는 null이다.
@@ -91,6 +94,8 @@ internal sealed class ViewWatch : IDisposable
             {
                 ComEventsHelper.Combine(source, Events, change, changed);
             }
+
+            ComEventsHelper.Combine(source, Events, FileListEnumDone, watch._filled);
 
             if (((IShellView)view).GetWindow(out var window) == 0 && Native.SetWindowSubclass(window, watch._hook, HookId, UIntPtr.Zero))
             {
@@ -252,6 +257,17 @@ internal sealed class ViewWatch : IDisposable
 
     private static readonly Guid PersistFolder2Id = new("1ac3d9f0-175c-11d1-95be-00609797ea4f");
 
+    public bool IsFilled { get; private set; }
+
+    public bool HasSelection => SelectedCount(_view) > 0;
+
+    // 셸은 뷰에 없는 항목을 고르라고 해도 성공을 줄 수 있어 고른 것이 생겼는지로 본다.
+    public bool Select(byte[] item)
+    {
+        const uint flags = Native.SVSI_SELECT | Native.SVSI_DESELECTOTHERS | Native.SVSI_ENSUREVISIBLE | Native.SVSI_FOCUSED;
+        return ((IShellView)_view).SelectItem(item, flags) == 0 && HasSelection;
+    }
+
     public void Dispose()
     {
         Unhook();
@@ -259,6 +275,8 @@ internal sealed class ViewWatch : IDisposable
         {
             ComEventsHelper.Remove(_source, Events, change, _changed);
         }
+
+        ComEventsHelper.Remove(_source, Events, FileListEnumDone, _filled);
     }
 
     private void Unhook()

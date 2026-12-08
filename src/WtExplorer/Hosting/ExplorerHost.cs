@@ -91,6 +91,9 @@ internal sealed class ExplorerHost : HwndHost
     private uint _cookie;
     private bool _isFirstViewFitted;
     private ViewWatch? _watch;
+
+    // 뷰가 목록을 채우는 동안에는 아직 없을 수 있어 뷰가 바뀔 때마다 다시 고른다.
+    private (byte[] Folder, byte[] Item, bool IsTried)? _reveal;
     private int _watchGeneration;
 
     // 이을 수 없던 뷰도 담는다. 같은 COM 객체는 같은 RCW라 참조로 비교한다.
@@ -263,6 +266,47 @@ internal sealed class ExplorerHost : HwndHost
     }
 
     public bool HasListFocus => HasFocusWithinCore() && !IsEditingName;
+
+    // 뷰가 스스로 시작한 탐색(첫 탐색, 이름 바뀜 따라가기)은 세지 않는다. 사용자가 시킨 것이 아니다.
+    public int Travels => _inputs + _viewTravels;
+
+    private int _viewTravels;
+
+    // 다른 곳에 닿았으면 그사이 다른 이동이 있었던 것이라 버린다.
+    public void Reveal(byte[] folder, byte[] item)
+    {
+        _reveal = (folder, item, false);
+        Reveal();
+    }
+
+    public void ForgetReveal() => _reveal = null;
+
+    // 목록이 다 찬 뒤에도 없으면(숨긴 항목 등) 버린다. 고르지 못한 뒤 고른 것이 생겼으면 사용자가 고른 것이라 덮지 않는다.
+    // 위치 알림의 셸 호출 뒤에 불러, 고르는 셸 호출이 메시지를 돌리는 사이 위치 알림의 판정이 낡지 않게 한다.
+    private void Reveal()
+    {
+        if (_reveal is not { } reveal || Pending is not null || _location is not { } here)
+        {
+            return;
+        }
+
+        if (!Native.ILIsEqual(here, reveal.Folder))
+        {
+            _reveal = null;
+            return;
+        }
+
+        if (_watch is not { } watch)
+        {
+            return;
+        }
+
+        var isDone = reveal.IsTried && watch.HasSelection || watch.Select(reveal.Item) || watch.IsFilled;
+        if (Equals(_reveal, reveal))
+        {
+            _reveal = isDone ? null : reveal with { IsTried = true };
+        }
+    }
 
     public bool IsEditingName => HasFocusWithinCore() && Native.ClassNameOf(Native.GetFocus()) == "Edit";
 
@@ -590,6 +634,7 @@ internal sealed class ExplorerHost : HwndHost
                 IsAnnounced = true;
                 AnnouncedFolder = folder;
                 Navigated?.Invoke(path, title);
+                Reveal();
             });
         }
     }
@@ -1681,6 +1726,7 @@ internal sealed class ExplorerHost : HwndHost
             _isStatusQueued = false;
             TrackView();
             StatusChanged?.Invoke();
+            Reveal();
         });
     }
 
@@ -1827,6 +1873,7 @@ internal sealed class ExplorerHost : HwndHost
             // 시킨 탐색은 시킬 때 알렸다. 셸이 받았던 탐색의 늦은 시작 알림이 그 뒤 시킨 탐색의 가는 곳을 덮지 않게, 셸이 시작한 새 탐색만 여기서 알린다.
             if (owner._log.Start(pending, arrival))
             {
+                owner._viewTravels++;
                 owner.Dispatcher.BeginInvoke(() =>
                 {
                     if (!owner._closing.IsCancellationRequested)

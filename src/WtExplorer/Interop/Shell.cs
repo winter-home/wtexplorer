@@ -96,7 +96,7 @@ internal interface IShellView
     void GetCurrentInfo();
     void AddPropertySheetPages();
     void SaveViewState();
-    void SelectItem();
+    [PreserveSig] int SelectItem([MarshalAs(UnmanagedType.LPArray)] byte[] pidl, uint flags);
     [PreserveSig] int GetItemObject(uint item, ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object? ppv);
 }
 
@@ -232,6 +232,10 @@ internal static partial class Native
     public const uint SVGIO_BACKGROUND = 0;
     public const uint SVGIO_SELECTION = 1;
     public const uint SVGIO_ALLVIEW = 2;
+    public const uint SVSI_SELECT = 0x1;
+    public const uint SVSI_DESELECTOTHERS = 0x4;
+    public const uint SVSI_ENSUREVISIBLE = 0x8;
+    public const uint SVSI_FOCUSED = 0x10;
 
     public static readonly Guid IID_IDispatch = new("00020400-0000-0000-c000-000000000046");
 

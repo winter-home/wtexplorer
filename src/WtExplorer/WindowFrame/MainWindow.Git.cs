@@ -4,8 +4,12 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
+using System.Windows.Input;
 using WtExplorer.Core;
+using WtExplorer.Dialogs;
 using WtExplorer.Git;
+using WtExplorer.Hosting;
+using WtExplorer.Interop;
 
 namespace WtExplorer.WindowFrame;
 
@@ -353,6 +357,112 @@ public partial class MainWindow
         var rows = new ListCollectionView(entries.Select(entry => new GitRow(entry)).ToList());
         rows.GroupDescriptions.Add(new PropertyGroupDescription(nameof(GitRow.Group)));
         GitList.ItemsSource = rows;
+    }
+
+    // 줄의 기본 스타일은 테마의 GridView용 스타일이라 줄 스타일로 이벤트를 달면 열이 그려지지 않는다.
+    private void OnGitListDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Left
+            && e.OriginalSource is DependencyObject source
+            && ItemsControl.ContainerFromElement(GitList, source) is ListViewItem { DataContext: GitRow row })
+        {
+            e.Handled = true;
+            OpenGitRow(row.Entry);
+        }
+    }
+
+    private void OnGitListKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None && GitList.SelectedItem is GitRow row)
+        {
+            e.Handled = true;
+            OpenGitRow(row.Entry);
+        }
+    }
+
+    private void OpenGitRow(GitEntry entry)
+    {
+        if (entry.Change == GitChange.Untracked)
+        {
+            OpenGitLocation(entry);
+        }
+    }
+
+    private int _gitLocating;
+    private (string Path, Task<(string Path, bool Exists, string? Remaining)> Finding)? _gitFinding;
+
+    // 경로를 다듬고 있는지 확인하고 위치를 푸는 것은 네트워크 폴더에서 멈출 수 있어 UI 스레드 밖에서 한다(「~」가 든 이름은 다듬기도 긴 이름을 묻는다).
+    // 그사이 다른 항목을 열었거나, 탭을 바꿨거나, 그 탭에 다른 이동(탐색 창·뷰에서 시작한 것 포함)이 있었으면 버린다.
+    private async void OpenGitLocation(GitEntry entry)
+    {
+        if (_gitReads.Listed is not { } repository || ActiveHost is not { } host)
+        {
+            return;
+        }
+
+        // git은 추적하지 않는 안쪽 저장소를 끝에 「/」를 붙여 낸다.
+        var relative = entry.Path.TrimEnd('/');
+
+        // 앞서 연 항목이 아직 목록에 나오지 않아 남은 고르기가 새 항목을 찾는 사이 그 항목을 고르지 않게 한다.
+        host.ForgetReveal();
+        var locating = ++_gitLocating;
+        var travels = host.Travels;
+
+        // 응답 없는 네트워크 폴더에서 Enter를 누르고 있어도 확인 작업이 쌓이지 않게 같은 항목의 확인을 함께 쓴다.
+        var key = Path.Combine(repository.Root, relative);
+        var finding = _gitFinding is { } running && running.Path == key && !running.Finding.IsCompleted
+            ? running.Finding
+            : Task.Run(() => GitLocation(repository.Root, relative));
+        _gitFinding = (key, finding);
+        var (path, exists, remaining) = await finding;
+        var item = exists ? await ShellPath.FindItemAsync(path) : null;
+
+        // 있다고 확인한 뒤 셸이 풀기 전에 지워질 수 있다.
+        if (exists && item is null)
+        {
+            (_, _, remaining) = await Task.Run(() => GitLocation(repository.Root, relative));
+        }
+
+        var folder = item?.Folder ?? (remaining is null ? null : (await ShellPath.FindNewTabAsync(remaining))?.Folder);
+        if (_isClosed || locating != _gitLocating || host != ActiveHost || host.Travels != travels)
+        {
+            return;
+        }
+
+        // 셸 호출이 메시지를 돌리는 사이 다른 항목을 열었거나 보이는 탭이 바뀌었으면 고르기를 걸지 않는다. 고정 탭에서 연 새 탭만 이동한 탭과 다른 탭이다.
+        // 뷰를 아직 만들지 않은 기존 탭으로 바뀌면 그 호스트도 새로 생기므로 호스트가 아니라 탭으로 가린다.
+        var known = _workspace.Groups.SelectMany(group => group.Tabs).ToHashSet();
+        var tab = _workspace.ActiveGroup.ActiveTab;
+        var result = folder is null ? TravelResult.Failed : Travel(shown => shown.IsAt(folder.IdList) ? TravelResult.Started : Go(shown, folder));
+        var shownTab = _workspace.ActiveGroup.ActiveTab;
+        if (result == TravelResult.Started && item is not null && locating == _gitLocating
+            && (shownTab == tab || tab.IsPinned && !known.Contains(shownTab)) && HostOf(shownTab) is { } target)
+        {
+            target.Reveal(item.Folder.IdList, item.Item);
+        }
+        else if (result.IsFailure() && host == ActiveHost && !_isClosed)
+        {
+            ConfirmDialog.Tell(this, "파일 위치 열기", "이 위치를 열 수 없습니다.");
+        }
+    }
+
+    private static (string Path, bool Exists, string? Remaining) GitLocation(string root, string relative)
+    {
+        var path = Path.GetFullPath(Path.Combine(root, relative));
+        if (Path.Exists(path))
+        {
+            return (path, true, null);
+        }
+
+        for (var folder = Path.GetDirectoryName(path); folder is not null; folder = Path.GetDirectoryName(folder))
+        {
+            if (Directory.Exists(folder))
+            {
+                return (path, false, folder);
+            }
+        }
+
+        return (path, false, null);
     }
 
     // 고른 항목이 없거나 가상화로 그 줄이 아직 없으면 목록 자체에 둔다. 키를 누르면 목록이 첫 줄부터 옮겨 간다.

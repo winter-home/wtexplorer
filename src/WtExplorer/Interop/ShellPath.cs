@@ -216,6 +216,14 @@ internal static class ShellPath
     public static Task<Found?> FindNewTabAsync(string text) =>
         Shared(Finding, $"*{text}", () => OnShellThread(() => IsUnreachableRoot(text) ? null : FindClean(text), null));
 
+    public sealed record FoundItem(ShellLocation Folder, byte[] Item);
+
+    // 고를 항목은 그 폴더 뷰의 항목과 맞도록 폴더를 푼 같은 조회에서 얻는다. 항목을 푸는 것도 네트워크 경로에 물어 UI 스레드 밖에서 한다.
+    public static Task<FoundItem?> FindItemAsync(string path) =>
+        Shared(FindingItems, path, () => OnShellThread(() => Parse(path, out _) is { } idList && Parent(idList) is { } parent && Below(parent, idList) is { } item ? new FoundItem(Location(parent), item) : null, null));
+
+    private static readonly Dictionary<string, Task<FoundItem?>> FindingItems = new(StringComparer.Ordinal);
+
     // 주소를 거듭 넣거나 다른 실행이 같은 경로를 거듭 넘겨도 응답 없는 위치의 조회 스레드가 쌓이지 않게 함께 쓴다.
     private static readonly Dictionary<string, Task<Found?>> Finding = new(StringComparer.Ordinal);
 

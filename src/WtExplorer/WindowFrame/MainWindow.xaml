@@ -252,7 +252,8 @@
                                 <!-- 묶음을 나눠도 보이는 줄만 만들도록 묶음 안의 가상화를 켠다. 끄면 수천 개 항목을 모두 만들어 멈춘다. -->
                                 <ListView x:Name="GitList" BorderThickness="0" AutomationProperties.Name="Git 변경 파일"
                                           ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True"
-                                          VirtualizingPanel.IsVirtualizingWhenGrouping="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                                          VirtualizingPanel.IsVirtualizingWhenGrouping="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                          KeyDown="OnGitListKeyDown" MouseDoubleClick="OnGitListDoubleClick">
                                     <ListView.View>
                                         <GridView>
                                             <GridViewColumn Header="경로" Width="320" DisplayMemberBinding="{Binding PathText, Mode=OneTime}" />
