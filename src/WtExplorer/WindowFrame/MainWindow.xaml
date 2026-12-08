@@ -244,7 +244,8 @@
                                         AutomationProperties.Name="Git 변경 패널 닫기" ToolTip="닫기 (Ctrl+Shift+G)" Click="OnGitCloseClick" />
                                 <Button x:Name="GitSideButton" DockPanel.Dock="Right" Style="{StaticResource Chrome.ToolButton}" Focusable="False" Click="OnGitSideClick" />
                                 <ToggleButton x:Name="GitUntrackedButton" DockPanel.Dock="Right" Style="{StaticResource Chrome.IconToggle}" Margin="{StaticResource Chrome.ToolSpacing}"
-                                              Content="&#xE9CE;" IsChecked="True" Focusable="False" AutomationProperties.Name="미추적 파일 보기" ToolTip="미추적 파일 보기" />
+                                              Content="&#xE9CE;" IsChecked="True" Focusable="False" AutomationProperties.Name="미추적 파일 보기" ToolTip="미추적 파일 보기"
+                                              Checked="OnGitUntrackedToggled" Unchecked="OnGitUntrackedToggled" />
                                 <TextBlock x:Name="GitTitle" Text="Git 변경" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text.Primary}" />
                             </DockPanel>
                             <Grid>
@@ -274,8 +275,10 @@
                                         </GroupStyle>
                                     </ListView.GroupStyle>
                                 </ListView>
-                                <TextBlock x:Name="GitMessage" Text="저장소를 아직 읽지 않았습니다." Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                           IsHitTestVisible="False" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Text.Secondary}" />
+                                <ScrollViewer x:Name="GitMessageArea" Focusable="False" VerticalScrollBarVisibility="Auto">
+                                    <TextBlock x:Name="GitMessage" Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               IsHitTestVisible="False" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Text.Secondary}" />
+                                </ScrollViewer>
                             </Grid>
                         </DockPanel>
                     </local:SideGrid>

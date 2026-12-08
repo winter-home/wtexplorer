@@ -1,9 +1,11 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using WtExplorer.Core;
+using WtExplorer.Git;
 
 namespace WtExplorer.WindowFrame;
 
@@ -21,11 +23,21 @@ public partial class MainWindow
     // 위치마다 크기(아래는 높이, 오른쪽은 너비)를 따로 기억한다. 한 값을 함께 쓰면 오른쪽에 맞춘 너비가 아래로 옮길 때 높이가 된다.
     private readonly Dictionary<GitPanelSide, double> _gitSizes = [];
 
+    private readonly GitReads _gitReads = new();
+    private IReadOnlyList<GitEntry>? _gitShownEntries;
+    private (int Read, CancellationTokenSource Source)? _gitReading;
+
     private void ShowGitPanel(bool isShown)
     {
         if (isShown == _isGitShown)
         {
             return;
+        }
+
+        // 포커스를 옮기는 셸 호출이 메시지를 돌리는 사이 끝난 판정이 꺼진 패널의 목록 읽기를 시작하지 않게 먼저 멈춘다.
+        if (!isShown)
+        {
+            StopGit();
         }
 
         // 가려지는 목록에 남은 포커스로는 키 입력이 아무 데도 가지 않는다.
@@ -36,7 +48,164 @@ public partial class MainWindow
         {
             ActiveHost?.FocusView();
         }
+
+        if (isShown)
+        {
+            ReadGit(force: true);
+        }
     }
+
+    // 모델 변경마다(탭 제목 등) 불려 같은 폴더면 force가 아닌 한 다시 읽지 않는다.
+    // 닫힌 창에도 탐색 완료가 오므로(종료 저장) 닫힌 뒤에는 읽지 않는다. 시작한 읽기를 취소할 곳이 없다.
+    private void ReadGit(bool force)
+    {
+        if (!_isGitShown || _isClosed)
+        {
+            return;
+        }
+
+        var host = ActiveHost;
+        var notice = host switch
+        {
+            { Problem: not null } => "이 위치를 열 수 없어 Git 변경을 읽지 않습니다.",
+            null or { IsAnnounced: false } => "위치를 여는 중입니다.",
+            { AnnouncedFolder: null } => "파일 시스템 폴더가 아니어서 Git 변경을 볼 수 없습니다.",
+            _ => null,
+        };
+
+        var folder = notice is null ? host!.AnnouncedFolder : null;
+        var starts = _gitReads.Locate(folder, force, notice);
+        CancelStaleGit();
+        if (starts)
+        {
+            ReadGitAsync(_gitReads.Read, folder!);
+        }
+
+        ShowGitState();
+    }
+
+    private void StopGit()
+    {
+        _gitReads.Stop();
+        CancelStaleGit();
+    }
+
+    // 읽기의 실패 처리는 취소된 읽기라면 번호가 이미 바뀌었다고 본다. 번호가 바뀐 뒤에만 취소한다.
+    private void CancelStaleGit()
+    {
+        if (_gitReading is { } reading && reading.Read != _gitReads.Read)
+        {
+            reading.Source.Cancel();
+            _gitReading = null;
+        }
+    }
+
+    // 버려진 읽기는 취소돼 어떻게 끝났든 결과를 쓰지 않는다. 늦게 끝난 앞 결과가 뒤 결과를 덮지 않는다.
+    // 예상한 실패(git 없음·저장소 아님·git 오류·출력 형식) 밖의 예외는 패널이 읽는 중에 멈추지 않게 실패로 보인 뒤 창의 처리되지 않은 예외로 넘긴다.
+    private async void ReadGitAsync(int read, string folder)
+    {
+        using var reading = new CancellationTokenSource();
+        _gitReading = (read, reading);
+        var token = reading.Token;
+        try
+        {
+            var repository = await GitRunner.FindAsync(folder, token);
+            if (_gitReads.Find(read, repository))
+            {
+                ShowGitState();
+                _gitReads.List(read, await GitRunner.ReadAsync(repository, GitUntrackedButton.IsChecked == true, token));
+            }
+        }
+        catch (Exception) when (read != _gitReads.Read)
+        {
+        }
+        catch (GitException exception)
+        {
+            _gitReads.Fail(read, exception.Problem switch
+            {
+                GitProblem.NotInstalled => "Git을 찾을 수 없습니다. Git을 설치하고 PATH에 넣은 뒤 앱을 다시 시작하세요.",
+                GitProblem.NotRepository => "Git 저장소가 아닙니다.",
+                GitProblem.TimedOut => "Git이 제한 시간 안에 끝나지 않았습니다. F5로 다시 읽을 수 있습니다.",
+                _ => $"Git이 저장소를 읽지 못했습니다.\n{exception.Message.Trim()}",
+            });
+        }
+        catch (FormatException exception)
+        {
+            ErrorLog.Write(exception, nameof(ReadGitAsync));
+            _gitReads.Fail(read, "Git 출력을 읽지 못했습니다.");
+        }
+        catch (Exception)
+        {
+            _gitReads.Fail(read, "Git 변경을 읽지 못했습니다.");
+            ShowGitState();
+            throw;
+        }
+        finally
+        {
+            if (_gitReading?.Source == reading)
+            {
+                _gitReading = null;
+            }
+        }
+
+        if (read == _gitReads.Read)
+        {
+            ShowGitState();
+        }
+    }
+
+    private bool IsGitListUsable => _isGitShown && _gitReads.IsListShown && _gitReads.Entries.Count > 0;
+
+    private void ShowGitState()
+    {
+        // 안내 글을 보이면(목록을 가리거나 비우면) 목록에 남은 포커스로는 키 입력이 아무 데도 가지 않는다.
+        // 뷰로 옮기는 셸 호출은 메시지를 돌려, 탭 전환 갱신 중에 부르면 그 사이 끼어든 갱신을 바깥 갱신이 되돌리므로 미뤄 옮긴다(갱신과 같음).
+        if (!IsGitListUsable && GitList.IsKeyboardFocusWithin)
+        {
+            FocusViewLater();
+        }
+
+        var reads = _gitReads;
+        if (reads.IsListShown && reads.Listed is { } repository)
+        {
+            if (!ReferenceEquals(_gitShownEntries, reads.Entries))
+            {
+                // 목록을 바꾸면 포커스가 있던 줄이 없어져 키 입력이 갈 곳을 잃는다.
+                var hadFocus = GitList.IsKeyboardFocusWithin;
+                ShowGitRows(reads.Entries);
+                _gitShownEntries = reads.Entries;
+                if (hadFocus)
+                {
+                    FocusGitList();
+                }
+            }
+
+            GitList.Visibility = Visibility.Visible;
+            var changed = reads.Entries.Count(entry => entry.Change != GitChange.Untracked);
+            GitTitle.Text = $"{RepositoryName(repository)} · 변경 {changed:N0}개{(reads.IsReading ? " · 읽는 중…" : "")}";
+            GitMessage.Text = reads.IsReading ? "읽는 중…" : "변경된 파일이 없습니다.";
+            // 스크롤 영역은 투명해도 제 영역의 입력을 받으므로 안내 글이 없을 때 함께 접어야 목록을 누르고 굴릴 수 있다.
+            GitMessageArea.Visibility = reads.Entries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            return;
+        }
+
+        GitList.Visibility = Visibility.Hidden;
+        if (reads.Listed is null && _gitShownEntries is not null)
+        {
+            GitList.ItemsSource = null;
+            _gitShownEntries = null;
+        }
+
+        GitTitle.Text = "Git 변경";
+        GitMessage.Text = reads.IsReading ? "읽는 중…" : reads.Notice;
+        GitMessageArea.Visibility = Visibility.Visible;
+    }
+
+    private static string RepositoryName(GitRepository repository) =>
+        Path.GetFileName(repository.Root) is { Length: > 0 } name ? name : repository.Root;
+
+    // 클릭만 받으면 접근성 도구가 바꾼 체크(자동화의 토글)로는 다시 읽지 않는다.
+    private void OnGitUntrackedToggled(object sender, RoutedEventArgs e) => ReadGit(force: true);
 
     private void SetGitSide(GitPanelSide side)
     {

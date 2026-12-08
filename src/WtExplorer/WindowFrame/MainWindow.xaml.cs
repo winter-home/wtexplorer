@@ -111,6 +111,8 @@ public partial class MainWindow : Window
         _isClosed = true;
         _workspace.Changed -= OnWorkspaceChanged;
 
+        // 닫힌 창의 결과를 기다리지 않게 읽던 git을 끝낸다. 뒤의 셸 정리가 메시지를 돌리는 사이 끝난 판정이 목록 읽기를 시작하지 않게 먼저 한다.
+        StopGit();
         FollowOnClose();
         ComponentDispatcher.ThreadPreprocessMessage -= WatchPress;
         ComponentDispatcher.ThreadFilterMessage -= WatchInput;
@@ -437,6 +439,10 @@ public partial class MainWindow : Window
         _isRefreshing = true;
         try
         {
+            // 뒤의 셸 호출(뷰 해제·생성, 포커스 옮기기, 트리 맞추기)이 메시지를 돌리는 사이 앞 탭 위치의 읽기가 끝나 새 탭 옆에 보이지 않게 먼저 한다.
+            // 아직 뷰가 없는 탭은 뷰를 만든 뒤에도 알리기 전이라 판단이 같다.
+            ReadGit(force: false);
+
             // 줄에서 빠진 칸이 포커스를 잃는 일은 그룹 줄까지 오지 않는다.
             if (_renaming is { } renaming && !_workspace.Contains(renaming.Group))
             {
@@ -593,6 +599,12 @@ public partial class MainWindow : Window
             // 모델이 달라지지 않는 탐색(되살린 탭의 첫 탐색 등)에는 변경 알림이 없어 아이콘을 여기서 맞춘다.
             UpdateTabEntries();
 
+            // 모델이 달라지지 않는 탐색(경로 문자열이 없는 위치, 되살린 탭의 첫 탐색 등)에는 변경 알림이 없어 갱신에서 따라가지 못한다. 트리 따라가기의 셸 호출보다 먼저 한다(갱신과 같음).
+            if (tab == _workspace.ActiveGroup.ActiveTab)
+            {
+                ReadGit(force: false);
+            }
+
             FollowTree(tab, host);
             if (tab == _workspace.ActiveGroup.ActiveTab)
             {
@@ -611,6 +623,7 @@ public partial class MainWindow : Window
             if (host == ActiveHost)
             {
                 ShowProblem();
+                ReadGit(force: false);
             }
         };
         host.ProblemFocused += () =>

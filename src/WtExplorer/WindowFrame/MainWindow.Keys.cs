@@ -143,7 +143,7 @@ public partial class MainWindow
                 GoBack(!isRepeat);
                 return true;
             case (ModifierKeys.None, Key.F5):
-                ActiveHost?.Reload();
+                Reload();
                 return true;
             case (ControlShift, Key.G):
                 if (!isRepeat)
@@ -175,7 +175,8 @@ public partial class MainWindow
             (() => ((IKeyboardInputSink)Tree).HasFocusWithin(), Tree.FocusTree),
             (() => ProblemPanel.IsKeyboardFocusWithin || ActiveHost is IKeyboardInputSink host && host.HasFocusWithin(), () => ActiveHost?.FocusView()),
         ];
-        if (_isGitShown)
+        // 안내 글을 보이는 동안에는 패널에 포커스를 받을 것이 없다(머리글 버튼은 포커스를 받지 않는다).
+        if (IsGitListUsable)
         {
             panes.Add((() => GitPanel.IsKeyboardFocusWithin, FocusGitList));
         }

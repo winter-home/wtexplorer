@@ -13,12 +13,21 @@ public partial class MainWindow
 
     private void OnUp(object sender, RoutedEventArgs e) => GoUp();
 
-    private void OnReload(object sender, RoutedEventArgs e) =>
+    private void Reload()
+    {
+        ReadGit(force: true);
+        ActiveHost?.Reload();
+    }
+
+    private void OnReload(object sender, RoutedEventArgs e)
+    {
+        ReadGit(force: true);
         Travel(host =>
         {
             host.Reload();
             return TravelResult.Started;
         }, ownInputs: 0);
+    }
 
     private void GoBack(bool tells = true) => Step(host => host.GoBack(), tells);
 
@@ -158,7 +167,7 @@ public partial class MainWindow
                 GoForward();
                 break;
             case Native.APPCOMMAND_BROWSER_REFRESH:
-                ActiveHost?.Reload();
+                Reload();
                 break;
             default:
                 return IntPtr.Zero;
