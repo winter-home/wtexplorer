@@ -70,13 +70,70 @@ internal static class GitRunner
         return GitOutput.Merge(status, changes);
     }
 
-    private static async Task<string> RunCheckedAsync(string directory, IReadOnlyList<string> arguments, CancellationToken token)
+    private static async Task<string> RunCheckedAsync(string directory, IReadOnlyList<string> arguments, CancellationToken token, Stream? destination = null)
     {
-        var (exit, output, error) = await RunAsync(directory, arguments, token);
+        var (exit, output, error) = await RunAsync(directory, arguments, token, destination);
         return exit == 0 ? output : throw new GitException(GitProblem.Failed, error.Length > 0 ? error : $"git {arguments[0]} 실패 ({exit})");
     }
 
-    private static async Task<(int Exit, string Output, string Error)> RunAsync(string directory, IReadOnlyList<string> arguments, CancellationToken token)
+    // difftool은 diff.tool이 없으면 merge.tool을 쓴다. 값이 없는 것(종료 코드 1)과 설정을 읽지 못한 실패는 가른다.
+    public static async Task<string?> DiffToolAsync(GitRepository repository)
+    {
+        foreach (var name in new[] { "diff.tool", "merge.tool" })
+        {
+            var (exit, output, error) = await RunAsync(repository.Root, ["config", "--get", name], CancellationToken.None);
+            if (exit == 0 && output.Trim() is { Length: > 0 } tool)
+            {
+                return tool;
+            }
+
+            if (exit is not (0 or 1))
+            {
+                throw new GitException(GitProblem.Failed, error.Length > 0 ? error : $"git config 실패 ({exit})");
+            }
+        }
+
+        return null;
+    }
+
+    // 꺼낸 내용은 글자로 풀지 않고 그대로 쓴다. 바이너리 파일도 비교 도구가 받는다.
+    public static Task WriteAsync(GitRepository repository, IReadOnlyList<string> arguments, Stream destination) =>
+        RunCheckedAsync(repository.Root, arguments, CancellationToken.None, destination);
+
+    // 비교 도구는 사용자가 닫을 때까지 떠 있어 시간 제한 없이 기다린다. 성공으로 볼 종료 코드는 인자마다 달라 부르는 쪽이 가린다.
+    public static async Task<(int Exit, string Error)> ShowDiffAsync(GitRepository repository, IReadOnlyList<string> arguments)
+    {
+        Process process;
+        try
+        {
+            process = Process.Start(StartInfo(repository.Root, arguments, capturesOutput: false))!;
+        }
+        catch (Win32Exception e)
+        {
+            throw new GitException(GitProblem.Failed, e.Message);
+        }
+
+        using (process)
+        using (process.StandardError)
+        {
+            process.StandardInput.Close();
+            var error = await process.StandardError.ReadToEndAsync();
+            await process.WaitForExitAsync();
+            return (process.ExitCode, error.Trim() is { Length: > 0 } text ? text : $"git difftool 실패 ({process.ExitCode})");
+        }
+    }
+
+    // 안에서 git을 부르는 외부 도구도 앱의 git 실행과 같은 저장소를 보게 한다.
+    public static void ClearRepository(ProcessStartInfo start)
+    {
+        foreach (var variable in RepositoryVariables)
+        {
+            start.Environment.Remove(variable);
+        }
+    }
+
+    // 받지 않는 출력은 파이프로 잇지 않는다. 읽지 않는 파이프가 차면 띄운 도구가 멈춘다.
+    private static ProcessStartInfo StartInfo(string directory, IReadOnlyList<string> arguments, bool capturesOutput = true)
     {
         var start = new ProcessStartInfo(Executable.Value ?? throw new GitException(GitProblem.NotInstalled, "PATH에서 git.exe를 찾지 못했습니다."))
         {
@@ -84,9 +141,9 @@ internal static class GitRunner
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardInput = true,
-            RedirectStandardOutput = true,
+            RedirectStandardOutput = capturesOutput,
             RedirectStandardError = true,
-            StandardOutputEncoding = new UTF8Encoding(false),
+            StandardOutputEncoding = capturesOutput ? new UTF8Encoding(false) : null,
             StandardErrorEncoding = new UTF8Encoding(false),
         };
 
@@ -96,15 +153,18 @@ internal static class GitRunner
         // git diff는 --no-optional-locks와 별개로 수정 시각만 바뀐 파일을 보면 index를 고쳐 쓴다.
         start.ArgumentList.Add("-c");
         start.ArgumentList.Add("diff.autoRefreshIndex=false");
-        foreach (var variable in RepositoryVariables)
-        {
-            start.Environment.Remove(variable);
-        }
-
+        ClearRepository(start);
         foreach (var argument in arguments)
         {
             start.ArgumentList.Add(argument);
         }
+
+        return start;
+    }
+
+    private static async Task<(int Exit, string Output, string Error)> RunAsync(string directory, IReadOnlyList<string> arguments, CancellationToken token, Stream? destination = null)
+    {
+        var start = StartInfo(directory, arguments);
 
         // 앞의 파일 확인(폴더, PATH)이 네트워크 폴더에서 오래 걸리는 사이 취소됐으면 git을 띄우지 않는다. 띄운 뒤에야 취소가 프로세스를 끝낸다.
         token.ThrowIfCancellationRequested();
@@ -126,7 +186,7 @@ internal static class GitRunner
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
             limit.CancelAfter(Limit);
             process.StandardInput.Close();
-            var output = process.StandardOutput.ReadToEndAsync(limit.Token);
+            var output = destination is null ? process.StandardOutput.ReadToEndAsync(limit.Token) : CopyAsync(process.StandardOutput.BaseStream, destination, limit.Token);
             var error = process.StandardError.ReadToEndAsync(limit.Token);
             try
             {
@@ -151,5 +211,11 @@ internal static class GitRunner
                 throw new GitException(GitProblem.TimedOut, $"git {arguments[0]}이(가) {Limit.TotalMinutes}분 안에 끝나지 않았습니다.");
             }
         }
+    }
+
+    private static async Task<string> CopyAsync(Stream source, Stream destination, CancellationToken token)
+    {
+        await source.CopyToAsync(destination, token);
+        return "";
     }
 }

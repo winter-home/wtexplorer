@@ -386,6 +386,24 @@ public partial class MainWindow
         {
             OpenGitLocation(entry);
         }
+        else
+        {
+            ShowGitDiff(entry);
+        }
+    }
+
+    // 비교 도구가 떠 있는 동안 기다려 실패는 늦게 올 수 있다.
+    private async void ShowGitDiff(GitEntry entry)
+    {
+        if (_gitReads.Listed is not { } repository)
+        {
+            return;
+        }
+
+        if (await GitDiff.ShowAsync(repository, entry) is { } problem && !_isClosed)
+        {
+            ConfirmDialog.Tell(this, "차이 보기", problem);
+        }
     }
 
     private int _gitLocating;
