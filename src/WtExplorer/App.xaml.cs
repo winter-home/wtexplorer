@@ -93,10 +93,10 @@ public partial class App : Application
 
         var store = OpenSessionStore(sessionDirectory, out var restored);
         var workspace = new Workspace(defaults, restored?.Workspace);
-        _window = new MainWindow(_dark, workspace, restored?.Window, restored?.TreeWidth);
+        _window = new MainWindow(_dark, workspace, restored?.Window, restored?.TreeWidth, restored?.GitPanel ?? GitPanelState.Default);
         if (store is not null)
         {
-            _autoSave = new SessionAutoSave(workspace, store, _window.CapturePlacement, _window.ReadTreeWidth);
+            _autoSave = new SessionAutoSave(workspace, store, _window.CapturePlacement, _window.ReadTreeWidth, _window.ReadGitPanel);
         }
 
         // 창이 닫힌 뒤에도 종료 처리 전에 대기하던 모드 알림이 처리될 수 있다. 닫힌 창에는 적용하지 않는다.

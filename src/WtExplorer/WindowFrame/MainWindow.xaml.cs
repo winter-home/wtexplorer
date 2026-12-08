@@ -49,7 +49,7 @@ public partial class MainWindow : Window
     private bool _isClosed;
     private int _trimHolds;
 
-    public MainWindow(bool dark, Workspace workspace, WindowPlacement? placement, int? treeWidth)
+    public MainWindow(bool dark, Workspace workspace, WindowPlacement? placement, int? treeWidth, GitPanelState gitPanel)
     {
         _dark = dark;
         _placement = placement;
@@ -59,6 +59,8 @@ public partial class MainWindow : Window
         {
             TreeColumn.Width = new GridLength(width);
         }
+
+        RestoreGitPanel(gitPanel);
 
         Tree.SetDark(dark);
         AttachTree();

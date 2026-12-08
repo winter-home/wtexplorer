@@ -8,7 +8,7 @@ namespace WtExplorer.Core;
 // 세션 형식은 사용자의 저장된 세션과 맞물린 계약이다(docs/wiki/session.md).
 public static class SessionFormat
 {
-    private const int CurrentVersion = 4;
+    private const int CurrentVersion = 5;
 
     // 형식에 정의된 필드가 빠짐없이 한 번씩 있어야 읽는다. null은 형식이 허용한 곳에서만 받는다. 작업 공간 값의 범위 보정은 Workspace 생성자가 맡는다.
     // 모르는 필드를 거절하는 것은 버전을 올리지 않은 채 필드가 더해진 경우에 대비해서다.
@@ -21,7 +21,7 @@ public static class SessionFormat
         WriteIndented = true,
         RespectNullableAnnotations = true,
         RespectRequiredConstructorParameters = true,
-        Converters = { new NameConverter<GroupColor>(), new NameConverter<ViewKind>() },
+        Converters = { new NameConverter<GroupColor>(), new NameConverter<ViewKind>(), new NameConverter<GitPanelSide>() },
     };
 
     // 버전만 먼저 읽는다. 나머지 필드는 그 버전의 레코드가 엄격하게 읽으므로 여기서는 건너뛴다.
@@ -43,12 +43,13 @@ public static class SessionFormat
             [.. group.Tabs.Select(tab => new TabV3(tab.Path, tab.Title, tab.IsPinned, tab.View, ToRecord(tab.Sort)))],
             group.ActiveTabIndex));
 
-        // 읽을 때 버리는 창 자리와 탐색 창 너비는 쓸 때도 버린다. 쓴 내용과 다시 읽은 내용이 다르면 저장소가 같은 세션을 매번 다시 써 직전 저장본을 밀어낸다.
+        // 읽을 때 버리는 창 자리와 탐색 창 너비, 패널 값은 쓸 때도 버린다. 쓴 내용과 다시 읽은 내용이 다르면 저장소가 같은 세션을 매번 다시 써 직전 저장본을 밀어낸다.
         var window = session.Window is { } placement && IsUsable(placement.Left, placement.Top, placement.Width, placement.Height)
             ? new WindowRecord(placement.Left, placement.Top, placement.Width, placement.Height, placement.IsMaximized)
             : null;
         return JsonSerializer.SerializeToUtf8Bytes(
-            new FileV4(CurrentVersion, new WorkspaceRecord<TabV3>([.. groups], workspace.ActiveGroupIndex), window, Usable(session.TreeWidth)), Options);
+            new FileV5(CurrentVersion, new WorkspaceRecord<TabV3>([.. groups], workspace.ActiveGroupIndex), window, Usable(session.TreeWidth), ToRecord(Usable(session.GitPanel))),
+            Options);
     }
 
     // 돌려주는 작업 공간 상태는 아직 보정되지 않은 값이므로 모델에 들일 때는 반드시 Workspace 생성자를 거친다.
@@ -64,10 +65,11 @@ public static class SessionFormat
         {
             return JsonSerializer.Deserialize<VersionOnly>(content, VersionOptions)?.Version switch
             {
-                1 => JsonSerializer.Deserialize<FileV1>(content, Options) is { } file ? ToState(file.Workspace, ToTab, null, null) : null,
-                2 => JsonSerializer.Deserialize<FileV2>(content, Options) is { } file ? ToState(file.Workspace, ToTab, file.Window, null) : null,
-                3 => JsonSerializer.Deserialize<FileV3>(content, Options) is { } file ? ToState(file.Workspace, ToTab, file.Window, null) : null,
-                4 => JsonSerializer.Deserialize<FileV4>(content, Options) is { } file ? ToState(file.Workspace, ToTab, file.Window, file.TreeWidth) : null,
+                1 => JsonSerializer.Deserialize<FileV1>(content, Options) is { } file ? ToState(file.Workspace, ToTab, null, null, null) : null,
+                2 => JsonSerializer.Deserialize<FileV2>(content, Options) is { } file ? ToState(file.Workspace, ToTab, file.Window, null, null) : null,
+                3 => JsonSerializer.Deserialize<FileV3>(content, Options) is { } file ? ToState(file.Workspace, ToTab, file.Window, null, null) : null,
+                4 => JsonSerializer.Deserialize<FileV4>(content, Options) is { } file ? ToState(file.Workspace, ToTab, file.Window, file.TreeWidth, null) : null,
+                5 => JsonSerializer.Deserialize<FileV5>(content, Options) is { } file ? ToState(file.Workspace, ToTab, file.Window, file.TreeWidth, file.GitPanel) : null,
                 _ => null,
             };
         }
@@ -96,7 +98,7 @@ public static class SessionFormat
                 : null;
     }
 
-    private static SessionState? ToState<TTab>(WorkspaceRecord<TTab> workspace, Func<TTab, TabState> toTab, WindowRecord? window, int? treeWidth)
+    private static SessionState? ToState<TTab>(WorkspaceRecord<TTab> workspace, Func<TTab, TabState> toTab, WindowRecord? window, int? treeWidth, GitPanelRecord? gitPanel)
     {
         // 직렬화기는 목록 요소의 null을 걸러 주지 않는다.
         if (workspace.Groups.Any(group => group is null || group.Tabs.Any(tab => tab is null)))
@@ -110,7 +112,8 @@ public static class SessionFormat
         return new SessionState(
             new WorkspaceState([.. groups], workspace.ActiveGroupIndex),
             window is not null && IsUsable(window.Left, window.Top, window.Width, window.Height) ? new WindowPlacement(window.Left, window.Top, window.Width, window.Height, window.IsMaximized) : null,
-            Usable(treeWidth));
+            Usable(treeWidth),
+            gitPanel is null ? GitPanelState.Default : Usable(new GitPanelState(gitPanel.IsShown, gitPanel.Side, gitPanel.BottomHeight, gitPanel.RightWidth)));
     }
 
     // 크기가 없거나 오른쪽·아래 끝이 정수 범위를 넘는 창 자리는 쓸 수 없는 값이므로 창 자리가 없는 것으로 다룬다.
@@ -119,6 +122,15 @@ public static class SessionFormat
 
     // 0 이하인 탐색 창 너비는 쓸 수 없는 값이므로 너비를 모르는 것으로 다룬다. 창에 맞는 범위로 보이는 일은 창이 한다.
     private static int? Usable(int? treeWidth) => treeWidth > 0 ? treeWidth : null;
+
+    // 모르는 위치는 기본 위치로, 0 이하인 크기는 정한 적이 없는 것으로 다룬다. 크기도 탐색 창 너비처럼 창에 맞는 범위로 보이는 일은 창이 한다.
+    private static GitPanelState Usable(GitPanelState panel) => new(
+        panel.IsShown,
+        Enum.IsDefined(panel.Side) ? panel.Side : GitPanelState.Default.Side,
+        Usable(panel.BottomHeight),
+        Usable(panel.RightWidth));
+
+    private static GitPanelRecord ToRecord(GitPanelState panel) => new(panel.IsShown, panel.Side, panel.BottomHeight, panel.RightWidth);
 
     // 아래 레코드는 속성 이름과 구성이 그대로 파일 형식이다. 바꾸면 이미 저장된 파일을 읽지 못하므로,
     // 형식을 바꿀 때는 버전을 올리고 새 레코드를 더해 이전 버전의 레코드로 예전 파일을 계속 읽는다.
@@ -132,6 +144,10 @@ public static class SessionFormat
     private sealed record FileV3(int Version, WorkspaceRecord<TabV3> Workspace, WindowRecord? Window);
 
     private sealed record FileV4(int Version, WorkspaceRecord<TabV3> Workspace, WindowRecord? Window, int? TreeWidth);
+
+    private sealed record FileV5(int Version, WorkspaceRecord<TabV3> Workspace, WindowRecord? Window, int? TreeWidth, GitPanelRecord GitPanel);
+
+    private sealed record GitPanelRecord(bool IsShown, GitPanelSide Side, int? BottomHeight, int? RightWidth);
 
     private sealed record WorkspaceRecord<TTab>(IReadOnlyList<GroupRecord<TTab>> Groups, int ActiveGroupIndex);
 
@@ -148,7 +164,7 @@ public static class SessionFormat
     private sealed class NameConverter<T> : JsonConverter<T>
         where T : struct, Enum
     {
-        // 모르는 이름(색, 보기)은 집합에 없는 값으로 읽어 Workspace 생성자의 보정에 맡긴다. 이름 하나 때문에 세션 전체를 버리지 않기 위해서다.
+        // 모르는 이름(색, 보기, 패널 위치)은 집합에 없는 값으로 읽어 읽은 쪽의 보정(작업 공간은 Workspace 생성자, 패널은 Usable)에 맡긴다. 이름 하나 때문에 세션 전체를 버리지 않기 위해서다.
         public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             if (reader.TokenType != JsonTokenType.String)

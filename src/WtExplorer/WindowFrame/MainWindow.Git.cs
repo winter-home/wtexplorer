@@ -14,12 +14,6 @@ using WtExplorer.Interop;
 
 namespace WtExplorer.WindowFrame;
 
-internal enum GitPanelSide
-{
-    Bottom,
-    Right,
-}
-
 public partial class MainWindow
 {
     private bool _isGitShown;
@@ -32,6 +26,31 @@ public partial class MainWindow
     private IReadOnlyList<GitEntry>? _gitShownEntries;
     private (int Read, CancellationTokenSource Source)? _gitReading;
     private GitWatcher? _gitWatcher;
+
+    // 창에 맞춰 줄어 보이는 크기가 아니라 정해 둔 크기를 돌려준다.
+    public GitPanelState ReadGitPanel()
+    {
+        int? Size(GitPanelSide side) => _gitSizes.TryGetValue(side, out var size) ? (int)Math.Round(size) : null;
+        return new GitPanelState(_isGitShown, _gitSide, Size(GitPanelSide.Bottom), Size(GitPanelSide.Right));
+    }
+
+    // 목록 읽기는 생성자 끝의 모델 갱신이 시작한다.
+    private void RestoreGitPanel(GitPanelState panel)
+    {
+        _gitSide = panel.Side;
+        if (panel.BottomHeight is { } height)
+        {
+            _gitSizes[GitPanelSide.Bottom] = height;
+        }
+
+        if (panel.RightWidth is { } width)
+        {
+            _gitSizes[GitPanelSide.Right] = width;
+        }
+
+        _isGitShown = panel.IsShown;
+        LayoutGitPanel();
+    }
 
     private void ShowGitPanel(bool isShown)
     {

@@ -14,8 +14,10 @@ public class SessionFormatTests
             [new GroupState("작업", GroupColor.Red, true, [new TabState("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}", "내 PC", true), new TabState("b", "b", false, ViewKind.Tiles, new SortOrder(Guid.Parse("b725f130-47ef-101a-a5f1-02608c9eebac"), 12, true))], 1)],
             0);
         var window = new WindowPlacement(-1200, 40, 900, 600, true);
+        var panel = new GitPanelState(true, GitPanelSide.Right, 260, 420);
+        var none = GitPanelState.Default;
 
-        var parsed = SessionFormat.Parse(SessionFormat.Serialize(new SessionState(state, window, 310)));
+        var parsed = SessionFormat.Parse(SessionFormat.Serialize(new SessionState(state, window, 310, panel)));
 
         Assert.Equal(0, parsed!.Workspace.ActiveGroupIndex);
         var group = Assert.Single(parsed.Workspace.Groups);
@@ -23,14 +25,22 @@ public class SessionFormatTests
         Assert.Equal(state.Groups[0].Tabs, group.Tabs);
         Assert.Equal(window, parsed.Window);
         Assert.Equal(310, parsed.TreeWidth);
+        Assert.Equal(panel, parsed.GitPanel);
 
-        Assert.Null(SessionFormat.Parse(SessionFormat.Serialize(new SessionState(state, null, null)))!.Window);
-        Assert.Equal(SessionFormat.Serialize(new SessionState(state, null, null)), SessionFormat.Serialize(new SessionState(state, window with { Height = 0 }, 0)));
+        Assert.Null(SessionFormat.Parse(SessionFormat.Serialize(new SessionState(state, null, null, none)))!.Window);
+        Assert.Equal(
+            SessionFormat.Serialize(new SessionState(state, null, null, panel with { Side = GitPanelSide.Bottom, BottomHeight = null, RightWidth = null })),
+            SessionFormat.Serialize(new SessionState(state, window with { Height = 0 }, 0, panel with { Side = (GitPanelSide)7, BottomHeight = 0, RightWidth = -1 })));
         Assert.Null(SessionFormat.Parse("""{ "version": 2, "workspace": { "groups": [], "activeGroupIndex": 0 }, "window": { "left": 2147483647, "top": 0, "width": 800, "height": 600, "isMaximized": false } }"""u8)!.Window);
 
-        Assert.Null(SessionFormat.Parse("""{ "version": 4, "workspace": { "groups": [], "activeGroupIndex": 0 }, "window": null, "treeWidth": -5 }"""u8)!.TreeWidth);
+        var fourth = SessionFormat.Parse("""{ "version": 4, "workspace": { "groups": [], "activeGroupIndex": 0 }, "window": null, "treeWidth": -5 }"""u8);
+        Assert.Null(fourth!.TreeWidth);
+        Assert.Equal(none, fourth.GitPanel);
+        Assert.Equal(
+            new GitPanelState(true, GitPanelSide.Bottom, null, 300),
+            SessionFormat.Parse("""{ "version": 5, "workspace": { "groups": [], "activeGroupIndex": 0 }, "window": null, "treeWidth": null, "gitPanel": { "isShown": true, "side": "Left", "bottomHeight": 0, "rightWidth": 300 } }"""u8)!.GitPanel);
 
-        Assert.Throws<ArgumentException>(() => SessionFormat.Serialize(new SessionState(new WorkspaceState(new GroupState[1], 0), null, null)));
+        Assert.Throws<ArgumentException>(() => SessionFormat.Serialize(new SessionState(new WorkspaceState(new GroupState[1], 0), null, null, none)));
     }
 
     [Theory]
