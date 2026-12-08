@@ -17,18 +17,21 @@ internal static class GitDiff
 
     private static async Task<string?> ShowHereAsync(GitRepository repository, GitEntry entry)
     {
-        // TortoiseGit은 작업 트리에 없는 파일을 HEAD와 견주라고 하면 견줄 파일을 고르라고 묻고, 이름 바뀐 파일은 index에만 있을 때만 원래 이름을 찾는다.
-        // 그래서 지워진 파일과 이름 바뀐·복사된 파일은 HEAD의 파일을 꺼내 두 파일로 견준다.
+        // TortoiseGit은 작업 트리에 없는 파일을 HEAD와 견주라고 하면 견줄 파일을 고르라고 묻고, HEAD에 없는 파일은 HEAD에서 꺼내려다 git 오류로 멈추며, 이름 바뀐 파일은 index에만 있을 때만 원래 이름을 찾는다.
+        // 그래서 지워진 파일과 이름 바뀐·복사된 파일은 HEAD의 파일을 꺼내고, 추가된 파일은 빈 파일을 기준으로 두 파일로 견준다.
+        // 추가된 서브모듈은 폴더라 TortoiseGit이 폴더 하나로 받아야 서브모듈 차이를 보이므로 빈 파일과 짝짓지 않는다.
+        var current = FullPath(repository, entry.Path);
         (string Base, string Current)? files;
         try
         {
-            files = entry.OriginalPath is { } original ? (await ExtractAsync(repository, original), FullPath(repository, entry.Path))
+            files = entry.OriginalPath is { } original ? (await ExtractAsync(repository, original), current)
                 : entry.Change == GitChange.Deleted ? await ExtractDeletedAsync(repository, entry.Path)
+                : entry.Change == GitChange.Added && File.Exists(current) ? (EmptyFile(NewFolder(), Path.GetFileName(entry.Path)), current)
                 : null;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or GitException)
         {
-            return $"HEAD의 파일을 꺼내지 못해 차이를 볼 수 없습니다.\n{exception.Message.Trim()}";
+            return $"비교할 파일을 준비하지 못해 차이를 볼 수 없습니다.\n{exception.Message.Trim()}";
         }
 
         var isTortoiseFailed = false;
@@ -39,7 +42,7 @@ internal static class GitDiff
                 // 두 파일을 주면 /path2가 기준(왼쪽)이다. 인자를 하나씩 따옴표로 감싸면 TortoiseGitProc이 「/path:」 꼴을 알아보지 못해 인자 글을 직접 짓는다.
                 var arguments = files is { } pair
                     ? $"/command:diff /path:\"{pair.Current}\" /path2:\"{pair.Base}\""
-                    : $"/command:diff /path:\"{FullPath(repository, entry.Path)}\"";
+                    : $"/command:diff /path:\"{current}\"";
                 var start = new ProcessStartInfo(proc, arguments) { UseShellExecute = false, WorkingDirectory = repository.Root };
                 GitRunner.ClearRepository(start);
                 using var _ = Process.Start(start);
@@ -68,7 +71,7 @@ internal static class GitDiff
                 return exit switch
                 {
                     1 => null,
-                    0 => "HEAD의 파일과 내용이 같아 비교 도구를 띄우지 않았습니다.",
+                    0 => "두 파일의 내용이 같아 비교 도구를 띄우지 않았습니다.",
                     _ => $"{lead}git difftool도 실패했습니다.\n{error}",
                 };
             }
@@ -104,17 +107,25 @@ internal static class GitDiff
     private static async Task<(string Base, string Current)> ExtractDeletedAsync(GitRepository repository, string path)
     {
         var head = await ExtractAsync(repository, path);
-        var folder = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(head))!, "worktree")).FullName;
-        var current = Path.Combine(folder, Path.GetFileName(head));
-        await File.WriteAllBytesAsync(current, []);
-        return (head, current);
+        return (head, EmptyFile(Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(head))!, "worktree"), Path.GetFileName(head)));
+    }
+
+    private static string NewFolder()
+    {
+        RemoveOld();
+        return Path.Combine(Extracted, Guid.NewGuid().ToString("N"), "HEAD");
+    }
+
+    private static string EmptyFile(string folder, string name)
+    {
+        var file = Path.Combine(Directory.CreateDirectory(folder).FullName, name);
+        File.WriteAllBytes(file, []);
+        return file;
     }
 
     private static async Task<string> ExtractAsync(GitRepository repository, string path)
     {
-        RemoveOld();
-        var folder = Directory.CreateDirectory(Path.Combine(Extracted, Guid.NewGuid().ToString("N"), "HEAD")).FullName;
-        var file = Path.Combine(folder, Path.GetFileName(path));
+        var file = Path.Combine(Directory.CreateDirectory(NewFolder()).FullName, Path.GetFileName(path));
 
         // 꺼낼 때 저장소의 필터(줄 끝·LFS)를 거쳐야 작업 트리의 파일과 같은 꼴로 견준다.
         await using var stream = File.Create(file);
