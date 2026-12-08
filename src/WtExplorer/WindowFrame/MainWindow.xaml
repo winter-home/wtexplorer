@@ -238,7 +238,7 @@
                         <GridSplitter x:Name="GitSplitter" Style="{StaticResource Chrome.Splitter}" Visibility="Collapsed"
                                       AutomationProperties.Name="Git 변경 패널 크기" DragCompleted="OnGitSplitterDragCompleted" />
                         <!-- 창이 Mica를 위해 투명하게 그려져 WPF가 글자를 회색조로 번지게 그린다. 패널은 불투명하므로 ClearType을 켜 작은 색 글자가 옆 탐색기 뷰처럼 또렷하게 한다. -->
-                        <DockPanel x:Name="GitPanel" Visibility="Collapsed" Background="{DynamicResource Surface.Body}" RenderOptions.ClearTypeHint="Enabled">
+                        <DockPanel x:Name="GitPanel" Visibility="Collapsed" Background="{DynamicResource Surface.Body}" RenderOptions.ClearTypeHint="Enabled" TextElement.FontSize="12">
                             <!-- 머리글의 버튼은 누른 뒤의 키 입력이 있던 곳에 남도록 포커스를 받지 않는다. -->
                             <DockPanel DockPanel.Dock="Top" Height="{StaticResource Chrome.ItemHeight}" Margin="{StaticResource Chrome.GitTextInset}">
                                 <Button DockPanel.Dock="Right" Style="{StaticResource Chrome.ToolButton}" Margin="0" Content="&#xE711;" Focusable="False"
@@ -247,11 +247,11 @@
                                 <ToggleButton x:Name="GitUntrackedButton" DockPanel.Dock="Right" Style="{StaticResource Chrome.IconToggle}" Margin="{StaticResource Chrome.ToolSpacing}"
                                               Content="&#xE9CE;" IsChecked="True" Focusable="False" AutomationProperties.Name="미추적 파일 보기" ToolTip="미추적 파일 보기"
                                               Checked="OnGitUntrackedToggled" Unchecked="OnGitUntrackedToggled" />
-                                <TextBlock x:Name="GitTitle" Text="Git 변경" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text.Primary}" />
+                                <TextBlock x:Name="GitTitle" Text="Git 변경" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text.Primary}" />
                             </DockPanel>
                             <Grid>
                                 <!-- 묶음을 나눠도 보이는 줄만 만들도록 묶음 안의 가상화를 켠다. 끄면 수천 개 항목을 모두 만들어 멈춘다. -->
-                                <ListView x:Name="GitList" BorderThickness="0" Padding="2,0,0,0" FontSize="12" ItemContainerStyle="{DynamicResource GitItem}" AutomationProperties.Name="Git 변경 파일"
+                                <ListView x:Name="GitList" BorderThickness="0" Padding="2,0,0,0" ItemContainerStyle="{DynamicResource GitItem}" AutomationProperties.Name="Git 변경 파일"
                                           ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True"
                                           VirtualizingPanel.IsVirtualizingWhenGrouping="True" VirtualizingPanel.VirtualizationMode="Recycling"
                                           KeyDown="OnGitListKeyDown" MouseDoubleClick="OnGitListDoubleClick" ContextMenuOpening="OnGitListContextMenuOpening" IsKeyboardFocusWithinChanged="OnGitListFocusWithinChanged">
